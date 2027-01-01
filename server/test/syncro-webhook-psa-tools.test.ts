@@ -77,7 +77,7 @@ describe("PSA tools: saved replies, contracts and appointments", () => {
       })],
       [/\/contracts\?page=1/, () => ({
         contracts: [
-          { id: 10, customer_id: 7, name: "Managed Services Gold", status: "Active", start_date: "2026-01-01", end_date: "2026-12-31", description: "Remote support", non_billable_product_ids: [3], product_price_overrides: [{ product_id: 3, blacklisted: false }] },
+          { id: 10, customer_id: 7, name: "Managed Services Gold", status: "Active", start_date: "2026-01-01", end_date: "2099-12-31", description: "Remote support", non_billable_product_ids: [3], product_price_overrides: [{ product_id: 3, blacklisted: false }] },
           { id: 11, customer_id: 7, name: "Old block hours", status: "Expired", start_date: "2024-01-01", end_date: "2024-12-31" },
           { id: 12, customer_id: 99, name: "Someone else's contract", status: "Active" },
         ],
