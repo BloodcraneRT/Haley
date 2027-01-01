@@ -135,7 +135,8 @@ function seed(domain: string, displayName: string): M365SandboxState {
     { id: randomUUID(), displayName: "All Staff", mail: `allstaff@${domain}`, kind: "microsoft365" },
     { id: randomUUID(), displayName: "Sales", mail: `sales@${domain}`, kind: "microsoft365" },
     { id: randomUUID(), displayName: "Finance", mail: `finance@${domain}`, kind: "microsoft365" },
-    { id: randomUUID(), displayName: "Accounts Payable Mailbox", mail: `ap@${domain}`, kind: "distribution" },
+    { id: randomUUID(), displayName: "Accounts Payable Mailbox", mail: `ap@${domain}`, kind: "microsoft365" },
+    { id: randomUUID(), displayName: "Supplier News", mail: `suppliernews@${domain}`, kind: "distribution" },
     { id: randomUUID(), displayName: "VPN Users", mail: null, kind: "security" },
     { id: randomUUID(), displayName: "Global Admins (break-glass)", mail: null, kind: "security" },
   ];

@@ -28,7 +28,7 @@ In **your own** Entra tenant (the MSP's, not a client's):
    | `UserAuthenticationMethod.ReadWrite.All` | MFA method review, Temporary Access Passes, password resets |
    | `DeviceManagementManagedDevices.ReadWrite.All` | Intune devices, installed apps, sync |
    | `DeviceManagementManagedDevices.PrivilegedOperations.All` | Restart, retire and wipe |
-   | `DeviceManagementConfiguration.Read.All` | Listing Intune remediation scripts (running one uses PrivilegedOperations) |
+   | `DeviceManagementScripts.Read.All` | Listing Intune remediation scripts (running one uses PrivilegedOperations) |
    | `BitlockerKey.Read.All` | BitLocker recovery keys |
    | `ServiceHealth.Read.All` | Microsoft 365 service health |
    | `MailboxSettings.ReadWrite` | Out-of-office replies |

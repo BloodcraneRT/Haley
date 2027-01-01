@@ -375,6 +375,8 @@ const MIGRATIONS: string[] = [
   // 20: approval cards sent to approvers directly, and one reminder per waiting change
   `ALTER TABLE actions ADD COLUMN reminded_at TEXT;
    ALTER TABLE approval_posts ADD COLUMN kind TEXT NOT NULL DEFAULT 'card';`,
+  // 21: retry a linked ticket whose notes or status didn't reach the PSA
+  `ALTER TABLE ticket_links ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path: string): Db {

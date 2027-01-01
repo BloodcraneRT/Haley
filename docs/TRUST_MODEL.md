@@ -40,12 +40,12 @@ Haley checks the kill switch after asynchronous policy lookups and before execut
 |----------------|-----------------|-------|-------------|
 | **Read only**  | runs | blocked; Haley recommends it | blocked |
 | **Supervised** | runs | technician approval | technician approval |
-| **Autonomous** | runs | runs | technician approval |
+| **Autonomous** | runs | runs once the requester is verified (email level or above) | technician approval |
 | **Unattended** | runs | runs on the requester's own account (email level or above), or for an authorized approver. Access grants need an authorized approver. | runs on the requester's own account with chat, directory or MFA step-up identity, within the daily limit per person, or for an authorized approver with chat identity or better |
 
 These rules hold in every mode:
 - **Protected accounts** (admins, executives, break-glass accounts; listed per client) always wait for a technician.
-- **Unverified requesters** never cause customer changes without a technician.
+- **Unverified requesters** never cause customer changes without a technician. Tickets imported from a PSA count as unverified unless the connection is set to trust its requesters at email level.
 - **Email alone never authorizes a security-sensitive change**, even from an authorized approver.
 - **Volume limits**: in unattended mode, at most N automatic changes per client per hour (default 20) and M security-sensitive self-service changes per person per day (default 3). Past either, requests fall back to approval.
 - **Kill switch**: pausing Haley for a client stops new runs, stops in-flight runs before their next step, and routes every new message to technicians.

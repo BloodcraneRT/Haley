@@ -17,6 +17,9 @@ export function nextOccurrence(from: string, cadence: Cadence, nowMs: number): s
   return d.toISOString();
 }
 
+/** How long a one-time schedule that couldn't start waits before the next try. */
+const ONCE_RETRY_MS = 3_600_000;
+
 export interface TickResult {
   started: Array<{ scheduleId: string; runId: string }>;
   skipped: Array<{ scheduleId: string; reason: string }>;
@@ -103,7 +106,8 @@ export class Scheduler {
     };
     if (!org || org.settings.paused) {
       result.skipped.push({ scheduleId: schedule.id, reason: "Haley is paused for this client" });
-      reschedule();
+      // A one-time follow-up ("remove this access Friday") stays due and runs once the client is unpaused.
+      if (!org || schedule.cadence !== "once") reschedule();
       return;
     }
     try {
@@ -127,9 +131,30 @@ export class Scheduler {
       this.store.audit({ orgId: schedule.org_id, actor: "scheduler", action: "schedule.fired", target: schedule.id, detail: { runId, title: schedule.title } });
       result.started.push({ scheduleId: schedule.id, runId });
     } catch (err) {
-      result.skipped.push({ scheduleId: schedule.id, reason: err instanceof Error ? err.message : String(err) });
+      const reason = err instanceof Error ? err.message : String(err);
+      result.skipped.push({ scheduleId: schedule.id, reason });
+      if (advance && schedule.cadence === "once") {
+        this.retryOnce(schedule, nowMs, reason);
+        return;
+      }
     }
     reschedule();
+  }
+
+  /** A one-time follow-up that couldn't start is tried again later, and its ticket says so once. */
+  private retryOnce(schedule: Schedule, nowMs: number, reason: string) {
+    this.store.updateSchedule(schedule.id, { next_run_at: new Date(nowMs + ONCE_RETRY_MS).toISOString() });
+    this.store.audit({ orgId: schedule.org_id, actor: "scheduler", action: "schedule.start_failed", target: schedule.id, detail: { title: schedule.title, error: reason } });
+    if (!schedule.ticket_id || !this.store.getTicket(schedule.ticket_id)) return;
+    const noted = this.store.listTicketEvents(schedule.ticket_id).some((e) => e.meta.scheduleFailed === schedule.id);
+    if (noted) return;
+    this.store.addTicketEvent(
+      schedule.ticket_id,
+      "agent_note",
+      "scheduler",
+      `The scheduled follow-up "${schedule.title}" couldn't start: ${reason} Haley will keep trying every hour. Check it if it's time-sensitive.`,
+      { scheduleFailed: schedule.id, error: true },
+    );
   }
 
   private sweepSla(nowMs: number, result: TickResult) {

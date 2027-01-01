@@ -73,7 +73,8 @@ const atLeast = (a: Assurance, min: Assurance) => ASSURANCE_RANK[a] >= ASSURANCE
  *                                an authorized approver;         the daily per-person limit, or for an
  *                                access grants need an approver  authorized approver with chat+ identity
  *
- * In every mode, protected accounts wait for a technician. Anything unattended mode can't justify on its
+ * In every mode, protected accounts and changes asked for by an unverified requester wait for a technician
+ * (or are blocked, for read_only). Anything unattended mode can't justify on its
  * own falls back to the approval queue rather than failing, so the request still gets handled.
  */
 export function decide(input: PolicyInput): Decision {
@@ -86,6 +87,10 @@ export function decide(input: PolicyInput): Decision {
     return { outcome: "approve", code: "protected", reason: `${protectedTargets.join(", ")} is a protected account.` };
   }
   if (autonomy === "supervised") return { outcome: "approve", code: "supervised", reason: "Supervised: every change needs approval." };
+  // Alert tickets have no requester to verify. Anyone else has to be identified before a change runs by itself.
+  if (!requester.monitoring && !atLeast(requester.assurance, "email")) {
+    return { outcome: "approve", code: "unverified", reason: "The requester's identity isn't verified by the channel they used." };
+  }
   if (autonomy === "autonomous") {
     return risk === "destructive" ? { outcome: "approve", code: "sensitive", reason: "Security-sensitive change." } : run;
   }
@@ -99,9 +104,6 @@ export function decide(input: PolicyInput): Decision {
     if (risk === "destructive") return { outcome: "approve", code: "sensitive", reason: "Security-sensitive change on a monitoring alert." };
     if (input.grantsAccess) return { outcome: "approve", code: "access_grant", reason: "Access grants need a person to ask for them." };
     return run;
-  }
-  if (!atLeast(requester.assurance, "email")) {
-    return { outcome: "approve", code: "unverified", reason: "The requester's identity isn't verified by the channel they used." };
   }
   const self = requester.email?.toLowerCase();
   const selfService = Boolean(self) && targets.length > 0 && targets.every((t) => t === self);

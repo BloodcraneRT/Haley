@@ -122,7 +122,13 @@ export class GraphM365Api implements M365Api {
   }
 
   private toGroup(g: Json): M365Group {
-    const kind = (g.groupTypes ?? []).includes("Unified") ? "microsoft365" : g.securityEnabled ? "security" : "distribution";
+    const kind = (g.groupTypes ?? []).includes("Unified")
+      ? "microsoft365"
+      : !g.securityEnabled
+        ? "distribution"
+        : g.mailEnabled
+          ? "mail_enabled_security"
+          : "security";
     return { id: g.id, displayName: g.displayName ?? "", mail: g.mail ?? null, kind, roleAssignable: Boolean(g.isAssignableToRole) };
   }
 
@@ -151,7 +157,7 @@ export class GraphM365Api implements M365Api {
   }
 
   async getUserGroups(id: string) {
-    const items = await this.list<Json>(`/users/${encodeURIComponent(id)}/memberOf/microsoft.graph.group?$select=id,displayName,mail,groupTypes,securityEnabled,isAssignableToRole`);
+    const items = await this.list<Json>(`/users/${encodeURIComponent(id)}/memberOf/microsoft.graph.group?$select=id,displayName,mail,mailEnabled,groupTypes,securityEnabled,isAssignableToRole`);
     return items.map((g) => this.toGroup(g));
   }
 
@@ -205,7 +211,7 @@ export class GraphM365Api implements M365Api {
   }
 
   async listGroups(search?: string) {
-    let path = "/groups?$select=id,displayName,mail,groupTypes,securityEnabled,isAssignableToRole&$top=100";
+    let path = "/groups?$select=id,displayName,mail,mailEnabled,groupTypes,securityEnabled,isAssignableToRole&$top=100";
     if (search) path += `&$filter=${encodeURIComponent(`startswith(displayName,'${odataString(search)}')`)}`;
     return (await this.list<Json>(path, 200)).map((g) => this.toGroup(g));
   }

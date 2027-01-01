@@ -26,7 +26,7 @@ export interface M365Group {
   id: string;
   displayName: string;
   mail: string | null;
-  kind: "microsoft365" | "security" | "distribution";
+  kind: "microsoft365" | "security" | "mail_enabled_security" | "distribution";
   /** Role-assignable groups hand out Entra admin roles to their members. */
   roleAssignable?: boolean;
 }

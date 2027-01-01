@@ -30,7 +30,7 @@ export const M365_APP_PERMISSIONS = [
   "UserAuthenticationMethod.ReadWrite.All",
   "DeviceManagementManagedDevices.ReadWrite.All",
   "DeviceManagementManagedDevices.PrivilegedOperations.All",
-  "DeviceManagementConfiguration.Read.All",
+  "DeviceManagementScripts.Read.All",
   "BitlockerKey.Read.All",
   "ServiceHealth.Read.All",
   "MailboxSettings.ReadWrite",

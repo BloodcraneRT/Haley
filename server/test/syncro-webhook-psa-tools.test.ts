@@ -103,7 +103,7 @@ describe("PSA tools: saved replies, contracts and appointments", () => {
     store.updateOrg(org.id, { autonomy: "autonomous" });
     const connection = store.createPsaConnection({ kind: "syncro", name: "Syncro", config: { subdomain: "acme-msp", apiKey: "tok" } });
     store.updatePsaConnection(connection.id, { customerMap: { "7": org.id } });
-    const ticket = store.createTicket({ orgId: org.id, title: "Printer broken", requesterEmail: "megan@contoso.example" });
+    const ticket = store.createTicket({ orgId: org.id, title: "Printer broken", requesterEmail: "megan@contoso.example", assurance: "email" });
     store.createTicketLink({ ticketId: ticket.id, connectionId: connection.id, externalId: "55", externalNumber: "1234", lastStatus: "new" });
 
     const run = agent.startTicketRun(ticket.id, "tech");
