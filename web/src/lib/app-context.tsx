@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
-import { api, session, type Health, type Stats } from "../api";
+import { api, session, type Health, type Me, type Role, type Stats } from "../api";
 import { usePoll } from "../hooks/usePoll";
 
 type ToastKind = "success" | "error" | "info";
@@ -17,6 +17,11 @@ interface AppContextValue {
   /** Re-reads /api/health (e.g. after the default AI model or its key changes). */
   refreshHealth: () => void;
   user: string;
+  /** What this person may do. The server enforces it; the dashboard only hides what won't work. */
+  role: Role;
+  /** Signed in with Microsoft, so the name can't be edited here. */
+  verified: boolean;
+  recovery: boolean;
   setUser: (name: string) => void;
   stats: Stats | undefined;
   refreshStats: () => void;
@@ -52,14 +57,17 @@ export function applyTheme(theme: ThemePref) {
 
 applyTheme(readTheme());
 
-export function AppProvider({ health: initialHealth, onSignOut, children }: { health: Health; onSignOut: () => void; children: ReactNode }) {
-  const [user, setUserState] = useState(session.user);
+export function AppProvider({ health: initialHealth, me = null, onSignOut, children }: { health: Health; me?: Me | null; onSignOut: () => void; children: ReactNode }) {
+  const [user, setUserState] = useState(me?.name ?? session.user);
+  const role = me?.role ?? "admin";
+  const verified = me?.kind === "technician";
+  const recovery = me?.kind === "recovery";
   const [theme, setThemeState] = useState<ThemePref>(readTheme);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
 
   // Stats drive the approvals badge and dashboard tiles; poll gently in the background.
-  const statsPoll = usePoll(() => api.stats(), [], 10_000);
+  const statsPoll = usePoll(() => (recovery ? Promise.resolve(undefined) : api.stats()), [recovery], 10_000);
   // Health says whether the default AI model has credentials; it changes when models are edited.
   const healthPoll = usePoll(() => api.health(), [], 60_000);
   const health = healthPoll.data ?? initialHealth;
@@ -92,8 +100,8 @@ export function AppProvider({ health: initialHealth, onSignOut, children }: { he
   const refreshHealth = useCallback(() => void reloadHealth(), [reloadHealth]);
 
   const value = useMemo<AppContextValue>(
-    () => ({ health, refreshHealth, user, setUser, stats: statsPoll.data, refreshStats, toast, theme, setTheme, signOut: onSignOut }),
-    [health, refreshHealth, user, setUser, statsPoll.data, refreshStats, toast, theme, setTheme, onSignOut],
+    () => ({ health, refreshHealth, user, role, verified, recovery, setUser, stats: statsPoll.data, refreshStats, toast, theme, setTheme, signOut: onSignOut }),
+    [health, refreshHealth, user, role, verified, recovery, setUser, statsPoll.data, refreshStats, toast, theme, setTheme, onSignOut],
   );
 
   return (

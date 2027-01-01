@@ -215,8 +215,12 @@ A technician's Slack account is linked the first time they click a card, by matc
 
 ## PSA / API intake
 
-`POST /api/intake` with the technician API token. The body is `{ from, fromName, subject, body, verified?, autoRun? }`. Use `verified: true` only when the PSA authenticated the requester, which gives `email` assurance.
+`POST /api/intake` with `Authorization: Bearer <key>`. An admin creates keys under **Channels → Integration keys**. Each is shown once, can be limited to one client, can be revoked, and can only open tickets.
+
+The body is `{ from, fromName, subject, body, verified?, autoRun? }`. Use `verified: true` only when the PSA authenticated the requester, which gives `email` assurance. A key must be marked **Can verify requesters** for that.
+
+`HALEY_API_TOKEN` works here too until an admin turns it off on the same card, which shows when it was last used.
 
 ## Try it without any of this
 
-The dashboard's **End-user simulator** sends messages through the same pipeline as a chat channel. You pick the client, the requester and the identity level, then chat with Haley as that person.
+The dashboard's **End-user simulator** (admins only, and only for clients without live connections) sends messages through the same pipeline as a chat channel. You pick the client, the requester and the identity level, then chat with Haley as that person.

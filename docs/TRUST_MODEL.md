@@ -147,8 +147,14 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 ## Technicians and chat approvals
 
 - **The directory.** The **Technicians** page lists who the MSP's technicians are. A technician's name is the name they sign in to the dashboard with, so client rules that name approvers keep matching. Renaming someone renames them in those rules too.
-- **Dashboard identity.** In the dashboard, the name a technician types is not verified: one shared API token protects the API.
-- **Chat identity is stronger.** In Slack and Teams, a decision is accepted only when all of these hold:
+- **Dashboard identity.** With [Microsoft sign-in](SIGN_IN.md), a technician is matched only by the Entra object id in a token validated for the MSP's own tenant. MFA is up to the MSP's Conditional Access policy. Without it, one shared API token protects the API and the name a technician types is **not verified**.
+- **Sessions.** The cookie is `HttpOnly` and holds a random value stored only as a hash. Changes also need a header and an `Origin` that another site can't supply. The role is read on every request, so a demotion or deactivation counts at once.
+- **Roles.** Viewer, Technician or Admin. One table (`auth/access.ts`) says who may call each route, and the server won't start if a route is missing from it. A role never loosens policy: admins are still bound by named approvers and hard rails.
+- **A technician may approve a change from a task they started.** Name approvers in a client rule when a second person must decide.
+- **Integration keys** can open tickets and nothing else. Only a key marked for it can say a requester is verified.
+- **The simulator** can pose as any end user, so it refuses clients with live connections.
+- **Recovery.** `HALEY_RECOVERY=on` lets the shared token open the Technicians page only. Turning it on needs access to the server.
+- **Chat identity is verified too.** In Slack and Teams, a decision is accepted only when all of these hold:
   - the click is signed by Slack (signing secret) or by Bot Framework (JWT);
   - it comes from the MSP's own workspace or tenant;
   - the person is an active directory technician. They're matched by linked id, or by the email on their chat profile the first time, which then links the account.

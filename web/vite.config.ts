@@ -13,9 +13,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": { target: apiTarget, changeOrigin: true } },
+    proxy: { "/api": { target: apiTarget, changeOrigin: true }, "/auth": { target: apiTarget, changeOrigin: true } },
   },
   preview: {
-    proxy: { "/api": { target: apiTarget, changeOrigin: true } },
+    proxy: { "/api": { target: apiTarget, changeOrigin: true }, "/auth": { target: apiTarget, changeOrigin: true } },
   },
 });

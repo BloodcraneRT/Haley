@@ -181,7 +181,7 @@ export function ClientDetailPage() {
         }
       />
 
-      {pause.paused && <PausedBanner orgName={o.name} onResume={pause.resume} busy={pause.busy} />}
+      {pause.paused && <PausedBanner orgName={o.name} onResume={pause.resume} busy={pause.busy} canResume={pause.canResume} />}
       {consent && <ConsentResultBanner result={consent} onDismiss={() => setConsent(null)} />}
 
       <nav className="row row-wrap" style={{ marginBottom: 20 }} aria-label="Client records">

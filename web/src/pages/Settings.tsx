@@ -4,10 +4,11 @@ import { Link } from "react-router-dom";
 import { session } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import { Pill } from "../components/Pill";
+import { ROLE_NAMES } from "../lib/format";
 import { aiReady, useApp, type ThemePref } from "../lib/app-context";
 
 export function SettingsPage() {
-  const { user, setUser, toast, health, theme, setTheme, signOut } = useApp();
+  const { user, role, verified, setUser, toast, health, theme, setTheme, signOut } = useApp();
   const [name, setName] = useState(user);
 
   const save = (e: FormEvent) => {
@@ -25,8 +26,18 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Stored in this browser only." />
+      <PageHeader title="Settings" subtitle={verified ? "Your account and this browser's appearance." : "Stored in this browser only."} />
       <div className="stack" style={{ maxWidth: 640 }}>
+        {verified ? (
+          <section className="card">
+            <div className="card-header">
+              <h2>Technician</h2>
+            </div>
+            <div className="card-body">
+              Signed in with Microsoft as <strong>{user}</strong> ({ROLE_NAMES[role]}). An admin can change your name or role on the Technicians page.
+            </div>
+          </section>
+        ) : (
         <form className="card" onSubmit={save}>
           <div className="card-header">
             <h2>Technician</h2>
@@ -45,6 +56,7 @@ export function SettingsPage() {
             </button>
           </div>
         </form>
+        )}
 
         <section className="card">
           <div className="card-header">
@@ -92,9 +104,13 @@ export function SettingsPage() {
               </dd>
               <dt>API authentication</dt>
               <dd>
-                {health.authRequired ? (
+                {verified ? (
                   <Pill tone="green" dot>
-                    Token required
+                    Microsoft sign-in
+                  </Pill>
+                ) : health.authRequired ? (
+                  <Pill tone="green" dot>
+                    Shared token. Technician names aren't verified
                   </Pill>
                 ) : (
                   <Pill tone="amber" dot>
@@ -107,7 +123,7 @@ export function SettingsPage() {
           {(session.token || user) && (
             <div className="card-footer">
               <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-                {health.authRequired && session.token ? "Signed in with an API token." : `Using this browser as ${user}.`}
+                {verified ? `Signed in as ${user}.` : health.authRequired && session.token ? "Signed in with an API token." : `Using this browser as ${user}.`}
               </span>
               <span className="spacer" />
               <button className="btn btn-sm" onClick={signOut}>

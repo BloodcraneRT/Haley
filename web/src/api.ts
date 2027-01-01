@@ -493,6 +493,33 @@ export interface WorkingHours {
   awayUntil: string | null;
 }
 
+export type Role = "viewer" | "technician" | "admin";
+
+/** Who is signed in. "shared" means the name was typed, not proven. */
+export interface Me {
+  name: string;
+  role: Role;
+  kind: "technician" | "shared" | "recovery";
+}
+
+/** A key an integration uses to open tickets, and nothing else. */
+export interface IntakeKey {
+  id: string;
+  name: string;
+  org_id: string | null;
+  may_vouch: boolean;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface IntakeKeys {
+  keys: IntakeKey[];
+  sharedToken: boolean;
+  sharedTokenLastUsedAt: string | null;
+}
+
 export interface Technician {
   id: string;
   name: string;
@@ -503,6 +530,8 @@ export interface Technician {
   psa_refs: Record<string, string>;
   /** Null: always available. */
   working_hours: WorkingHours | null;
+  /** What they may do in Haley. */
+  role: Role;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -605,6 +634,10 @@ export interface Health {
   /** Model id of the default profile. */
   model: string;
   authRequired: boolean;
+  /** "microsoft": technicians sign in with their work account. "shared": one token and a typed name. */
+  signIn?: "microsoft" | "shared";
+  /** The server was started with HALEY_RECOVERY=on: the shared token opens the Technicians page. */
+  recovery?: boolean;
   /** Legacy alias of aiConfigured. */
   claudeCredentials: boolean;
   /** Whether the default model plausibly has credentials (stored key, server environment, or none needed). */
@@ -1088,6 +1121,16 @@ export const session = {
     user = value.trim();
     writeStorage(USER_KEY, user);
   },
+  /** With Microsoft sign-in the session is a cookie, so nothing secret stays in the browser's storage. */
+  forgetStored() {
+    writeStorage(TOKEN_KEY, "");
+    writeStorage(USER_KEY, "");
+    user = "";
+  },
+  /** Held in memory only, until the page is reloaded. */
+  setRecoveryToken(value: string) {
+    token = value.trim();
+  },
 };
 
 /** Fired when the server answers 401 so the shell can show the sign-in screen. */
@@ -1139,6 +1182,8 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (user) headers["x-haley-user"] = user;
+  // Shows the server a change came from this dashboard, not another site using the session cookie.
+  headers["x-haley-request"] = "1";
   // Fastify rejects an empty body declared as JSON, so only send the header with a payload.
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
@@ -1175,6 +1220,8 @@ async function fetchBlob(path: string): Promise<Blob> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (user) headers["x-haley-user"] = user;
+  // Shows the server a change came from this dashboard, not another site using the session cookie.
+  headers["x-haley-request"] = "1";
   let res: Response;
   try {
     res = await fetch(path, { headers });
@@ -1190,6 +1237,8 @@ async function download(path: string, filename: string): Promise<void> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (user) headers["x-haley-user"] = user;
+  // Shows the server a change came from this dashboard, not another site using the session cookie.
+  headers["x-haley-request"] = "1";
   let res: Response;
   try {
     res = await fetch(path, { headers });
@@ -1296,7 +1345,13 @@ export interface ArticleInput {
 
 export const api = {
   health: () => get<Health>("/api/health"),
+  me: () => get<Me>("/api/me"),
+  signOut: () => post<{ ok: true }>("/auth/logout"),
   stats: () => get<Stats>("/api/stats"),
+  intakeKeys: () => get<IntakeKeys>("/api/intake-keys"),
+  createIntakeKey: (input: { name: string; orgId: string | null; mayVouch: boolean }) => post<IntakeKey & { key: string }>("/api/intake-keys", input),
+  revokeIntakeKey: (id: string) => del<IntakeKey>(`/api/intake-keys/${enc(id)}`),
+  updateIntakeSettings: (input: { sharedToken: boolean }) => patch<Omit<IntakeKeys, "keys">>("/api/intake-settings", input),
   providers: () => get<ProviderInfo[]>("/api/providers"),
   templates: (orgId?: string) => get<TaskTemplate[]>("/api/templates", orgId ? { orgId } : undefined),
   loadDemo: () => post<{ ok: true; orgIds: string[] }>("/api/demo"),
@@ -1327,10 +1382,10 @@ export const api = {
   updateMemory: (id: string, input: { content?: string; status?: "active" }) => patch<ClientMemory>(`/api/memories/${enc(id)}`, input),
   deleteMemory: (id: string) => del<{ ok: true }>(`/api/memories/${enc(id)}`),
   technicians: () => get<{ technicians: Technician[]; suggestions: string[] }>("/api/technicians"),
-  addTechnician: (input: { name: string; email?: string }) => post<Technician>("/api/technicians", input),
+  addTechnician: (input: { name: string; email?: string; role?: Role; teamsAadId?: string }) => post<Technician>("/api/technicians", input),
   updateTechnician: (
     id: string,
-    input: { name?: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null; active?: boolean; workingHours?: WorkingHours | null; psaRefs?: Record<string, string> },
+    input: { name?: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null; active?: boolean; role?: Role; workingHours?: WorkingHours | null; psaRefs?: Record<string, string> },
   ) =>
     patch<Technician>(`/api/technicians/${enc(id)}`, input),
   deleteTechnician: (id: string) => del<Technician>(`/api/technicians/${enc(id)}`),

@@ -1,7 +1,7 @@
 import { orgPatchNeedsAdmin, requireDeclaredAccess, SIMULATOR_SANDBOX_ONLY } from "./auth/access.js";
 import { actor, registerAuth } from "./auth/plugin.js";
 import { registerIntakeKeyRoutes } from "./routes/intakeKeys.js";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import cors from "@fastify/cors";

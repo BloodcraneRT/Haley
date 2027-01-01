@@ -278,3 +278,5 @@ export function splitServedBy(value: string): { provider: string; model: string 
   const i = value.indexOf("/");
   return i < 0 ? { provider: "", model: value } : { provider: value.slice(0, i), model: value.slice(i + 1) };
 }
+
+export const ROLE_NAMES = { viewer: "Viewer", technician: "Technician", admin: "Admin" } as const;

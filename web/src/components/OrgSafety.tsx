@@ -15,7 +15,7 @@ const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/;
 
 /** Pauses or resumes Haley for one client. Pausing asks for confirmation. */
 export function usePauseControl(org: OrgDetail | undefined, onChanged: () => void) {
-  const { toast, refreshStats } = useApp();
+  const { toast, refreshStats, role } = useApp();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -64,11 +64,11 @@ export function usePauseControl(org: OrgDetail | undefined, onChanged: () => voi
     </Modal>
   );
 
-  return { paused: Boolean(org?.settings.paused), busy, askToPause: () => setConfirming(true), resume: () => void set(false), dialog };
+  return { paused: Boolean(org?.settings.paused), busy, canResume: role === undefined || role === "admin", askToPause: () => setConfirming(true), resume: () => void set(false), dialog };
 }
 
 /** Full-width notice shown on the client page while Haley is paused there. */
-export function PausedBanner({ orgName, onResume, busy }: { orgName: string; onResume: () => void; busy: boolean }) {
+export function PausedBanner({ orgName, onResume, busy, canResume = true }: { orgName: string; onResume: () => void; busy: boolean; canResume?: boolean }) {
   return (
     <div className="banner banner-error paused-banner" role="status">
       <OctagonPause className="icon" aria-hidden="true" />
@@ -76,9 +76,13 @@ export function PausedBanner({ orgName, onResume, busy }: { orgName: string; onR
         <strong>Haley is paused for {orgName}.</strong> She won't act on tickets, tasks or schedules here. End users are told a technician has their
         request, and new tickets are left unassigned.
       </span>
-      <button className="btn btn-sm" onClick={onResume} disabled={busy}>
-        {busy ? <Spinner /> : <CirclePlay className="icon-sm" aria-hidden="true" />} Resume Haley
-      </button>
+      {canResume ? (
+        <button className="btn btn-sm" onClick={onResume} disabled={busy}>
+          {busy ? <Spinner /> : <CirclePlay className="icon-sm" aria-hidden="true" />} Resume Haley
+        </button>
+      ) : (
+        <span>An admin can resume her.</span>
+      )}
     </div>
   );
 }
@@ -313,12 +317,14 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
           <div className="killswitch-title">{pause.paused ? "Haley is paused for this client" : "Kill switch"}</div>
           <p className="muted" style={{ fontSize: "var(--text-sm)" }}>
             {pause.paused
-              ? "Everything goes to your technicians until you resume her."
+              ? pause.canResume
+                ? "Everything goes to your technicians until you resume her."
+                : "Everything goes to your technicians until an admin resumes her."
               : "Stop Haley from acting on this client's tickets, tasks and schedules immediately. Requests keep flowing to technicians."}
           </p>
         </div>
         {pause.paused ? (
-          <button type="button" className="btn btn-primary" onClick={pause.resume} disabled={pause.busy}>
+          <button type="button" className="btn btn-primary" onClick={pause.resume} disabled={pause.busy || !pause.canResume}>
             {pause.busy ? <Spinner /> : <CirclePlay className="icon-sm" aria-hidden="true" />} Resume Haley
           </button>
         ) : (

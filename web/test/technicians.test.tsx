@@ -30,7 +30,7 @@ async function change(node: HTMLInputElement, value: string) {
 }
 
 const dana: Technician = {
-  id: "tech_dana", name: "Dana Reyes", email: "dana@msp.example", slack_user_id: "U0DANA1", teams_aad_id: null, psa_refs: {}, working_hours: null, active: true,
+  id: "tech_dana", name: "Dana Reyes", email: "dana@msp.example", slack_user_id: "U0DANA1", teams_aad_id: null, role: "technician", psa_refs: {}, working_hours: null, active: true,
   created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
 };
 
@@ -60,7 +60,7 @@ describe("technician directory page", () => {
     await change(node.querySelector<HTMLInputElement>("#tech-email")!, "sam@msp.example");
     expect(save.disabled).toBe(false);
     await act(async () => { node.querySelector("#technician-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    expect(add).toHaveBeenCalledWith({ name: "Sam Lee", email: "sam@msp.example" });
+    expect(add).toHaveBeenCalledWith({ name: "Sam Lee", role: "technician", email: "sam@msp.example" });
   });
 
   it("unlinks a chat account and warns that renaming updates client rules", async () => {
@@ -72,7 +72,7 @@ describe("technician directory page", () => {
     expect(node.textContent).toContain("Rules that name Dana Reyes as an approver will be updated to Dana R.");
     await change(node.querySelector<HTMLInputElement>("#tech-slack")!, "");
     await act(async () => { node.querySelector("#technician-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    expect(update).toHaveBeenCalledWith("tech_dana", { name: "Dana R.", email: "dana@msp.example", slackUserId: null, teamsAadId: null });
+    expect(update).toHaveBeenCalledWith("tech_dana", { role: "technician", name: "Dana R.", email: "dana@msp.example", slackUserId: null, teamsAadId: null });
   });
 
   it("sets working hours and a PSA id, sending only what changed, and shows who is off", async () => {

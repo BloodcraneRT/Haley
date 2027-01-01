@@ -1,6 +1,6 @@
 import { Pencil, Plus, RotateCcw, UserMinus, UserPlus, UsersRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { api, errorMessage, type Technician, type WorkingHours } from "../api";
+import { api, errorMessage, type Role, type Technician, type WorkingHours } from "../api";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { ConfirmModal, Modal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
@@ -9,6 +9,7 @@ import { TeamSettingsCard } from "../components/TeamSettings";
 import { hoursProblem, WorkingHoursEditor } from "../components/WorkingHoursEditor";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
+import { ROLE_NAMES } from "../lib/format";
 
 const SLACK_ID = /^[UW][A-Z0-9]{2,20}$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,7 +19,8 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Teams accounts let a technician decide approvals from chat, and are linked by email on their first click.
  */
 export function TechniciansPage() {
-  const { toast, user } = useApp();
+  const { toast, user, role, recovery } = useApp();
+  const canEdit = role === undefined || role === "admin";
   const directory = usePoll(() => api.technicians(), []);
   const [editing, setEditing] = useState<Technician | { name: string } | null>(null);
   const [deactivating, setDeactivating] = useState<Technician | null>(null);
@@ -47,9 +49,11 @@ export function TechniciansPage() {
         title="Technicians"
         subtitle="Who can approve Haley's changes, from the dashboard, Slack or Teams."
         actions={
-          <button className="btn btn-primary" onClick={() => setEditing({ name: "" })}>
-            <Plus className="icon-sm" aria-hidden="true" /> Add technician
-          </button>
+          canEdit && (
+            <button className="btn btn-primary" onClick={() => setEditing({ name: "" })}>
+              <Plus className="icon-sm" aria-hidden="true" /> Add technician
+            </button>
+          )
         }
       />
       {directory.error && !d && <ErrorBanner error={directory.error} onRetry={directory.reload} />}
@@ -57,7 +61,7 @@ export function TechniciansPage() {
         !directory.error && <Loading />
       ) : (
         <div className="stack" style={{ gap: 16 }}>
-          {!me && user.trim() && (
+          {!me && user.trim() && !recovery && (
             <div className="banner banner-info" role="status">
               <UserPlus className="icon-sm" aria-hidden="true" />
               <span style={{ flex: 1 }}>You're signed in as {user.trim()}, who isn't in the directory yet.</span>
@@ -67,7 +71,7 @@ export function TechniciansPage() {
             </div>
           )}
 
-          {d.suggestions.length > 0 && (
+          {canEdit && d.suggestions.length > 0 && (
             <section className="card" aria-labelledby="tech-suggest">
               <div className="card-body stack-sm">
                 <h2 id="tech-suggest" className="similar-subhead" style={{ margin: 0 }}>
@@ -116,7 +120,7 @@ export function TechniciansPage() {
                     {d.technicians.map((t) => (
                       <tr key={t.id} className={t.active ? "" : "is-muted"}>
                         <td className="cell-title">
-                          {t.name} {t.id === me?.id && <Pill tone="blue">You</Pill>} {!t.active && <Pill>Inactive</Pill>}{" "}
+                          {t.name} {t.id === me?.id && <Pill tone="blue">You</Pill>} {t.role !== "technician" && <Pill>{ROLE_NAMES[t.role]}</Pill>} {!t.active && <Pill>Inactive</Pill>}{" "}
                           {t.active && t.working === false && (
                             <Pill tone="amber" title={t.nextOn ? `Next on ${t.nextOn} (their time)` : "Off now"}>
                               Off now{t.nextOn ? ` · back ${t.nextOn}` : ""}
@@ -133,6 +137,7 @@ export function TechniciansPage() {
                           {!t.email && !t.slack_user_id && !t.teams_aad_id && t.active && <div className="cell-sub">Add an email to link chat accounts</div>}
                         </td>
                         <td className="col-actions">
+                          {canEdit && (<>
                           <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setEditing(t)} aria-label={`Edit ${t.name}`} title="Edit" disabled={busy !== null}>
                             <Pencil className="icon-sm" aria-hidden="true" />
                           </button>
@@ -157,6 +162,7 @@ export function TechniciansPage() {
                               <RotateCcw className="icon-sm" aria-hidden="true" />
                             </button>
                           )}
+                          </>)}
                         </td>
                       </tr>
                     ))}
@@ -165,7 +171,7 @@ export function TechniciansPage() {
               </div>
             )}
           </section>
-          <TeamSettingsCard />
+          {canEdit && !recovery && <TeamSettingsCard />}
           <p className="secondary" style={{ margin: 0 }}>
             Slack and Teams accounts are linked automatically the first time a technician clicks an approval card, by matching the email on their chat account
             to the one here. Renaming a technician also renames them in client rules that name them as an approver.
@@ -181,7 +187,7 @@ export function TechniciansPage() {
           const target = editing;
           const ok = await act(
             "modal",
-            () => (target && "id" in target ? api.updateTechnician(target.id, input) : api.addTechnician({ name: input.name, ...(input.email ? { email: input.email } : {}) })),
+            () => (target && "id" in target ? api.updateTechnician(target.id, input) : api.addTechnician({ name: input.name, role: input.role, ...(input.email ? { email: input.email } : {}), ...(input.teamsAadId ? { teamsAadId: input.teamsAadId } : {}) })),
             target && "id" in target ? "Saved." : `${input.name} added.`,
           );
           if (ok) setEditing(null);
@@ -210,6 +216,7 @@ type TechnicianInput = {
   email: string | null;
   slackUserId: string | null;
   teamsAadId: string | null;
+  role: Role;
   /** Only sent when changed. */
   workingHours?: WorkingHours | null;
   psaRefs?: Record<string, string>;
@@ -227,14 +234,14 @@ function TechnicianModal({
   onSave: (input: TechnicianInput) => void;
 }) {
   const existing = target && "id" in target ? target : null;
-  const [draft, setDraft] = useState({ name: "", email: "", slack: "", teams: "" });
+  const [draft, setDraft] = useState<{ name: string; email: string; slack: string; teams: string; role: Role }>({ name: "", email: "", slack: "", teams: "", role: "technician" });
   const [hours, setHours] = useState<WorkingHours | null>(null);
   const [refs, setRefs] = useState<Record<string, string>>({});
   const [lastKey, setLastKey] = useState<string | null>(null);
   const key = target ? (existing?.id ?? `new:${target.name}`) : null;
   if (key !== lastKey) {
     setLastKey(key);
-    setDraft({ name: target?.name ?? "", email: existing?.email ?? "", slack: existing?.slack_user_id ?? "", teams: existing?.teams_aad_id ?? "" });
+    setDraft({ name: target?.name ?? "", email: existing?.email ?? "", slack: existing?.slack_user_id ?? "", teams: existing?.teams_aad_id ?? "", role: existing?.role ?? "technician" });
     setHours(existing?.working_hours ?? null);
     setRefs(existing?.psa_refs ?? {});
   }
@@ -250,7 +257,7 @@ function TechnicianModal({
       : slack && !SLACK_ID.test(slack)
         ? "Slack user ids look like U0123ABCD."
         : teams && !GUID.test(teams)
-          ? "Teams ids are Entra object ids (a GUID)."
+          ? "The Microsoft account id is a GUID from Entra."
           : hoursProblem(hours);
   const renamed = existing && name && name !== existing.name;
   const submit = (e: FormEvent) => {
@@ -264,6 +271,7 @@ function TechnicianModal({
       email: email || null,
       slackUserId: slack || null,
       teamsAadId: teams || null,
+      role: draft.role,
       ...(existing && hoursChanged ? { workingHours: hours } : {}),
       ...(existing && refsChanged ? { psaRefs: trimmed } : {}),
     });
@@ -297,16 +305,25 @@ function TechnicianModal({
           <input id="tech-email" className="input" type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
           <span className="help">Used to link their Slack and Teams accounts.</span>
         </div>
+        <div className="field">
+          <label htmlFor="tech-role">Role</label>
+          <select id="tech-role" className="select" value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as Role })}>
+            <option value="viewer">Viewer: read only</option>
+            <option value="technician">Technician: work tickets and approve changes</option>
+            <option value="admin">Admin: everything, including settings and technicians</option>
+          </select>
+          <span className="help">Dashboard roles apply once technicians sign in with Microsoft. Viewers can't approve from Slack or Teams either.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="tech-teams">Microsoft account (Entra object id)</label>
+          <input id="tech-teams" className="input mono" value={draft.teams} onChange={(e) => setDraft({ ...draft, teams: e.target.value })} placeholder="From their profile in the Entra admin center" />
+          <span className="help">Signs them in to the dashboard and approves from Teams. Also linked on their first click in Teams.</span>
+        </div>
         {existing && (
           <>
             <div className="field">
               <label htmlFor="tech-slack">Slack user id</label>
               <input id="tech-slack" className="input mono" value={draft.slack} onChange={(e) => setDraft({ ...draft, slack: e.target.value })} placeholder="Linked on first click" />
-            </div>
-            <div className="field">
-              <label htmlFor="tech-teams">Teams (Entra) object id</label>
-              <input id="tech-teams" className="input mono" value={draft.teams} onChange={(e) => setDraft({ ...draft, teams: e.target.value })} placeholder="Linked on first click" />
-              <span className="help">Clear either one to unlink that account.</span>
             </div>
             <WorkingHoursEditor value={hours} onChange={setHours} />
             {(connections.data ?? []).length > 0 && (

@@ -1,7 +1,7 @@
 import { RefreshCw, ServerCrash } from "lucide-react";
-import { lazy, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
-import { api, errorMessage, session, UNAUTHORIZED_EVENT, type Health } from "./api";
+import { api, ApiError, errorMessage, session, UNAUTHORIZED_EVENT, type Health, type Me } from "./api";
 import { Loading } from "./components/Feedback";
 import { Layout } from "./components/Layout";
 import { AppProvider } from "./lib/app-context";
@@ -45,7 +45,7 @@ type Boot =
   | { state: "loading" }
   | { state: "offline"; message: string }
   | { state: "signin"; health: Health; notice?: string }
-  | { state: "ready"; health: Health };
+  | { state: "ready"; health: Health; me: Me | null };
 
 export function App() {
   const [boot, setBoot] = useState<Boot>({ state: "loading" });
@@ -54,8 +54,17 @@ export function App() {
     setBoot({ state: "loading" });
     try {
       const health = await api.health();
-      if ((health.authRequired && !session.token) || !session.user) setBoot({ state: "signin", health });
-      else setBoot({ state: "ready", health });
+      if (health.signIn === "microsoft") {
+        session.forgetStored();
+        if (!health.recovery) session.setRecoveryToken("");
+        try {
+          setBoot({ state: "ready", health, me: await api.me() });
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 401)) throw err;
+          setBoot({ state: "signin", health });
+        }
+      } else if ((health.authRequired && !session.token) || !session.user) setBoot({ state: "signin", health });
+      else setBoot({ state: "ready", health, me: null });
     } catch (err) {
       setBoot({ state: "offline", message: errorMessage(err) });
     }
@@ -70,17 +79,25 @@ export function App() {
       setBoot((b) => {
         if (b.state !== "ready" && b.state !== "signin") return b;
         session.setToken("");
-        return { state: "signin", health: { ...b.health, authRequired: true }, notice: "Your session was rejected by the server. Sign in again." };
+        const microsoft = b.health.signIn === "microsoft";
+        if (microsoft && b.state === "signin") return b;
+        return {
+          state: "signin",
+          health: { ...b.health, authRequired: true },
+          notice: microsoft ? "You've been signed out. Sign in again to continue." : "Your session was rejected by the server. Sign in again.",
+        };
       });
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
     session.setToken("");
     session.setUser("");
+    // Fails harmlessly when there was no Microsoft session to end.
+    if (boot.state === "ready" && boot.me?.kind === "technician") await api.signOut().catch(() => undefined);
     void start();
-  }, [start]);
+  }, [start, boot]);
 
   if (boot.state === "loading") {
     return (
@@ -110,11 +127,29 @@ export function App() {
     );
   }
   if (boot.state === "signin") {
-    return <SignIn health={boot.health} notice={boot.notice} onDone={() => setBoot({ state: "ready", health: boot.health })} />;
+    return <SignIn health={boot.health} notice={boot.notice} onDone={() => void start()} />;
+  }
+  if (boot.me?.kind === "recovery") {
+    return (
+      <AppProvider health={boot.health} me={boot.me} onSignOut={signOut}>
+        <BrowserRouter>
+          <main className="content">
+            <div className="banner banner-warn" role="status" style={{ marginBottom: 20 }}>
+              <span>
+                <strong>Recovery mode.</strong> Link an admin's Microsoft account, then restart the server without <code>HALEY_RECOVERY</code>.
+              </span>
+            </div>
+            <Suspense fallback={<Loading />}>
+              <TechniciansPage />
+            </Suspense>
+          </main>
+        </BrowserRouter>
+      </AppProvider>
+    );
   }
 
   return (
-    <AppProvider health={boot.health} onSignOut={signOut}>
+    <AppProvider health={boot.health} me={boot.me} onSignOut={signOut}>
       <BrowserRouter>
         <Routes>
           <Route element={<Layout />}>
