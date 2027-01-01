@@ -1,3 +1,6 @@
+import { orgPatchNeedsAdmin, requireDeclaredAccess, SIMULATOR_SANDBOX_ONLY } from "./auth/access.js";
+import { actor, registerAuth } from "./auth/plugin.js";
+import { registerIntakeKeyRoutes } from "./routes/intakeKeys.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -98,13 +101,6 @@ function query<S extends z.ZodType>(schema: S, req: FastifyRequest): z.infer<S> 
   if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
   return parsed.data;
 }
-
-/** Technician display name from the UI; used for attribution in audit and approvals. */
-const actor = (req: FastifyRequest) => {
-  const raw = req.headers["x-haley-user"];
-  const name = (Array.isArray(raw) ? raw[0] : raw)?.trim();
-  return name ? name.slice(0, 80) : "technician";
-};
 
 export interface HaleyApp {
   app: FastifyInstance;
@@ -255,6 +251,9 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     }
   });
 
+  requireDeclaredAccess(app);
+  registerAuth(app, { config, store, fetchImpl });
+
   const phoneDirectory = new PhoneDirectory(store, connectorsFor);
   registerHooks(app, {
     config: ch,
@@ -292,6 +291,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.addHook("onClose", async () => syncroWebhook.stop());
   registerMemoryRoutes(app, store, actor);
   registerTechnicianRoutes(app, store, actor);
+  registerIntakeKeyRoutes(app, store, actor);
   registerApprovalRoutes(app, {
     store,
     agent,
@@ -315,24 +315,15 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     return reply.status(500).send({ error: "Internal error" });
   });
 
-  const expectedToken = Buffer.from(`Bearer ${config.apiToken}`);
-  app.addHook("onRequest", async (req, reply) => {
-    // Decide on the route that will run: the router decodes the path, so the raw URL can be spelled differently.
-    const route = req.routeOptions.url ?? "";
-    const isApi = route.startsWith("/api/") || req.url.startsWith("/api/");
-    if (!config.apiToken || !isApi || route === "/api/health") return;
-    const got = Buffer.from(req.headers.authorization ?? "");
-    if (got.length !== expectedToken.length || !timingSafeEqual(got, expectedToken)) {
-      return reply.status(401).send({ error: "Unauthorized" });
-    }
-  });
-
   // --------------------------------------------------------------- meta
 
   app.get("/api/health", async () => ({
     ok: true,
     model: store.getDefaultModelProfile()?.model ?? config.model,
     authRequired: Boolean(config.apiToken),
+    /** How technicians sign in: with Microsoft, or the shared token and a typed name. */
+    signIn: config.sso ? "microsoft" : "shared",
+    recovery: Boolean(config.sso && config.recovery),
     // Kept for older dashboards; aiConfigured covers every provider.
     claudeCredentials: models.defaultConfigured(),
     aiConfigured: models.defaultConfigured(),
@@ -445,6 +436,10 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       req,
     );
     const before = store.getOrg(req.params.id);
+    const caller = req.principal;
+    if (orgPatchNeedsAdmin(patch) && !(caller && caller.kind !== "intake" && caller.role === "admin")) {
+      throw new HttpError(403, "Only an admin can change this. You can edit the client's notes and pause Haley.");
+    }
     if (patch.settings?.modelProfileId && !store.getModelProfile(patch.settings.modelProfileId)) {
       throw new HttpError(400, "That AI model doesn't exist.");
     }
@@ -586,7 +581,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   });
 
   /**
-   * PSA / integration intake behind the API token. The caller relays a request on someone's behalf, so the
+   * PSA / integration intake, with an intake key (or the shared token until an admin turns that off). The caller relays a request on someone's behalf, so the
    * requester's identity is only as good as the caller says: pass verified=true when the PSA authenticated them.
    */
   app.post("/api/intake", async (req) => {
@@ -602,8 +597,11 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       }),
       req,
     );
+    const key = req.principal?.kind === "intake" ? req.principal.key : null;
+    if (key && input.verified && !key.may_vouch) throw new HttpError(403, "This key can't vouch that a requester is verified. Leave verified out, or ask an admin for a key that can.");
     const domain = input.from.split("@")[1].toLowerCase();
     const org = input.orgId ? store.getOrg(input.orgId) : store.findOrgByEmailDomain(input.from);
+    if (key?.org_id && org?.id !== key.org_id) throw new HttpError(403, "This key can't open tickets for that client.");
     if (!org) throw new HttpError(422, `No organization matches sender domain ${domain}.`);
     if (!input.autoRun) {
       const ticket = store.createTicket({
@@ -652,6 +650,9 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     );
     const org = store.getOrg(input.orgId);
     if (!org) throw notFound("Organization");
+    if (SIMULATOR_SANDBOX_ONLY && store.listIntegrations(org.id).some((i) => i.mode === "live")) {
+      throw new HttpError(409, "The simulator can pose as any user, so it only works for clients without live connections. Use a sandbox client.");
+    }
     const threadId = input.threadId ?? `sim-${Date.now().toString(36)}`;
     const result = await hub.receive({
       channel: "chat",

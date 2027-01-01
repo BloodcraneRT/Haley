@@ -1,3 +1,4 @@
+import type { Role } from "./auth/access.js";
 export type Autonomy = "read_only" | "supervised" | "autonomous" | "unattended";
 export const AUTONOMY_LEVELS: Autonomy[] = ["read_only", "supervised", "autonomous", "unattended"];
 export type ProviderId = "m365" | "google" | "slack" | "duo" | "okta" | "sms_code" | "ninjaone" | "syncro_rmm" | "sentinelone" | "itglue" | "hudu" | "rest";
@@ -400,9 +401,31 @@ export interface Technician {
   psa_refs: Record<string, string>;
   /** When they work; null means always available. */
   working_hours: WorkingHours | null;
+  /** What they may do in Haley (see auth/access.ts). */
+  role: Role;
   active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** A key an integration uses to open tickets, and nothing else. The key itself is never stored. */
+export interface IntakeKey {
+  id: string;
+  name: string;
+  /** The only client it may open tickets for; null means any. */
+  org_id: string | null;
+  /** Whether its word that a requester is verified counts. */
+  may_vouch: boolean;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface IntakeSettings {
+  /** HALEY_API_TOKEN still opens tickets, for integrations not moved to a key yet. */
+  sharedToken: boolean;
+  sharedTokenLastUsedAt: string | null;
 }
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
