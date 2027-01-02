@@ -202,7 +202,7 @@ export function ApprovalCard({
 }
 
 /** What the record says: shown above Haley's explanation, which can be wrong about it. */
-function Facts({ facts = [] }: { facts?: ApprovalFact[] }) {
+export function Facts({ facts = [] }: { facts?: ApprovalFact[] }) {
   if (!facts.length) return null;
   return (
     <ul className="approval-facts" aria-label="On record">
@@ -217,7 +217,7 @@ function Facts({ facts = [] }: { facts?: ApprovalFact[] }) {
 }
 
 /** Who a client rule lets decide this approval. */
-function ApproversLine({ approvers, user }: { approvers: string[]; user: string }) {
+export function ApproversLine({ approvers, user }: { approvers: string[]; user: string }) {
   const isMe = approvers.some((a) => a.toLowerCase() === user.trim().toLowerCase());
   return (
     <div className="approvers-line">

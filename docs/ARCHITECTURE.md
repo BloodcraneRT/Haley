@@ -42,6 +42,8 @@
 
 **What's left for a person.** `tickets.untold_since` is set when a reply couldn't be sent, and `actions.handed_over_at` when credentials reached their owner. `GET /api/handovers` lists what's open (`routes/handovers.ts`), and `update_ticket` refuses `resolved` and `waiting_on_customer` while something is.
 
+**Related changes.** Changes waiting on the same run show as one card in the dashboard (`web/src/components/ApprovalGroup.tsx`). "Approve all" still sends one decision per change, so approver rules and the audit log work as before.
+
 ### Any model: `server/src/ai/`
 
 The runner stores conversations in a **provider-neutral format**: text, tool calls and tool results (`ai/types.ts`). Adapters translate to each provider's wire format.

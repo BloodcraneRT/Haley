@@ -46,7 +46,7 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
     const others = targets.filter((t) => t !== self);
     if (others.length) {
       const authorized = Boolean(self) && org.settings.authorizedRequesters.some((a) => a.toLowerCase() === self);
-      const text = `This changes ${others.join(", ")}, not the requester's own account.`;
+      const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This changes ${others.join(", ")}, not the requester's own account.`;
       if (authorized) facts.push({ level: "info", text: `${text} They're on this client's list of approvers.` });
       else warn(`${text} The requester isn't on this client's list of approvers.`);
     }

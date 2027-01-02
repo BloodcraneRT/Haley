@@ -6151,3 +6151,28 @@ a.psa-source-chip:hover {
   color: var(--tone-amber-fg);
   font-weight: 600;
 }
+
+/* ------------------------------------------------------------------ related changes, folded updates */
+
+.approval-group {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.approval-group li > * + * {
+  margin-top: 6px;
+}
+
+.tl-fold > summary {
+  min-height: 24px;
+}
+
+.tl-fold-items {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

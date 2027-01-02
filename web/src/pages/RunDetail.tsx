@@ -322,7 +322,9 @@ export function ToolCall({
   result: ToolResult | undefined;
   onDecided: () => void;
 }) {
-  const isError = result?.isError || action?.status === "failed";
+  // Haley being told no isn't something that broke.
+  const refused = Boolean(result?.isError) && /^(Error: )?(Status not changed|Not closed):/.test(result!.content);
+  const isError = !refused && (result?.isError || action?.status === "failed");
   const pending = action?.status === "pending_approval";
   const planned = action?.status === "planned";
   const live = planned ? liveOutcome(action?.result) : null;
@@ -338,7 +340,9 @@ export function ToolCall({
           {action?.description && action.description !== tool ? action.description : ""}
         </span>
         {action && <RiskPill risk={action.risk} />}
-        {action ? (
+        {refused ? (
+          <Pill tone="neutral" dot>Not changed</Pill>
+        ) : action ? (
           <ActionStatusPill status={action.status} />
         ) : result ? (
           <Pill tone={result.isError ? "red" : "neutral"} dot>
@@ -378,8 +382,8 @@ export function ToolCall({
           <CodeBlock value={input} />
         </Disclosure>
         {result && (
-          <Disclosure summary={result.isError ? <span style={{ color: "var(--tone-red-fg)" }}>Error</span> : "Result"} defaultOpen={result.isError}>
-            <CodeBlock value={result.content} error={result.isError} />
+          <Disclosure summary={refused ? "Why" : result.isError ? <span style={{ color: "var(--tone-red-fg)" }}>Error</span> : "Result"} defaultOpen={result.isError}>
+            <CodeBlock value={result.content} error={result.isError && !refused} />
           </Disclosure>
         )}
         {action?.check?.output && (

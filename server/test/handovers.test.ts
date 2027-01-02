@@ -169,6 +169,15 @@ describe("what the record says on an approval", () => {
     expect((await unknown.get("/api/approvals"))[0].facts[0]).toMatchObject({ level: "warn", text: expect.stringContaining("couldn't confirm whose account") });
   });
 
+  it("says a new account is created, not changed", async () => {
+    const llm = new ScriptedLlm(turn(toolUse("m365_create_user", { displayName: "Dana Ng", userPrincipalName: "dana@contoso.example", mailNickname: "dana" })));
+    const h = await setup(llm, { channel: "slack", assurance: "directory" });
+    await h.work();
+    const words = (await h.get("/api/approvals"))[0].facts.map((f: any) => f.text).join(" ");
+    expect(words).not.toContain("couldn't confirm");
+    expect(words).toContain("This creates an account for dana@contoso.example. The requester isn't on");
+  });
+
   it("stays calm for a verified person's own account", async () => {
     const h = await setup(new ScriptedLlm(turn(text("This needs technician approval."), toolUse("m365_reset_password", { user: MEGAN }))), { channel: "email", assurance: "directory" });
     await h.work();
