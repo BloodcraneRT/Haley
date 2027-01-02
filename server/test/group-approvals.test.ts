@@ -323,3 +323,32 @@ it("doesn't lose or repeat a waiting change when the server restarts during the 
   expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["look", "one"], "completed"]);
   await h.app.close();
 });
+
+it("says with the results that a reply written before the decision was never sent", async () => {
+  const early = toolUse("reply_to_requester", { message: "All done." });
+  // She replied at once, or only after being asked again what else she needs.
+  for (const [steps, unsent] of [[[turn(early), turn(text("Nothing else"))], true], [[turn(toolUse("look", {})), turn(early)], true], [[turn(text("Nothing else"))], false]] as const) {
+    const h = await setup(turn(toolUse("one", {})), ...steps, turn(text("Done.")));
+    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+    await h.agent.settled(run.id);
+    await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
+    await h.agent.settled(run.id);
+    expect(h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "reply" && !e.meta.auto)).toEqual([]);
+    expect(lastText(h.llm).includes("was never sent")).toBe(unsent);
+    await h.app.close();
+  }
+});
+
+it("tells technicians that a password is still held when the summary says it was sent", async () => {
+  const summary = "Reset it. The temporary password was emailed to Megan.";
+  const llm = new ScriptedLlm(turn(toolUse("m365_reset_password", { user: "isaiah.langer@contoso.example" })), turn(text(summary)));
+  const { app, store, agent } = await makeApp(llm);
+  await app.inject({ method: "POST", url: "/api/demo" });
+  const ticket = store.listTickets().find((t) => t.title.startsWith("Isaiah"))!;
+  const run = agent.startTicketRun(ticket.id, "Dana");
+  await agent.settled(run.id);
+  for (const a of store.listActions({ runId: run.id, status: "pending_approval" })) await agent.decideAction(a.id, true, "Dana");
+  await agent.settled(run.id);
+  expect(store.getRun(run.id)!.summary).toMatch(/emailed to Megan\.\n\n\*\*Haley's server:\*\* the credentials from "[^"]+" haven't reached their owner yet/);
+  await app.close();
+});

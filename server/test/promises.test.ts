@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promisesToWatch, replyOwed, saysHandedOver, saysReplied } from "../src/agent/promises.js";
+import { promisesToWatch, replyOwed, saysHandedOver, saysReplied, saysSecretGiven } from "../src/agent/promises.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const reply = (message: string) => toolUse("reply_to_requester", { message });
@@ -176,8 +176,20 @@ describe("when a run ends and the requester has heard nothing", () => {
     expect((await (await ticketOn(short, { name: "Grady Archie" })).again()).summary).toContain("no reply to the requester is on record");
   });
 
+  it("tells the technicians when she was reminded and still sent nothing", async () => {
+    const h = await ticketOn(end(turn(text("You have a rule for that, and there's nothing more to do here."))));
+    expect((await h.again()).summary).toContain("no reply to the requester is on record");
+    const answered = await ticketOn(end(turn(reply("A rule moves them.")), turn(text("Told Sam about the rule that moves the newsletters."))));
+    expect((await answered.again()).summary).not.toContain("on record");
+  });
+
+  it("knows a claim that credentials were passed on", () => {
+    for (const said of ["The temporary password was emailed to grady.archie@contoso.example.", "I sent Grady the new password.", "The Temporary Access Pass has been securely delivered to Isaiah."]) expect([said, saysSecretGiven(said)]).toEqual([said, true]);
+    for (const said of ["The password is held and hasn't been sent.", "The password was reset. A technician has to deliver it.", "I sent a reply that the password was reset.", "The password reset was sent for approval.", "Once the password has been delivered, close this."]) expect([said, saysSecretGiven(said)]).toEqual([said, false]);
+  });
+
   it("knows a claim that the requester was told from other sentences", () => {
-    for (const said of ["I've already replied to Grady letting him know the reset is done.", "Told Grady the password was reset.", "I let Grady know.", "The requester has been informed.", "A reply was sent.", "I've replied.", "Responded to the requester with the steps.", "- **Told her** that it's done.".replace(/\*/g, ""), "Told her.", "I sent a reply to Grady.", "Sent Grady a reply.", "Requester notified.", "Replied to Grady's message with the steps.", "After the reset, I told Grady.", "Reset the password and told him."]) expect([said, saysReplied(said, "Grady Archie")]).toEqual([said, true]);
+    for (const said of ["I've already replied to Grady letting him know the reset is done.", "Told Grady the password was reset.", "I let Grady know.", "The requester has been informed.", "A reply was sent.", "I've replied.", "Responded to the requester with the steps.", "- **Told her** that it's done.".replace(/\*/g, ""), "Told her.", "I sent a reply to Grady.", "Sent Grady a reply.", "Requester notified.", "Replied to Grady's message with the steps.", "After the reset, I told Grady.", "Reset the password and told him.", "Haley told Grady it's done.", "**Reply:** told the requester it's done."]) expect([said, saysReplied(said, "Grady Archie")]).toEqual([said, true]);
     for (const said of ["Grady hasn't been told yet.", "I haven't replied to Grady.", "Once it's delivered, tell Grady.", "A technician should let Grady know.", "I'll let Grady know.", "Call Isaiah and let Grady know.", "Let Grady know when it's delivered.", "Grady told us Isaiah is back.", "Told Lynne about it.", "No reply was sent.", "Told her manager about the request.", "Emailed her manager for approval.", "Told Grady's manager.", "Told the users group.", "Her brother was told about it.", "The user was told by a caller to install a remote tool.", "Microsoft emailed them a warning.", "The approver, Megan, told him to wait.", "Requester informed us of a new laptop.", "A reply was sent to Lynne.", "The reply was sent from his mailbox.", "I've sent a message to Lynne."]) expect([said, saysReplied(said, "Grady Archie")]).toEqual([said, false]);
     for (const [name, said] of [["Ann Lee", "Told Anna about it."], ["Sam Hill", "Told Samantha about it."], ["Zoë Lee", "Told Zoëlle about it."]] as const) expect([said, saysReplied(said, name)]).toEqual([said, false]);
     expect(saysReplied("Told Zoë about it.", "Zoë Lee")).toBe(true);
