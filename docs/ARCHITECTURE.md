@@ -40,6 +40,8 @@
 
 **Restarts.** `stop()` lets the current step finish and leaves runs as they are; `recoverInterrupted()` continues them at the next start from the last saved turn. `actions.started_at` is saved just before a step runs, so a step with a start and no result is never run again: it's marked failed with "may or may not have happened", and Haley is told to check. Details: `docs/specs/RELIABILITY.md`.
 
+**What's left for a person.** `tickets.untold_since` is set when a reply couldn't be sent, and `actions.handed_over_at` when credentials reached their owner. `GET /api/handovers` lists what's open (`routes/handovers.ts`), and `update_ticket` refuses `resolved` and `waiting_on_customer` while something is.
+
 ### Any model: `server/src/ai/`
 
 The runner stores conversations in a **provider-neutral format**: text, tool calls and tool results (`ai/types.ts`). Adapters translate to each provider's wire format.

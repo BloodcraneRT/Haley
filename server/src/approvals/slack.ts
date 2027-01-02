@@ -59,7 +59,8 @@ export function approvalBlocks(card: ApprovalCard): Json[] {
     },
   ];
   const why = [`*Why approval:* ${esc(clip(a.policy_reason || "Client policy", 400))}`];
-  if (a.rationale) why.push(`*Haley's reasoning:* ${esc(clip(a.rationale, 600))}`);
+  if (card.facts.length) why.push(`*On record*\n${card.facts.map((f) => `${f.level === "warn" ? ":warning:" : "•"} ${esc(clip(f.text, 300))}`).join("\n")}`);
+  if (a.rationale) why.push(`*Haley's explanation (not checked):* ${esc(clip(a.rationale, 600))}`);
   blocks.push({ type: "section", text: { type: "mrkdwn", text: why.join("\n") } });
   if (card.evidence.length) {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: `*She checked*\n${card.evidence.map((e) => `• ${esc(clip(e, 160))}`).join("\n")}` } });

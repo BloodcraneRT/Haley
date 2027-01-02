@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateTempPassword } from "../../crypto.js";
-import { defineTool, SensitiveResult, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, SensitiveResult, type HaleyTool } from "../types.js";
 import type { GoogleApi } from "./api.js";
 
 const email = z.string().email().describe("The user's primary email address");
@@ -74,7 +74,12 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       grantsAccess: true,
       describe: (i) => `Add ${i.userEmail} to ${i.groupEmail} as ${i.role}`,
       run: async ({ groupEmail, userEmail, role }) => {
-        await api.addGroupMember(groupEmail, userEmail, role);
+        try {
+          await api.addGroupMember(groupEmail, userEmail, role);
+        } catch (err) {
+          if (!(err instanceof ConnectorError && err.status === 409)) throw err;
+          return { ok: true, group: groupEmail, user: userEmail, note: "They were already a member, so nothing changed, including their role." };
+        }
         return { ok: true, group: groupEmail, user: userEmail, role };
       },
     }),

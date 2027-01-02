@@ -151,7 +151,7 @@ describe("agent runner", () => {
     await agent.settled(run.id);
     const actions = store.listActions({ runId: run.id });
     expect(actions.map((a) => [a.tool, a.status])).toEqual([
-      ["m365_add_group_member", "failed"], // Alex is already in Sales in the sandbox
+      ["m365_add_group_member", "executed"], // Alex is already in Sales in the sandbox, which isn't a failure
       ["m365_revoke_sessions", "pending_approval"],
     ]);
   });

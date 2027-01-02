@@ -66,11 +66,13 @@ import { SlackApprovals } from "./approvals/slack.js";
 import { TeamsApprovals } from "./approvals/teams.js";
 import { Debouncer, registerSyncroWebhook } from "./routes/syncroWebhook.js";
 import { InsightService, insightsCsv, type InsightResult } from "./insights.js";
+import { approvalFacts } from "./approvals/facts.js";
+import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
 import { slaFor } from "./sla.js";
 import { buildTranscript } from "./transcript.js";
-import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
+import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Action, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
 import { inputError } from "./inputError.js";
 
 export interface AppDeps {
@@ -704,6 +706,15 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     return p && "role" in p && hasRole(p.role, "technician") ? null : new ViewerPrivacy(store);
   };
 
+  /** Changes as this person may see them. The ones waiting for approval come with what the record says about them. */
+  const shownActions = (actions: Action[], hidden: ViewerPrivacy | null) =>
+    actions.map((a) => ({
+      ...(hidden ? hidden.action(a) : a),
+      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a) } : {}),
+    }));
+
+  registerHandovers(app, { store, actor, viewerPrivacy, notFound });
+
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */
   app.get<{ Params: { id: string } }>("/api/tickets/:id/similar", async (req) => {
     const ticket = store.getTicket(req.params.id);
@@ -765,7 +776,12 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       }),
       events: hidden ? hidden.events(ticket.id, events) : events,
       runs: hidden ? runs.map((r) => hidden.run(r)) : runs,
-      actions: hidden ? actions.map((a) => hidden.action(a)) : actions,
+      actions: shownActions(actions, hidden),
+      handover: {
+        ticketId: ticket.id,
+        replySince: ticket.untold_since,
+        credentials: store.listUndeliveredSecrets(ticket.id).map((a) => ({ actionId: a.id, description: (hidden ? hidden.action(a) : a).description })),
+      },
       attachments: store.listAttachments(ticket.id),
     };
   });
@@ -799,6 +815,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     }
     const ticket = store.updateTicket(req.params.id, changes as never, actor(req));
     if (!ticket) throw notFound("Ticket");
+    if (changes.status === "closed") store.settleHandovers(ticket.id);
     if (changes.assignee !== undefined && changes.assignee !== current.assignee) {
       store.audit({ orgId: current.org_id, actor: actor(req), action: "ticket.assigned", target: current.id, detail: { from: current.assignee, to: changes.assignee } });
     }
@@ -920,7 +937,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const draftMeta = draft && draft.ticket_id === ticket.id ? { draftId: draft.id, draftEditRatio: editRatio(draft.text, input.body) } : {};
     // Posting under another name only works where names are typed anyway. A signed-in person always posts as themselves.
     const author = req.principal?.kind === "shared" ? input.author : undefined;
-    const event = store.addTicketEvent(ticket.id, input.kind, author || actor(req), input.body, draftMeta);
+    const event = store.addTicketEvent(ticket.id, input.kind, author || actor(req), input.body, input.kind === "reply" ? { ...draftMeta, delivery: null } : draftMeta);
     if (ticket.status === "waiting_on_customer" && input.kind === "comment" && author) {
       store.setTicketStatus(ticket.id, "in_progress", "system");
     }
@@ -929,6 +946,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       // A technician's public reply goes out on the requester's channel too.
       const delivery = await hub.deliverReply(ticket, input.body);
       event.meta = store.mergeEventMeta(event.id, { delivery });
+      store.recordReply(ticket.id, delivery.delivered, event.created_at);
     }
     return { event, runId: run?.id ?? null };
   });
@@ -978,7 +996,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
         outputTokens: usage.reduce((n, u) => n + u.output_tokens, 0),
         ...runCost(store, run.id),
       },
-      actions: hidden ? actions.map((a) => hidden.action(a)) : actions,
+      actions: shownActions(actions, hidden),
       transcript: hidden?.hides(run.id) ? [] : buildTranscript(store.getRunMessages<ChatMessage>(run.id), actions),
       transcriptHidden: Boolean(hidden?.hides(run.id)),
     };
@@ -1497,7 +1515,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       const run = store.getRun(a.run_id)!;
       const ticket = run.ticket_id ? store.getTicket(run.ticket_id) : null;
       return {
-        ...(hidden ? hidden.action(a) : a),
+        ...shownActions([a], hidden)[0],
         org_name: orgs.get(a.org_id) ?? "",
         run_title: run.title,
         ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null,

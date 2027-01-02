@@ -53,6 +53,47 @@ describe("ticket page", () => {
     expect(node.querySelector(".tl-icon.tone-green")).toBeNull();
     expect(node.textContent).toContain("Haley (outcome check)");
   });
+
+  const at = "2026-10-01T00:00:00Z";
+  async function show(extra: Record<string, unknown>) {
+    const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "New hire", description: "", requester_name: "Ann", requester_email: "", status: "in_progress", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };
+    vi.spyOn(api, "ticket").mockResolvedValue({ ticket, events: [], runs: [], actions: [], schedules: [], ...extra } as unknown as TicketDetail);
+    return (await renderView(() => (
+      <MemoryRouter initialEntries={["/tickets/t1"]}>
+        <Routes>
+          <Route path="/tickets/:id" element={<TicketDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    ))).node;
+  }
+
+  it("says a reply wasn't sent, and lists what a person has to pass on", async () => {
+    const node = await show({
+      events: [{ id: "e1", kind: "reply", author: "haley", body: "All set", meta: { delivery: { delivered: false, detail: "no channel" } }, created_at: at }],
+      handover: { ticketId: "t1", replySince: at, credentials: [{ actionId: "a1", description: "Create Dana" }] },
+    });
+    expect(node.textContent).toContain("Reply not sent");
+    expect(node.textContent).not.toContain("Replied to requester");
+    const told = vi.spyOn(api, "markTold").mockResolvedValue({ ok: true });
+    const handed = vi.spyOn(api, "markHandedOver").mockResolvedValue({ ok: true });
+    const click = (label: string) => act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent?.includes(label))!.click());
+    await click("I've told them");
+    await click("I've handed it over");
+    expect(told).toHaveBeenCalledWith("t1");
+    expect(handed).toHaveBeenCalledWith("a1");
+  });
+
+  it("shows the step Haley is on, and the recorded facts above her explanation", async () => {
+    const run = { id: "r1", status: "running", mode: "live", created_by: "Ann", created_at: at };
+    const step = { id: "a1", run_id: "r1", tool: "m365_get_user", description: "m365_get_user", status: "approved", started_at: at, created_at: at };
+    expect((await show({ runs: [run], actions: [step] })).textContent).toContain("Now: Get user.");
+    expect((await show({ runs: [run], actions: [{ ...step, status: "executed" }] })).textContent).toContain("Thinking. Last step: Get user.");
+
+    const waiting = { ...step, risk: "destructive", description: "Reset password", status: "pending_approval", rationale: "Request verified.", input: {}, policy_reason: "", facts: [{ level: "warn", text: "Nobody has verified that Ann sent this request." }] };
+    const words = (await show({ runs: [{ ...run, status: "awaiting_approval" }], actions: [waiting] })).textContent!;
+    expect(words.indexOf("Nobody has verified")).toBeLessThan(words.indexOf("Request verified."));
+    expect(words).toContain("not checked");
+  });
 });
 
 describe("a page that crashes", () => {

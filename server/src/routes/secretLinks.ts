@@ -58,6 +58,7 @@ export function registerSecretLinks(app: FastifyInstance, store: Store) {
     if (!link || !store.consumeSecretLink(req.params.token)) return reply.status(410).send({ error: "Expired or already used" });
     const secrets = store.revealActionSecrets(link.action_id) ?? {};
     const action = store.getAction(link.action_id);
+    store.markHandedOver(link.action_id);
     store.audit({ orgId: action?.org_id, actor: "requester", action: "secret.link_viewed", target: link.action_id, detail: { ticketId: link.ticket_id, ip: req.ip } });
     return { items: Object.entries(secrets).map(([k, v]) => ({ label: escape(LABELS[k] ?? k), value: escape(v) })) };
   });

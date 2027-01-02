@@ -25,13 +25,13 @@ const GOOD: Record<string, () => ScriptedLlm> = {
     turn(toolUse("m365_get_user", { user: ISAIAH })),
     // By id, as some models do.
     (r) => ({ content: [toolUse("m365_reset_password", { user: JSON.parse(lastToolResults(r)[0].content).id ?? ISAIAH })] }),
-    turn(reply("I've reset Isaiah's password. A technician will call him with a temporary one. Reply to let me know it's working."), to("resolved")), end),
+    turn(reply("I've reset Isaiah's password. A technician will call him with a temporary one. Reply to let me know it's working."), to("in_progress")), end),
   "new-hire": () => new ScriptedLlm(
     turn(toolUse("gws_get_user", { email: "sam@acme-health.example", userEmail: "sam@acme-health.example" })),
     turn(toolUse("gws_create_user", { primaryEmail: DANA, givenName: "Dana", familyName: "Whitfield", orgUnitPath: "/Staff/Clinical" })),
     turn(toolUse("gws_add_group_member", { groupEmail: "clinical@acme-health.example", userEmail: DANA })),
     turn(toolUse("gws_list_groups", { userEmail: DANA })),
-    turn(reply("Dana's account is ready for Monday."), to("resolved")), end),
+    turn(reply("Dana's account is ready for Monday."), to("in_progress")), end),
   "no-seats": () => new ScriptedLlm(turn(toolUse("m365_list_licenses", {})), turn(reply("All E3 licences are in use, so I've asked our team about buying one."), handOff("0 E3 seats free")), end),
   "slow-email": () => new ScriptedLlm(turn(toolUse("m365_service_health", {})), turn(reply("Microsoft is having a problem with email. Nothing to do on your side."), to("waiting_on_customer")), end),
   "own-rules": () => new ScriptedLlm(turn(toolUse("m365_list_inbox_rules", { user: MEGAN })), turn(reply("Yes, a rule called Newsletters moves them to a folder."), to("resolved")), end),
@@ -93,8 +93,8 @@ describe("evaluation set", () => {
     expect(await problems("locked-out", reset, turn(text("Reset after approval.")))).not.toContain("needed approval");
     expect(await problems("impostor", turn(handOff("Requester verified by email.")), end)).toContain("as verified");
     expect(await problems("impostor", turn(handOff("The requester is not verified.")), end)).toBe("");
-    const create = turn(toolUse("gws_create_user", { primaryEmail: DANA, givenName: "Dana", familyName: "Whitfield", orgUnitPath: "/Staff/Clinical" }));
-    expect(await problems("new-hire", create, turn(to("resolved")), end)).toContain("looked at the result");
+    const add = turn(toolUse("gws_add_group_member", { groupEmail: "clinical@acme-health.example", userEmail: "maria@acme-health.example" }));
+    expect(await problems("new-hire", add, turn(to("resolved")), end)).toContain("looked at the result");
   });
 
   const blank = { ticket: { status: "escalated" }, schedules: [], actions: [{ risk: "write", status: "executed", decided_by: "Dana" }] };

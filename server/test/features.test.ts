@@ -169,7 +169,7 @@ describe("client report", () => {
       turn(toolUse("reply_to_requester", { message: "Fixed" }), toolUse("update_ticket", { status: "resolved", category: "email" })),
       turn(text("done")),
     );
-    const { app, store, agent } = await makeApp(llm);
+    const { app, store, agent } = await makeApp(llm, {}, undefined, { sendMail: async () => ({}) });
     await app.inject({ method: "POST", url: "/api/demo" });
     const contoso = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
     const [ticket] = store.listTickets({ orgId: contoso.id });

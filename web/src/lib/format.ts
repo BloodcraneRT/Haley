@@ -202,7 +202,7 @@ export const CHANNEL_META: Record<TicketChannel, { label: string; help: string }
 };
 
 export const ASSURANCE_META: Record<Assurance, { label: string; tone: Tone; short: string; how: string }> = {
-  none: { label: "Unverified", tone: "neutral", short: "None", how: "Nothing beyond what they typed: an unsigned API call, a chat user the bridge didn't vouch for, or email that failed DMARC." },
+  none: { label: "Unverified", tone: "neutral", short: "None", how: "Nobody has confirmed who sent this, so Haley's changes wait for a technician." },
   email: { label: "Email verified", tone: "blue", short: "Email", how: "DMARC-aligned email. The domain vouches for the sender, but mailboxes get phished and spoofed." },
   chat: { label: "Chat verified", tone: "violet", short: "Chat", how: "A signed-in chat identity: a Slack workspace member, or a chat bridge that authenticated the user." },
   directory: { label: "Directory verified", tone: "green", short: "Directory", how: "Matched to an active directory account through SSO (Teams with Entra ID)." },

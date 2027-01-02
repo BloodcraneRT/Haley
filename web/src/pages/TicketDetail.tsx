@@ -63,6 +63,8 @@ import { SimilarTicketsCard, TicketIncidentBanner } from "../components/Incident
 import { RequesterSnapshotCard } from "../components/RequesterSnapshot";
 import { RelativeTime } from "../components/RelativeTime";
 import { RevealSecretButton } from "../components/RevealSecret";
+import { HandoverBox, hasHandover } from "../components/Handover";
+import { RunProgress } from "../components/RunProgress";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "../components/CopyButton";
@@ -241,7 +243,10 @@ export function TicketDetailPage() {
               </button></Allow>
             </div>
           )}
-          {latest && <RunBanner run={latest} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
+          {hasHandover(detail.data.handover) && (
+            <HandoverBox handover={detail.data.handover} requester={ticket.requester_name || ticket.requester_email} onChanged={() => void detail.reload()} />
+          )}
+          {latest && <RunBanner run={latest} actions={actions} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
           {ticket.needs_followup && (
             <div className="banner banner-info" role="status">
               <MessageCircle className="icon" aria-hidden="true" />
@@ -373,7 +378,7 @@ export function TicketDetailPage() {
   );
 }
 
-function RunBanner({ run, pendingCount, onRunLive, starting }: { run: Run; pendingCount: number; onRunLive: () => void; starting: boolean }) {
+function RunBanner({ run, actions, pendingCount, onRunLive, starting }: { run: Run; actions: Action[]; pendingCount: number; onRunLive: () => void; starting: boolean }) {
   const plan = run.mode === "plan";
   if (run.status === "queued" || run.status === "running") {
     return (
@@ -382,11 +387,12 @@ function RunBanner({ run, pendingCount, onRunLive, starting }: { run: Run; pendi
         <span className="spacer">
           {plan ? (
             <>
-              <strong>Haley is planning this ticket (dry run).</strong> Nothing will be changed and the requester won't be contacted.
+              <strong>Haley is planning this ticket (dry run).</strong> Nothing will be changed and the requester won't be contacted.{" "}
+              <RunProgress run={run} actions={actions} />
             </>
           ) : (
             <>
-              <strong>Haley is working on this ticket.</strong> Updates appear below as she goes.
+              <strong>{run.status === "queued" ? "Haley will work on this ticket next." : "Haley is working on this ticket."}</strong> <RunProgress run={run} actions={actions} />
             </>
           )}
         </span>
@@ -739,14 +745,16 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
         </span>
       );
       break;
-    case "reply":
-      cardClass += " reply";
+    case "reply": {
+      const unsent = isDelivery(e.meta.delivery) && !e.meta.delivery.delivered;
+      cardClass += unsent ? " reply unsent" : " reply";
       label = (
         <span className="row" style={{ gap: 4 }}>
-          <Reply className="icon-sm" aria-hidden="true" /> {e.meta.auto ? "Automatic reply" : "Replied to requester"}
+          <Reply className="icon-sm" aria-hidden="true" /> {unsent ? "Reply not sent: shown on this ticket only" : e.meta.auto ? "Automatic reply" : "Replied to requester"}
         </span>
       );
       break;
+    }
     case "agent_note":
       cardClass += " haley";
       if (e.meta.error) cardClass += " error";
@@ -953,7 +961,9 @@ function Composer({ ticketId, runActive, requester, onPosted }: { ticketId: stri
     try {
       const res = await api.addComment(ticketId, { body: body.trim(), kind, runAgent: wantRun, ...(kind === "reply" && draftId ? { draftId } : {}) });
       setDraftId(null);
-      toast(res.runId ? "Posted. Haley is picking it up." : kind === "reply" ? "Reply posted." : "Note added.");
+      const delivery = res.event.meta.delivery;
+      if (isDelivery(delivery) && !delivery.delivered) toast(`Saved on the ticket, but not sent: ${delivery.detail}`, "error");
+      else toast(res.runId ? "Posted. Haley is picking it up." : kind === "reply" ? "Reply posted." : "Note added.");
       setBody("");
       setRunAgent(false);
       if (res.runId) refreshStats();

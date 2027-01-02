@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeApp, ScriptedLlm, text, turn } from "./helpers.js";
 
 async function setup(llm = new ScriptedLlm()) {
-  const haley = await makeApp(llm);
+  const haley = await makeApp(llm, {}, undefined, { sendMail: async () => ({}) });
   const org = haley.store.createOrg({ name: "Contoso", domain: "contoso.example" });
   const ticket = haley.store.createTicket({
     orgId: org.id,

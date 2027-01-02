@@ -6105,3 +6105,49 @@ a.psa-source-chip:hover {
   background: var(--tone-red-bg);
   color: var(--tone-red-fg);
 }
+
+/* ------------------------------------------------------------------ what's left for a person */
+
+.card.handover {
+  border-color: color-mix(in srgb, var(--tone-amber-dot) 45%, var(--border));
+}
+
+.handover-row {
+  flex-wrap: wrap;
+}
+
+.handover-text {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.tl-card.reply.unsent {
+  border-style: dashed;
+  border-color: var(--tone-amber-dot);
+}
+
+.approval-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.approval-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.approval-facts .icon-sm {
+  flex: none;
+  margin-top: 2px;
+}
+
+.approval-facts .warn {
+  color: var(--tone-amber-fg);
+  font-weight: 600;
+}

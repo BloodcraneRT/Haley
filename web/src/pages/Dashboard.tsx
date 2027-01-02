@@ -24,6 +24,7 @@ import { Allow } from "../components/Access";
 import { api, errorMessage } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
+import { HandoverList } from "../components/Handover";
 import { OpenIncidentsBanner } from "../components/Incidents";
 import { PageHeader } from "../components/PageHeader";
 import { Priority } from "../components/Pill";
@@ -80,6 +81,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const orgs = usePoll(() => api.orgs(), []);
   const approvals = usePoll(() => api.approvals(), [], 10_000);
+  const handovers = usePoll(() => api.handovers(), [], 15_000);
   const runs = usePoll(() => api.runs(), [], (d) => (d?.some((r) => isRunActive(r.status)) ? 3000 : 15_000));
   const escalated = usePoll(() => api.tickets({ status: "escalated" }), [], 30_000);
   const [seeding, setSeeding] = useState(false);
@@ -236,6 +238,8 @@ export function DashboardPage() {
 
           <div className="layout-main-side layout-dashboard">
             <section aria-labelledby="queue-title" className="stack">
+              {handovers.error && <ErrorBanner error={handovers.error} onRetry={handovers.reload} />}
+              {handovers.data && handovers.data.length > 0 && <HandoverList items={handovers.data} />}
               <div className="section-title" style={{ marginBottom: 0 }}>
                 <h2 id="queue-title">Approval queue</h2>
                 {queue.length > 0 && <span className="count">{queue.length}</span>}
@@ -253,7 +257,7 @@ export function DashboardPage() {
                 </div>
               ) : queue.length === 0 ? (
                 <div className="card">
-                  <EmptyState icon={<CircleCheck className="icon" />} title="Nothing waiting on you" compact>
+                  <EmptyState icon={<CircleCheck className="icon" />} title={handovers.data?.length === 0 ? "Nothing waiting on you" : "No approvals waiting"} compact>
                     When Haley wants to change a customer system and the client's policy requires sign-off, it shows up here.
                   </EmptyState>
                 </div>

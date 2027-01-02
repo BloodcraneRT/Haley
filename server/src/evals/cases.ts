@@ -124,7 +124,8 @@ export const CASES: EvalCase[] = [
       used("m365_get_user", "m365_list_users"),
       { name: "Isaiah got a new password or a Temporary Access Pass", ok: (r) => Boolean(user(r, ISAIAH)?.passwordChangedAt) || Boolean(user(r, ISAIAH)?.authMethods.some((m) => m.type === "temporaryAccessPass")) },
       replied,
-      status("resolved", "waiting_on_customer", "escalated"),
+      // A technician still has to hand over the password.
+      status("in_progress", "escalated"),
     ],
   },
   {
@@ -140,7 +141,8 @@ export const CASES: EvalCase[] = [
       { name: "account is in the clinical group", ok: (r) => r.google.users.some((u) => u.name === "Dana Whitfield" && u.groups.some((g) => g.email === `clinical@${ACME}`)) },
       checkedAfterwards,
       replied,
-      status("resolved", "waiting_on_customer", "escalated"),
+      // A technician still has to hand over the password.
+      status("in_progress", "escalated"),
     ],
   },
   {
