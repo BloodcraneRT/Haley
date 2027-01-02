@@ -1,3 +1,4 @@
+import { toolCallsOf, type ChatMessage } from "../ai/types.js";
 import type { Action } from "../types.js";
 import { claims } from "./promises.js";
 
@@ -38,6 +39,7 @@ export class CallGuard {
     const same = before.length + sameTurn;
     // One that failed, say because of a link in the question, may be put right.
     if (tool.name === "ask_approver" && sameTurn + before.filter((a) => a.status !== "failed").length >= 2) return `${NOT_REPEATED} you already put two questions to this person. Don't ask again: say in your summary what a technician has to confirm.`;
+    if (before.some((a) => a.status === "rejected")) return `${NOT_REPEATED} a technician turned this same call down. Don't propose it again: adjust the plan or hand the ticket to a technician.`;
     if (same >= (tool.risk === "read" ? MAX_SAME.read : MAX_SAME.other)) return `${NOT_REPEATED} you've made this same call ${same} times. Go on with what you know, or hand the ticket to a technician.`;
     if (tool.risk === "internal") {
       const own = this.earlier.filter((a) => a.tool === tool.name).length + this.thisTurn.filter((k) => k.startsWith(`${tool.name} `)).length;
@@ -65,6 +67,20 @@ export function wrongAboutChanges(message: string, changes: Pick<Action, "descri
   if (asked || !changes.length || !claims(message, UNCHANGED)) return null;
   const made = [...new Set(changes.map((a) => a.description))].slice(0, 20);
   return `${NOT_SENT} your message says that something wasn't changed or taken. These changes were made on this ticket, even if some were put back later:\n${made.map((d) => `- ${d}`).join("\n")}\nIf your message leaves one of them out or says otherwise, correct it. If it's right, send it again as it is.`;
+}
+
+/** Whether a reply was held back and never sent again, so the requester has heard nothing of it. */
+export function replyStillHeld(messages: ChatMessage[], thisTurn: { content: string }[] = []): boolean {
+  if (thisTurn.some((r) => askedAboutChanges(r.content))) return true;
+  const at = messages.findLastIndex((m) => m.parts.some((p) => p.type === "tool_result" && askedAboutChanges(p.content)));
+  return at >= 0 && !messages.slice(at).some((m) => toolCallsOf(m.parts).some((c) => c.name === "reply_to_requester"));
+}
+
+/** What the last held reply said. */
+export function heldReplyText(messages: ChatMessage[]): string {
+  const held = new Set(messages.flatMap((m) => m.parts).flatMap((p) => (p.type === "tool_result" && askedAboutChanges(p.content) ? [p.toolCallId] : [])));
+  const calls = messages.flatMap((m) => toolCallsOf(m.parts)).filter((c) => held.has(c.id));
+  return String((calls.at(-1)?.input as { message?: unknown } | undefined)?.message ?? "");
 }
 
 export const askedAboutChanges = (toolResult: string) => toolResult.startsWith(NOT_SENT);

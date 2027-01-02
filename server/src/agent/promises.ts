@@ -35,6 +35,9 @@ export const saysHandedOver = (reply: string) => claims(reply, HANDED_OVER);
 /** Starts the note below, and shows that a run already had it. */
 const REMINDER = "Before you finish:";
 
+/** For a reply that was held back (see callGuard.ts) and forgotten. */
+export const HELD_REPLY_REMINDER = `${REMINDER} your reply to the requester was held back and never sent, so they've heard nothing. Correct it if it's wrong, and send it. Then write your full summary for the technicians again.`;
+
 /**
  * What a run's replies told the requester that isn't so yet: that a person has the ticket, or that Haley will check
  * back. Null when everything holds. Matches common wording only, so the note leaves room for a harmless one.

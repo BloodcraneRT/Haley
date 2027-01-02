@@ -116,7 +116,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 
 ### Repeated calls
 
-Some models repeat a call many times instead of stopping. `agent/callGuard.ts` refuses such calls before policy and approvals see them: more than 25 calls in one turn, the same call more than a few times in one run, a third question to the same approver, or one of Haley's own tools more than 20 times. A ticket holds at most 5 booked follow-ups. It also holds back, once, a reply that says something was left alone when changes were made on the ticket, and lists them for the model.
+Some models repeat a call many times instead of stopping. `agent/callGuard.ts` refuses such calls before policy and approvals see them: more than 25 calls in one turn, the same call more than a few times in one run, a third question to the same approver, or one of Haley's own tools more than 20 times. A ticket holds at most 5 booked follow-ups. It also holds back, once, a reply that says something was left alone when changes were made on the ticket, and lists them for the model. If the model never sends it again, even after a reminder, the ticket goes to a technician with the unsent text. A call that a technician rejected can't be proposed again in the same run.
 
 ### Scheduler
 

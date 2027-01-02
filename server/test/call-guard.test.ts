@@ -31,6 +31,8 @@ describe("repeated calls", () => {
     const same = new CallGuard(Array.from({ length: 6 }, () => ({ tool: read.name, input: { user: "Alex " }, status: "executed" as const })));
     expect(same.refuse(read, { user: "alex" })).toContain("same call 6 times");
     expect(same.refuse(read, { user: "megan" })).toBeNull();
+    const turnedDown = new CallGuard([{ tool: "x", input: { user: "alex" }, status: "rejected" }]);
+    expect(turnedDown.refuse({ name: "x", risk: "write" }, { user: "alex" })).toContain("turned this same call down");
 
     const mine = new CallGuard(Array.from({ length: 20 }, (_, i) => ({ tool: own.name, input: { title: `t${i}` }, status: "executed" as const })));
     expect(mine.refuse(own, { title: "again" })).toContain("20 times");
@@ -75,6 +77,29 @@ describe("a reply that denies a change", () => {
       expect(wrongAboutChanges(said, made, true)).toBeNull();
     }
     for (const said of ["I've removed his licence.", "If you haven't changed it, tell me.", "Alex now has E3."]) expect(wrongAboutChanges(said, made, false)).toBeNull();
+  });
+
+  it("isn't lost when the model moves on without sending it again", async () => {
+    const said = () => toolUse("reply_to_requester", { message: "Nothing was changed." });
+    const resolve = () => toolUse("update_ticket", { status: "resolved" });
+    const change = turn(toolUse("m365_set_auto_reply", { user: ALEX, enabled: true, internalMessage: "Away" }));
+    const llm = new ScriptedLlm(change, turn(said(), resolve()), turn(text("Done.")), turn(said(), resolve()), turn(text("Done, and the reply is out.")));
+    const h = await setup(llm);
+    expect(h.results(2)[1]).toContain("Not updated");
+    expect(JSON.stringify(llm.requests[3].messages.at(-1))).toContain("held back and never sent");
+    expect(h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "reply" && !e.meta.auto)).toHaveLength(1);
+    expect(h.results(4)[1]).not.toContain("held back");
+    expect(h.store.listTicketEvents(h.ticket.id).some((e) => e.kind === "escalation")).toBe(false);
+  });
+
+  it("goes to a technician, unsent, when the model ignores the reminder", async () => {
+    const said = toolUse("reply_to_requester", { message: "Nothing was changed." });
+    const h = await setup(new ScriptedLlm(turn(toolUse("m365_set_auto_reply", { user: ALEX, enabled: true, internalMessage: "Away" })), turn(said), turn(text("Done.")), turn(text("OK."))));
+    const events = h.store.listTicketEvents(h.ticket.id);
+    expect(events.filter((e) => e.kind === "reply" && !e.meta.auto)).toEqual([]);
+    expect(events.find((e) => e.kind === "escalation")!.body).toContain("Nothing was changed.");
+    expect(h.store.getTicket(h.ticket.id)).toMatchObject({ status: "escalated", assignee: "unassigned" });
+    expect(h.store.getRun(h.run.id)!.status).toBe("completed");
   });
 
   it("goes back to the model once, before it's sent", async () => {
