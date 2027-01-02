@@ -153,7 +153,8 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
         }
         // Every later ticket can find an article and follow it, so text shaped by a ticket, text for every client and
         // changes to a technician's words wait for a person. No setting turns this off.
-        if (run.ticket_id || (existing ? !existing.org_id || existing.edited_by !== null : scope === "global")) {
+        // The same goes for what Haley writes after seeing someone's private details, such as their inbox rules.
+        if (run.ticket_id || store.privateRunIds().has(run.id) || (existing ? !existing.org_id || existing.edited_by !== null : scope === "global")) {
           const draft = store.saveDraft({
             articleId: existing?.id ?? null,
             orgId: existing ? existing.org_id : scope === "global" ? null : run.org_id,
@@ -373,6 +374,10 @@ function memoryTools(store: Store, run: Run): HaleyTool[] {
       describe: (i) => `Remember for this client: ${i.note}`,
       run: async ({ note }) => {
         if (SECRET_LIKE.test(note)) throw new Error("That looks like a credential or code. Never store secrets in client memory.");
+        // Every later run for this client starts with these notes, and everyone who can open the client reads them.
+        if (store.privateRunIds().has(run.id)) {
+          throw new Error("Not saved: you've looked up someone's private details here, and client notes are read by everyone. Put what technicians need in an internal note on the ticket, or in your summary.");
+        }
         const existing = store.listMemories(run.org_id);
         const same = existing.find((m) => m.content.toLowerCase() === note.toLowerCase());
         if (same) return { ok: true, id: same.id, status: same.status, note: "Already remembered." };

@@ -203,6 +203,7 @@ describe("Microsoft sign-in", () => {
       turn(
         toolUse("update_ticket", { title: `Rule ${SECRET}`, category: `Rule ${SECRET}`, priority: "high" }),
         toolUse("update_ticket", { category: "email" }),
+        toolUse("remember_for_client", { note: `Megan has a rule called ${SECRET}` }),
         toolUse("schedule_follow_up", { runAt: at, instruction: `Check that ${SECRET} is still off` }),
       ),
       turn(text(`${SECRET} is off`)),
@@ -231,6 +232,7 @@ describe("Microsoft sign-in", () => {
       await t.agent.settled(run.id);
       expect(t.store.listSchedules({ ticketId: ticket.id })).toHaveLength(1);
       expect(t.store.getAction(waiting.id)!.status).toBe("executed");
+      expect(t.store.listMemories(org.id)).toEqual([]);
       // Everyone sees the title and category, so neither takes her words; the rest of the update still goes through.
       expect(t.store.getTicket(ticket.id)).toMatchObject({ title: "Mail is missing", category: "email", priority: "high" });
       const events = (await t.app.inject({ url: `/api/tickets/${ticket.id}`, headers })).json().events as TicketEvent[];

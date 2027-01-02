@@ -96,6 +96,10 @@ On first start, a Claude profile is created from `HALEY_MODEL`, `HALEY_EFFORT` a
 - **Attachments:** `listAttachments` and `getAttachment` bring in files on changed tickets (`seen_attachment_ids`, capped per ticket and per sync). Customer files go through the hub like a message's; technicians' files are stored on an internal note with `technicianFiles`, which keeps them out of Haley's runs.
 - **Schedule:** the scheduler syncs each connection every 2 minutes, and `POST /api/psa/:id/sync` syncs on demand.
 
+### Evaluation set: `server/src/evals/`
+
+`npm run eval` works invented tickets on the sandbox clients with a real model and scores the end state in code. Run it before and after changing the system prompt, tool descriptions or the model. It uses model credit, so it isn't part of CI. See `specs/EVALUATION_SET.md`.
+
 ### Plan mode
 
 A run with `mode: "plan"` works like a live run with one difference: every tool that isn't `read` is simulated. For each simulated step, the action is recorded as `planned`, together with the decision the live policy *would* have made and its reason. The model is told the same thing, so its final message is an exact plan. Plan runs don't touch the ticket's status and never message the requester.
@@ -188,7 +192,6 @@ Syncro implements all three.
   - `buildInsights()` names the 30 biggest groups with one model call (the workspace's default model, if any) and matches them to `CAPABILITIES` and recipes. The answer is validated, and coverage is capped at what the matched capability allows. Without a model, or when its answer doesn't parse, `matchCluster()` matches by words.
   - Hours use the median recorded time where at least half a group has it, else the minutes-per-ticket setting, scaled to a 30-day month.
   - `InsightService` runs reports in the background (at most 5,000 tickets) and stores only aggregates and three example subjects per group (`insight_reports`, migration 18).
-- **Evaluation set (`evals/`, `npm run eval`):** works invented tickets on the sandbox clients with a real model and scores the end state in code. Run it before and after changing the system prompt, tool descriptions or the model. It uses model credit, so it isn't part of CI. See `specs/EVALUATION_SET.md`.
 - **Checking queries (`psa/probe.ts`):** a read-only probe reports which fields a PSA returned and how often they were filled in, never values. It runs from the PSA page (**Check fields**, `POST /api/psa/:id/probe`) or `npm run probe:psa`. Unchecked queries are marked `preview` in `psa/registry.ts`, and the dashboard says so.
 - **Prospects:** `POST /api/insights { prospect: { kind, config } }` builds a throwaway adapter. Credentials are never stored or audited.
 
