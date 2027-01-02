@@ -41,6 +41,7 @@ export function registerReviews(app: FastifyInstance, { store, actor, toolsFor, 
   app.post<{ Params: { id: string } }>("/api/reviews/:id", async (req) => {
     const review = store.getTicketReview(req.params.id);
     if (!review) throw fail(404, "That review doesn't exist.");
+    if (!review.verdict && store.getTicket(review.ticket_id)?.resolved_at !== review.resolved_at) throw fail(409, "This ticket was reopened, so there's nothing to check yet.");
     const parsed = verdictInput.safeParse(req.body ?? {});
     if (!parsed.success) throw fail(400, inputError(parsed.error));
     const input = parsed.data;
@@ -72,9 +73,9 @@ export function registerReviews(app: FastifyInstance, { store, actor, toolsFor, 
     if (!parsed.success) throw fail(400, inputError(parsed.error));
     // Checked again, since the page may be old.
     const record = trackRecord(store, org, toolsFor(org.id)).tools.find((t) => t.tool === parsed.data.tool);
-    if (!record?.suggest) throw fail(409, "Its record doesn't support that rule, or there's already one for it.");
+    if (!record?.suggest) throw fail(409, "Its record doesn't support that rule, or one was already suggested.");
     const { rule, why } = ruleFor(record);
-    const suggestion = store.createRuleSuggestion({ orgId: org.id, rule, why, ticketId: null, runId: null });
+    const suggestion = store.createRuleSuggestion({ orgId: org.id, rule, why, ticketId: null, runId: null, recordTool: record.tool });
     store.audit({ orgId: org.id, actor: actor(req), action: "rule.suggested", target: suggestion.id, detail: { tool: record.tool } });
     return suggestion;
   });

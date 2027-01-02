@@ -982,6 +982,7 @@ export interface RuleSuggestion {
   why: string;
   ticket_id: string | null;
   run_id: string | null;
+  record_tool?: string | null;
   status: "pending" | "accepted" | "dismissed";
   decided_by: string | null;
   created_at: string;

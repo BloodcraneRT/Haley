@@ -58,6 +58,8 @@ it("offers a rule only where the record supports it", async () => {
   const done = vi.fn();
   const { node } = await renderView(() => <TrackRecordCard orgId="o1" version="" onSuggested={done} />);
   expect(node.textContent).toContain("3 of 4 sampled tickets looked right");
+  expect(node.textContent).toContain("12 approved");
+  expect(node.textContent).not.toContain("failed");
   expect(node.querySelectorAll("button")).toHaveLength(1);
   await click("Suggest letting it run");
   expect(suggest).toHaveBeenCalledWith("o1", "m365_a");

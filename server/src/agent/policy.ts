@@ -181,6 +181,8 @@ export interface RuleContext {
   departments: string[] | null;
   /** Every name for the group the call changes, lowercase; empty when it changes none, null when it couldn't be looked up. */
   groups?: string[] | null;
+  /** The client's hourly limit when it's used up, which no "allow" rule goes past; otherwise left out. */
+  limitReached?: number;
   requester: Requester;
 }
 
@@ -213,7 +215,7 @@ export function ruleMatches(rule: PolicyRule, ctx: RuleContext): boolean {
  *  deny     blocks the call
  *  approve  sends it to the approval queue (to the rule's approvers, if any), even if it would have run
  *  allow    runs it where the autonomy policy only wanted a sign-off for trust reasons (see WAIVABLE),
- *           when the requester's identity is at least the rule's minimum
+ *           when the requester's identity is at least the rule's minimum and the hourly limit isn't used up
  * Rules never loosen a block, and only reads are exempt from deny/approve rules.
  */
 export function applyRules(base: Decision, rules: PolicyRule[], ctx: RuleContext): Decision & { rule?: PolicyRule } {
@@ -236,6 +238,7 @@ export function applyRules(base: Decision, rules: PolicyRule[], ctx: RuleContext
   // allow
   if (base.outcome !== "approve" || !base.code || !WAIVABLE.includes(base.code)) return base;
   if (ASSURANCE_RANK[ctx.requester.assurance] < ASSURANCE_RANK[rule.minAssurance]) return base;
+  if (ctx.limitReached !== undefined) return { ...base, code: "rate_limit", reason: `Hourly limit of ${ctx.limitReached} automatic changes reached, so ${label} doesn't apply for now.` };
   return { outcome: "run", code: "rule", reason: `Allowed by ${label}.`, rule };
 }
 

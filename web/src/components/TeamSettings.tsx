@@ -66,6 +66,7 @@ export function TeamSettingsCard() {
                 <option key={n} value={n}>{n === 0 ? "Don't check any" : `Have a technician check ${n}%`}</option>
               ))}
             </select>
+            <span className="help">A technician looks at them afterwards, under "Check Haley's work" on the dashboard, and says whether they were right.</span>
           </div>
         </div>
       )}

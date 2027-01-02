@@ -228,6 +228,8 @@ export interface RuleSuggestion {
   why: string;
   ticket_id: string | null;
   run_id: string | null;
+  /** The change whose track record led to it; null when it came from technicians' feedback. */
+  record_tool: string | null;
   status: "pending" | "accepted" | "dismissed";
   decided_by: string | null;
   created_at: string;

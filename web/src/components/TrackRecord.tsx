@@ -1,10 +1,17 @@
 import { useState } from "react";
-import { api, errorMessage } from "../api";
+import { api, errorMessage, type TrackRecord } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
 import { humanizeTool } from "../lib/format";
 import { Allow } from "./Access";
 import { ErrorBanner } from "./Feedback";
+
+/** Only what happened, so a clean record reads as one. */
+const counts = (t: TrackRecord["tools"][number]) =>
+  ([[t.approved, "approved"], [t.turnedDown, "turned down"], [t.automatic, "ran without asking"], [t.failed, "failed"], [t.didNotHold, "didn't hold"]] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, what]) => `${n} ${what}`)
+    .join(" · ");
 
 /** What technicians decided about each kind of change for a client, and how it went. */
 export function TrackRecordCard({ orgId, version, onSuggested }: { orgId: string; version: string; onSuggested: () => void }) {
@@ -40,40 +47,21 @@ export function TrackRecordCard({ orgId, version, onSuggested }: { orgId: string
         </div>
       )}
       {r.tools.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th scope="col">Change</th>
-                <th scope="col">Approved</th>
-                <th scope="col">Turned down</th>
-                <th scope="col">Ran without asking</th>
-                <th scope="col">Failed</th>
-                <th scope="col">Didn't hold</th>
-                <th scope="col"><span className="sr-only">Rule</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.tools.map((t) => (
-                <tr key={t.tool}>
-                  <td>{humanizeTool(t.tool)}</td>
-                  <td>{t.approved}</td>
-                  <td>{t.turnedDown}</td>
-                  <td>{t.automatic}</td>
-                  <td>{t.failed}</td>
-                  <td>{t.didNotHold}</td>
-                  <td>
-                    {t.suggest && (
-                      <Allow role="technician">
-                        <button className="btn btn-sm" disabled={busy !== null} onClick={() => void suggest(t.tool)}>Suggest letting it run</button>
-                      </Allow>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="list">
+          {r.tools.map((t) => (
+            <li key={t.tool} className="list-row handover-row">
+              <span className="handover-text">
+                {humanizeTool(t.tool)}
+                <span className="meta" style={{ display: "block" }}>{counts(t)}</span>
+              </span>
+              {t.suggest && (
+                <Allow role="technician">
+                  <button className="btn btn-sm" disabled={busy !== null} onClick={() => void suggest(t.tool)}>Suggest letting it run</button>
+                </Allow>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

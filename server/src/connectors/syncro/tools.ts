@@ -279,6 +279,7 @@ export function syncroRmmTools(api: SyncroRmmApi, customerId: number, allowedScr
       description: "Mute one of this client's SyncroMSP alerts for a while (e.g. while a fix takes effect or a part is on order). It stays open in Syncro.",
       input: z.object({ alertId, duration: z.enum(MUTE_FOR).default("1-day") }),
       risk: "write",
+      routine: true,
       describe: (i) => `Mute Syncro alert ${i.alertId} for ${i.duration}`,
       run: async ({ alertId: id, duration }) => {
         const alert = await resolveAlert(id);
@@ -292,6 +293,7 @@ export function syncroRmmTools(api: SyncroRmmApi, customerId: number, allowedScr
         "Clear (resolve) one of this client's SyncroMSP alerts after you've confirmed the problem is fixed. Syncro raises it again if the condition comes back. Don't clear alerts you haven't fixed.",
       input: z.object({ alertId, reason: z.string().min(5).max(300).describe("What fixed it, for the record") }),
       risk: "write",
+      routine: true,
       describe: (i) => `Clear Syncro alert ${i.alertId}: ${i.reason}`,
       run: async ({ alertId: id }) => {
         const alert = await resolveAlert(id);

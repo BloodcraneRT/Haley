@@ -49,6 +49,11 @@ export interface HaleyTool<I = any> {
   risk: Risk;
   /** Grants access to data or resources (group, mailbox, app membership); unattended mode wants an approver. */
   grantsAccess?: boolean;
+  /**
+   * Harmless whatever its input, so a clean track record may lead to a suggestion to run it without approval.
+   * Leave it off anything that gives access, costs money, changes policy, or does different things by input, such as scripts.
+   */
+  routine?: true;
   /** One-line, human-readable summary shown to technicians in the approval queue. */
   describe?: (input: I) => string;
   /** Accounts the call affects when the input doesn't name them, e.g. a device's primary user. */
@@ -84,6 +89,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   input: S;
   risk: Risk;
   grantsAccess?: boolean;
+  routine?: true;
   describe?: (input: z.infer<S>) => string;
   resolveTargets?: (input: z.infer<S>) => Promise<string[]>;
   groupNames?: (input: z.infer<S>) => Promise<string[]>;

@@ -307,7 +307,7 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
       <div className="card-header">
         <h2 id="safety-title">Self-service &amp; safety</h2>
         <span className="spacer" />
-        {!unattended && <span className="muted hide-sm" style={{ fontSize: "var(--text-sm)" }}>Limits apply in Unattended mode</span>}
+        {!unattended && <span className="muted hide-sm" style={{ fontSize: "var(--text-sm)" }}>Limits are for Unattended mode and allow rules</span>}
       </div>
 
       <div className={`killswitch ${pause.paused ? "is-paused" : ""}`}>
@@ -419,7 +419,7 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
         </div>
 
         <div className="settings-group" role="group" aria-labelledby="sg-limits">
-          <h3 id="sg-limits" className="settings-legend">Unattended safety limits</h3>
+          <h3 id="sg-limits" className="settings-legend">Safety limits</h3>
           <div className="form-grid">
             <div className="field">
               <label htmlFor="st-hour">Max automatic changes per hour</label>
@@ -432,7 +432,7 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
                 value={draft.maxAutoChangesPerHour}
                 onChange={(e) => set("maxAutoChangesPerHour", clampInt(e.target.value, 0, 1000))}
               />
-              <span className="help">Across the whole client. Past this, changes wait for approval: a guard against runaway volume.</span>
+              <span className="help">Across the whole client, in Unattended mode and for changes an allow rule lets through. Past this, they wait for approval.</span>
             </div>
             <div className="field">
               <label htmlFor="st-day">Max security-sensitive self-service per person per day</label>

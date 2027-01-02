@@ -517,7 +517,8 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      UNIQUE (ticket_id, resolved_at)
    );
-   CREATE INDEX idx_ticket_reviews_open ON ticket_reviews(verdict, created_at);`,
+   CREATE INDEX idx_ticket_reviews_open ON ticket_reviews(verdict, created_at);
+   ALTER TABLE rule_suggestions ADD COLUMN record_tool TEXT;`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */
