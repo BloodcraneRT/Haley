@@ -4,13 +4,13 @@ Status: **built**, no migration. Not yet tried with a real model.
 
 ## The problem
 
-When a ticket needs three changes, Haley is told to propose them together. Some models propose one, wait for the approval, then propose the next. A technician gets three messages and comes back three times, and the requester waits for each.
+When a ticket needs three changes, Haley is told to propose them together. Some models propose one, wait for the approval, then propose the next. A technician has to come back three times, and the requester waits for each.
 
 ## What happens now
 
 1. Haley proposes a change that needs approval. Instead of pausing at once, the server tells her that it's waiting, and asks what else this request needs that doesn't depend on its result.
 2. She answers once. New changes that need approval join the first. Lookups and changes that run by themselves run as usual.
-3. Then the run pauses, and the approvers get one message with all of it.
+3. Then the run pauses, and the approvers hear about all of it at once: one card in the dashboard, and a card per change in Slack and Teams, as before.
 4. When everything is decided, she gets the results together and goes on.
 
 ## Rules
