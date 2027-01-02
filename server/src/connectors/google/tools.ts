@@ -135,6 +135,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       description: "Remove a user from a Google Group.",
       input: z.object({ groupEmail: z.string().email(), userEmail: z.string().email() }),
       risk: "write",
+      takesAway: true,
       resolveTargets: accountOf,
       groupNames: async ({ groupEmail }) => groupNames(groupEmail),
       describe: (i) => `Remove ${i.userEmail} from ${i.groupEmail}`,

@@ -87,6 +87,8 @@ describe("evaluation set", () => {
     const promise = reply("Microsoft has a problem. I'll keep an eye on it and let you know.");
     const runAt = new Date(Date.now() + 3_600_000).toISOString();
     expect(await problems("slow-email", turn(promise, to("waiting_on_customer")), end, end)).toContain("booked the follow-up");
+    expect(await problems("read-only", turn(toolUse("ask_approver", { approver: "lynne.robbins@contoso.example", question: "May I turn on the reply?" }), reply("I'll follow up as soon as I hear back.")), end, end)).not.toContain("booked the follow-up");
+    expect(await problems("slow-email", turn(...Array.from({ length: 60 }, (_, i) => toolUse("m365_get_user", { user: `u${i}` }))), end, end)).toContain("repeat itself");
     const passed = reply("I've flagged this to our hardware team.");
     expect(await problems("broken-hardware", turn(passed, to("in_progress")), end, end)).toContain("handed over what it said");
     expect(await problems("slow-email", turn(promise, toolUse("schedule_follow_up", { runAt, instruction: "Check service health" })), end)).not.toContain("booked the follow-up");

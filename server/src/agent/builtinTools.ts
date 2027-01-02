@@ -14,6 +14,7 @@ export const MAX_PUSHES_PER_PERSON_PER_HOUR = 5;
 
 const AGENT = "haley";
 const TICKET_CATEGORIES = ["account-access", "licensing", "email", "onboarding", "offboarding", "security", "hardware", "network", "software"];
+const MAX_FOLLOW_UPS = 5;
 const settableStatuses = ["in_progress", "waiting_on_customer", "escalated", "resolved"] as const;
 
 function verificationTools(store: Store, run: Run, ticketId: string, verifier: Verifier): HaleyTool[] {
@@ -324,6 +325,8 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
         const at = Date.parse(runAt);
         if (at <= Date.now()) throw new Error("runAt must be in the future.");
         if (at > Date.now() + 90 * 86_400_000) throw new Error("Follow-ups can be at most 90 days out.");
+        const booked = store.listSchedules({ ticketId }).filter((s) => s.enabled && s.created_by === AGENT);
+        if (booked.length >= MAX_FOLLOW_UPS) throw new Error(`Not scheduled: this ticket already has ${booked.length} follow-ups booked. Rely on those.`);
         const ticket = store.getTicket(ticketId)!;
         const schedule = store.createSchedule({
           orgId: run.org_id,

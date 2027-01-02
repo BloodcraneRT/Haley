@@ -8,9 +8,10 @@ import { SensitiveResult, type Connector, type HaleyTool, type ToolContext } fro
 import type { PendingState, Store } from "../store.js";
 import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
+import { askedAboutChanges, CallGuard, heldReplyText, replyStillHeld, wrongAboutChanges } from "./callGuard.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { isReminder, summaryAfterReminder, unkeptPromise } from "./promises.js";
+import { HELD_REPLY_REMINDER, isReminder, summaryAfterReminder, unkeptPromise } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
@@ -537,9 +538,12 @@ export class AgentService {
         }
         default: {
           const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
-            ? unkeptPromise(this.store, runId, run.ticket_id)
+            ? replyStillHeld(messages) ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id)
             : null;
-          if (!owed) return this.complete(runId, summaryAfterReminder(messages, text));
+          if (!owed) {
+            if (run.ticket_id && replyStillHeld(messages)) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
+            return this.complete(runId, summaryAfterReminder(messages, text));
+          }
           messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
           this.store.saveRunProgress(runId, { messages });
           continue;
@@ -575,18 +579,27 @@ export class AgentService {
     const calls = toolCallsOf(response.parts);
     const pending: PendingState = { order: calls.map((c) => c.id), results: {} };
     let awaiting = 0;
+    const guard = new CallGuard(this.store.listActions({ runId: run.id }));
 
     for (const call of calls) {
       this.assertGoing();
       this.assertNotPaused(this.requireOrg(run.org_id));
       const tool = tools.get(call.name);
       if (!tool) {
-        pending.results[call.id] = { content: `Unknown tool ${call.name}.`, is_error: true };
+        pending.results[call.id] = { content: guard.count() ?? `Unknown tool ${call.name}.`, is_error: true };
         continue;
       }
       const parsed = tool.input.safeParse(call.input);
       if (!parsed.success) {
-        pending.results[call.id] = { content: `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
+        pending.results[call.id] = { content: guard.count() ?? `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
+        continue;
+      }
+      const refused = guard.refuse(tool, parsed.data) ?? this.wrongReply(run, tool, parsed.data, messages)
+        ?? (tool.name === "update_ticket" && ["resolved", "waiting_on_customer"].includes((parsed.data as { status?: string }).status ?? "") && replyStillHeld(messages, Object.values(pending.results))
+          ? "Not updated: your reply was held back, so the requester hasn't heard from you. Send it first."
+          : null);
+      if (refused) {
+        pending.results[call.id] = { content: refused, is_error: true };
         continue;
       }
       const until = tool.timed && (parsed.data as { until?: string }).until;
@@ -677,6 +690,23 @@ export class AgentService {
     return false;
   }
 
+  /** It may be wrong, so it isn't sent: a technician answers the requester instead. */
+  private handOverHeldReply(run: Run, ticketId: string, reply: string) {
+    this.store.escalateTicket(ticketId, AGENT);
+    this.store.addTicketEvent(ticketId, "escalation", AGENT, `The requester hasn't had an answer. Haley's reply was held back, because it says something wasn't changed on a ticket where she changed something, and she didn't correct or resend it. Check it against the changes, then reply. What she wrote:\n\n${reply}`, { runId: run.id });
+    this.store.audit({ orgId: run.org_id, actor: AGENT, action: "ticket.escalated", target: ticketId, detail: { reason: "held reply" } });
+  }
+
+  /** Before a technician is asked about the reply or it's sent: whether it says that something Haley changed was left alone. */
+  private wrongReply(run: Run, tool: HaleyTool, input: unknown, messages: ChatMessage[]): string | null {
+    if (tool.name !== "reply_to_requester" || !run.ticket_id || run.mode !== "live") return null;
+    const asked = messages.some((m) => m.parts.some((p) => p.type === "tool_result" && askedAboutChanges(p.content)));
+    const changes = this.store.listRuns({ ticketId: run.ticket_id })
+      .flatMap((r) => this.store.listActions({ runId: r.id }))
+      .filter((a) => a.status === "executed" && (a.risk === "write" || a.risk === "destructive"));
+    return wrongAboutChanges((input as { message: string }).message, changes, asked);
+  }
+
   /** Pauses a run until its held steps are decided, and tells the technicians and the requester. */
   private async waitForApproval(run: Run, pending: PendingState, awaiting: number, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
     this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
@@ -735,7 +765,7 @@ export class AgentService {
     const protectedList = org.settings.protectedAccounts.map((account) => account.toLowerCase());
     const changesLastHour = this.store.countAgentChangesSince(org.id, new Date(Date.now() - 3_600_000).toISOString());
     let decision = decide({
-      autonomy: org.autonomy, risk: tool.risk, grantsAccess: Boolean(tool.grantsAccess), requester, targets,
+      autonomy: org.autonomy, risk: tool.risk, grantsAccess: Boolean(tool.grantsAccess), takesAway: Boolean(tool.takesAway), requester, targets,
       protectedTargets: targets.filter((target) => protectedList.includes(target)),
       changesLastHour,
       maxChangesPerHour: org.settings.maxAutoChangesPerHour,

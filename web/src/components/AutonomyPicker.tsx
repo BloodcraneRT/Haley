@@ -140,6 +140,7 @@ export function PolicyMatrix({ settings, highlight }: { settings?: Pick<OrgSetti
         </table>
       </div>
       <ul className="policy-notes">
+        <li>Taking a license or access away from someone waits for a technician, unless a client rule allows it or, in Unattended, it's the requester's own.</li>
         <li>In every mode, changes to protected accounts wait for a technician.</li>
         <li>
           Unattended: an unverified requester, anything past {perHour}, or anything the rules above don't cover goes to the approval queue instead
