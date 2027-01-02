@@ -181,7 +181,7 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 - **"Finished" isn't "fixed".** Fixed means the system itself reports the problem gone. Finished only means the change completed.
 - **Syncro scripts can't be checked,** because Syncro's API has no results. They're shown as "Couldn't confirm".
 - **Script output is untrusted and may contain secrets.** It's cut to 400 characters, and lines that look like credentials are dropped before it's stored or Haley sees it. That filter is best effort, so scripts shouldn't print secrets.
-- **No endless retries.** After three failed changes on a ticket, it goes to a person.
+- **No endless retries.** After three failed changes on a ticket, it goes to a person. The same happens when Haley has gone back to it five times over the results of her changes, even if they worked.
 
 ## Accountability
 

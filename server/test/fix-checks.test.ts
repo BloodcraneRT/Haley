@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { qaChecks } from "../src/qa.js";
-import { cleanOutput, MAX_FAILED_FIXES } from "../src/fixChecks.js";
+import { cleanOutput, MAX_FAILED_FIXES, MAX_FIX_PASSES } from "../src/fixChecks.js";
 import type { M365RemediationState } from "../src/connectors/m365/api.js";
 import { GraphM365Api } from "../src/connectors/m365/graph.js";
 import { NinjaOneApi } from "../src/connectors/ninjaone/api.js";
@@ -110,6 +110,19 @@ describe("checking that a fix worked", () => {
     expect(t.store.listFixChecks({ ticketId: t.ticket.id }).map((c) => c.state)).toEqual(Array(MAX_FAILED_FIXES).fill("failed"));
     expect(t.current()).toMatchObject({ status: "escalated", assignee: "unassigned" });
     expect(llm.requests).toHaveLength(MAX_FAILED_FIXES * 2);
+  });
+
+  it("hands over after too many passes, even when every change worked", async () => {
+    const state: Parameters<typeof tenant>[0] = { runs: [] };
+    let n = 0;
+    state.afterRun = () => { state.runs = [runState(new Date(Date.parse(NEW) + ++n * 1000).toISOString())]; };
+    const llm = new ScriptedLlm(...Array.from({ length: MAX_FIX_PASSES + 1 }, () => [turn(clearCache()), turn(text("Again."))]).flat());
+    const t = await setup(llm, tenant(state));
+    await t.work();
+    for (let i = 1; i <= MAX_FIX_PASSES + 2; i++) await t.later(i * 5);
+    expect(t.store.listRuns({ ticketId: t.ticket.id }).filter((r) => r.created_by === "fix-check")).toHaveLength(MAX_FIX_PASSES);
+    expect(t.current()).toMatchObject({ status: "escalated", assignee: "unassigned" });
+    expect(t.store.fixPasses(t.ticket.id)).toBe(0);
   });
 
   it("never settles an outcome from a dry run, and still acts on one that lands during it", async () => {

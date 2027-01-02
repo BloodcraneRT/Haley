@@ -187,6 +187,8 @@ describe("end-user status page", () => {
     const { app, store, ticket, path } = await setup();
     store.updateTicket(ticket.id, { status: "escalated", assignee: "unassigned" }, "haley");
     expect((await app.inject({ method: "GET", url: path })).body).toContain("Waiting for a technician");
+    store.updateTicket(ticket.id, { assignee: "haley" }, "tech");
+    expect((await app.inject({ method: "GET", url: path })).body).toContain("Waiting for a technician");
     store.updateTicket(ticket.id, { assignee: "Jordan" }, "tech");
     const taken = (await app.inject({ method: "GET", url: path })).body;
     expect(taken).toContain("With a technician");

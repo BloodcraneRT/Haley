@@ -1653,6 +1653,17 @@ export class Store {
     return Number(row.n);
   }
 
+  /** Runs started by an outcome since the ticket last went to a person or somebody wrote on it. */
+  fixPasses(ticketId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM runs WHERE ticket_id = ? AND created_by = 'fix-check'
+         AND created_at > COALESCE((SELECT MAX(created_at) FROM ticket_events WHERE ticket_id = ? AND kind IN ('escalation', 'comment')), '')`,
+      )
+      .get(ticketId, ticketId) as Row;
+    return Number(row.n);
+  }
+
   postponeFixCheck(actionId: string, nextLookAt: string, detail: string): void {
     this.db.prepare("UPDATE fix_checks SET next_look_at = ?, detail = ? WHERE action_id = ? AND state = 'pending'").run(nextLookAt, detail.slice(0, 500), actionId);
   }
@@ -2163,6 +2174,17 @@ export class Store {
       ? this.db.prepare("SELECT * FROM audit_log WHERE org_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(filter.orgId, filter.limit ?? 200)
       : this.db.prepare("SELECT * FROM audit_log ORDER BY created_at DESC, rowid DESC LIMIT ?").all(filter.limit ?? 200);
     return (rows as Row[]).map((r) => ({ ...(r as unknown as AuditEntry), detail: parse(r.detail, {}) }));
+  }
+
+  /** Failed starts of a schedule since it was last given up on. */
+  failedStarts(scheduleId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE target = ? AND action = 'schedule.start_failed'
+         AND rowid > COALESCE((SELECT MAX(rowid) FROM audit_log WHERE target = ? AND action = 'schedule.gave_up'), 0)`,
+      )
+      .get(scheduleId, scheduleId) as Row;
+    return Number(row.n);
   }
 
   countTicketsFromRequesterSince(orgId: string, requesterEmail: string, since: string): number {

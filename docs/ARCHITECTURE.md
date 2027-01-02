@@ -104,7 +104,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 
 `scheduler.ts` runs on a 30-second tick. Among other things, it does these:
 - **Recurring task runs** that technicians create (for example, a weekly security review).
-- **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's. While the client is paused they stay due; if one can't start, it is retried hourly and the ticket says so once.
+- **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's. While the client is paused they stay due; if one can't start, it is retried hourly and the ticket says so once. After 24 tries it stops and the ticket is escalated.
 - **Outcome checks.** See below.
 - **SLA escalation.** Tickets past their resolution target are escalated to a technician once.
 
@@ -112,7 +112,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 
 Scripts, restarts and device isolation finish after their API call returns. Such a tool declares `verify`: `before()` reads the current state just before the change, and `look()` reads it again later. Or it gives a reason the system can't tell (`unavailable`, as with Syncro).
 - `AgentService.execute()` stores a row in `fix_checks` (migration 23). `fixChecks.ts` looks it up on the scheduler tick, without the model, until there's an outcome or the time limit passes.
-- The outcome goes on the action, the ticket and the audit log. Haley then takes another pass, or the ticket is escalated after three failures.
+- The outcome goes on the action, the ticket and the audit log. Haley then takes another pass, or the ticket is escalated after three failures, or after five such passes with nobody writing on the ticket.
 - `update_ticket` refuses `resolved` while a check is pending, unless the requester has written since. `check_fixes` lets Haley look on demand.
 - Give `verify` to any new tool whose API only says "queued". Design: [specs/CHECK_FIXES_WORKED.md](specs/CHECK_FIXES_WORKED.md).
 
