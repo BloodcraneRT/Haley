@@ -3,6 +3,7 @@ import { z } from "zod";
 import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
 import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool, UndoRefused, type Undo } from "../types.js";
+import { unusualAddress } from "../addressPattern.js";
 import { inboxRuleTools } from "./inboxRules.js";
 import type { M365Api, M365Device, M365Group, M365Sku } from "./api.js";
 
@@ -400,13 +401,15 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         "Create a new Microsoft 365 user with a generated temporary password (they must change it at first sign-in). The password is delivered to the technician, never to you.",
       input: z.object({
         displayName: z.string().min(1),
-        userPrincipalName: z.string().email(),
+        userPrincipalName: z.string().email().describe("Written the way existing users' addresses are, unless the request names one. Look at a few first."),
         usageLocation: z.string().length(2).default("US").describe("ISO country code; required before licenses can be assigned"),
         jobTitle: z.string().optional(),
         department: z.string().optional(),
       }),
       risk: "write",
       creates: (i) => i.userPrincipalName,
+      // Only a hint, so a failed lookup doesn't hold anything up.
+      guard: async (i) => unusualAddress(i.userPrincipalName, i.displayName, (await api.listUsers().catch(() => [])).map((u) => ({ address: u.userPrincipalName, name: u.displayName }))),
       describe: (i) => `Create user ${i.displayName} <${i.userPrincipalName}>`,
       run: async (input) => {
         const password = generateTempPassword();

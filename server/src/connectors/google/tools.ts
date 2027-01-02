@@ -2,6 +2,7 @@ import { z } from "zod";
 import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
 import { ConnectorError, defineTool, SensitiveResult, type HaleyTool, UndoRefused, type Undo } from "../types.js";
+import { unusualAddress } from "../addressPattern.js";
 import type { GoogleApi, GwsGroup } from "./api.js";
 
 const email = z.string().email().describe("The user's primary email address");
@@ -81,13 +82,15 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       description:
         "Create a Google Workspace user with a generated temporary password (change required at first login). The password goes to the technician, never to you.",
       input: z.object({
-        primaryEmail: z.string().email(),
+        primaryEmail: z.string().email().describe("Written the way existing users' addresses are, unless the request names one. Look at a few first."),
         givenName: z.string().min(1),
         familyName: z.string().min(1),
         orgUnitPath: z.string().default("/"),
       }),
       risk: "write",
       creates: (i) => i.primaryEmail,
+      // Only a hint, so a failed lookup doesn't hold anything up.
+      guard: async (i) => unusualAddress(i.primaryEmail, `${i.givenName} ${i.familyName}`, (await api.listUsers().catch(() => [])).map((u) => ({ address: u.primaryEmail, name: u.name }))),
       describe: (i) => `Create user ${i.givenName} ${i.familyName} <${i.primaryEmail}> in ${i.orgUnitPath}`,
       run: async (input) => {
         const password = generateTempPassword();

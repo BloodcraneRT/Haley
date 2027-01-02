@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AgentService } from "../src/agent/runner.js";
 import { LlmError, type Part } from "../src/ai/types.js";
 import { buildTranscript } from "../src/transcript.js";
+import { unusualAddress } from "../src/connectors/addressPattern.js";
 import { defineTool, type HaleyTool } from "../src/connectors/types.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -220,4 +221,44 @@ it("takes a new account's department from the change that makes it", async () =>
     expect(actions.map((a) => a.policy_reason).join()).not.toContain("404");
     await app.close();
   }
+});
+
+it("points out an address of another kind than the client's others", () => {
+  const people = (...list: Array<[string, string]>) => list.map(([name, local]) => ({ name, address: `${local}@clinic.example` }));
+  const firsts = people(["Sam Chen", "sam"], ["Priya Nair", "Priya"], ["Tom Baker", "tom"], ["Front Desk", "reception"]);
+  const check = (local: string, name: string, others = firsts) => unusualAddress(`${local}@clinic.example`, name, others);
+  expect(check("dana.whitfield", "Dana Whitfield")).toContain("look like sam@clinic.example, so dana@clinic.example would be usual for Dana Whitfield");
+  for (const [local, name] of [["Dana", "Dana Whitfield"], ["dana2", "Dana Whitfield"], ["scanner", "Scanner"], ["sam.hill", "Sam Hill"]]) expect(check(local, name)).toBeNull();
+  // Too few people, no clear pattern, or another domain.
+  expect(check("dana.whitfield", "Dana Whitfield", firsts.slice(0, 2))).toBeNull();
+  expect(check("dana.whitfield", "Dana Whitfield", [...firsts, ...people(["Ana Diaz", "ana.diaz"], ["Bo Li", "bo.li"])])).toBeNull();
+  expect(unusualAddress("dana.whitfield@other.example", "Dana Whitfield", firsts)).toBeNull();
+  expect(check("zoe", "Zoë O'Brien", people(["Ann Lee", "alee"], ["Bo Li", "bli"], ["Cy Oz", "coz"]))).toContain("zobrien@");
+});
+
+it("says on the cards what's unusual about a new account, and doesn't warn about it twice", async () => {
+  const cardsFor = async (client: string, requesterEmail: string, ...calls: Part[]) => {
+    const { app, store, agent } = await makeApp(new ScriptedLlm(turn(...calls), turn(text("Nothing else."))), { groupApprovals: true });
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name.startsWith(client))!;
+    store.updateOrg(org.id, { autonomy: "supervised" });
+    const ticket = store.createTicket({ orgId: org.id, title: "New hire", requesterEmail, assurance: "directory" });
+    const run = agent.startTicketRun(ticket.id, "Dana");
+    await agent.settled(run.id);
+    const cards = (await app.inject({ url: "/api/approvals" })).json().filter((a: any) => a.run_id === run.id);
+    await app.close();
+    return cards.map((c: any) => ({ tool: c.tool, reason: c.policy_reason, facts: c.facts.map((f: any) => `${f.level}: ${f.text}`).join("\n") }));
+  };
+  const google = await cardsFor("Acme", "sam@acme-health.example", toolUse("gws_create_user", { givenName: "Dana", familyName: "Whitfield", primaryEmail: "dana.whitfield@acme-health.example" }), toolUse("gws_add_group_member", { groupEmail: "clinical@acme-health.example", userEmail: "dana.whitfield@acme-health.example" }));
+  expect(google).toHaveLength(2);
+  expect(google[0].reason).toContain("dana@acme-health.example would be usual");
+  expect(google[0].facts).toContain("warn: This creates an account for dana.whitfield@acme-health.example.");
+  expect(google[1].facts).toContain("info: This is for dana.whitfield@acme-health.example, the new account this request also creates.");
+  expect(google[1].facts).not.toContain("not the requester's own account");
+
+  // The address is someone's already, so the change would be theirs and the warning stays.
+  const taken = "alex.wilber@contoso.example";
+  const m365 = await cardsFor("Contoso", "megan.bowen@contoso.example", toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: taken }), toolUse("m365_add_group_member", { user: taken, group: "VPN Users" }));
+  expect(m365[0].reason).not.toContain("usual");
+  expect(m365[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
 });

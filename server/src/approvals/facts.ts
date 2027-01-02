@@ -17,9 +17,21 @@ const IDENTITY: Record<Exclude<Assurance, "none">, string> = {
   technician: "confirmed by a technician",
 };
 
+/** In the reason a change waits, when it's for an account that an earlier change on the request makes. */
+export const NOT_MADE_YET = "doesn't exist yet: an earlier change on this request creates it.";
+
 /** Words that mean the change may rest on someone else's say-so. Haley's "needs technician approval" isn't that. */
 const SECOND_HAND = /\b(approv(?:ed|al|es)|sign(?:ed)?[- ]?off|authori[sz]ed by|gave (?:the|their|his|her) ok)\b/i;
 const OWN_APPROVAL = /\b(technician|technician's|your|needs?|requires?|waits? for|awaiting|pending) approval\b/gi;
+
+/**
+ * Accounts that another change on this run makes, which the card for that change already warns about. Only when the
+ * address was free when this change was proposed: otherwise it's an existing person's, and the full warning stays.
+ */
+function madeWith(store: Store, action: Action): Set<string> {
+  if (!action.policy_reason.includes(NOT_MADE_YET)) return new Set();
+  return new Set(store.listActions({ runId: action.run_id }).filter((a) => a.id !== action.id && a.tool.endsWith("_create_user") && ["pending_approval", "executed"].includes(a.status)).flatMap((a) => targetsOf(a.input)));
+}
 
 /**
  * What the record says about a change that waits for approval. Shown above Haley's own explanation, because a model
@@ -45,7 +57,8 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
 
     const self = ticket.requester_email.toLowerCase();
     const others = targets.filter((t) => t !== self);
-    if (others.length) {
+    if (others.length && others.every((t) => madeWith(store, action).has(t))) facts.push({ level: "info", text: `This is for ${others.join(", ")}, the new account this request also creates.` });
+    else if (others.length) {
       const authorized = Boolean(self) && org.settings.authorizedRequesters.some((a) => a.toLowerCase() === self);
       const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This ${action.risk === "read" ? "reads from" : "changes"} ${others.join(", ")}, not the requester's own account.`;
       if (authorized) facts.push({ level: "info", text: `${text} They're on this client's list of approvers.` });

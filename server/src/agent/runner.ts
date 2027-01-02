@@ -1,3 +1,4 @@
+import { NOT_MADE_YET } from "../approvals/facts.js";
 import { incidentContext } from "../incidents.js";
 import { careContext } from "../frustration.js";
 import { attachmentParts, withImageData } from "../attachments.js";
@@ -861,7 +862,7 @@ export class AgentService {
     const targets = tool.resolveTargets ? await tool.resolveTargets(input).catch((err) => {
       const named = targetsOf(input);
       if (named.length && named.every((t) => toMake.has(t))) {
-        targetCheckFailure = `${named.join(", ")} doesn't exist yet: an earlier change on this request creates it.`;
+        targetCheckFailure = `${named.join(", ")} ${NOT_MADE_YET}`;
         return named;
       }
       confirmed = false;
