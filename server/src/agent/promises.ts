@@ -131,21 +131,13 @@ export const unsentReplyNote = (owed: string) =>
     owed.includes("turned your reply down") ? "A technician turned your reply down, so don't send it again, and don't say it was sent." : "Call reply_to_requester now. If there's nothing to tell them, don't say that you did."
   } Then write your full summary for the technicians again.`;
 
-const SECRET = String.raw`\b(?:password|passcode|access pass|sign-in details|credentials?)\b(?! (?:reset|change|policy)\b)`;
-const GIVEN = "(?:emailed|sent|delivered|given|shared|provided|passed on)";
-const SECRET_GIVEN = new RegExp(
-  [
-    String.raw`${SECRET}[^.;\n]{0,60}?\b(?:was|were|has been|have been) (?:\w+ly |already |also )*${GIVEN}\b`,
-    String.raw`\b(?:emailed|sent|delivered|gave|shared|provided) (?:\S+ ){0,2}?(?:the|a|his|her|their) (?:new |temporary )*${SECRET}`,
-  ].join("|"),
-);
-/** Whether a summary says that someone got a password or pass. */
-export const saysSecretGiven = (text: string) => claims(text, SECRET_GIVEN);
-
-/** For the technicians, under a summary that says credentials were passed on while nobody has them yet. */
-export function heldSecretNote(store: Store, ticketId: string, summary: string): string | null {
+/**
+ * For the technicians, under every summary while credentials haven't reached their owner. It doesn't depend on what the
+ * summary says, and it goes along to the PSA, where the ticket page's "Your part" doesn't show.
+ */
+export function heldSecretNote(store: Store, ticketId: string): string | null {
   const unseen = store.listUndeliveredSecrets(ticketId);
-  if (!unseen.length || !saysSecretGiven(summary)) return null;
+  if (!unseen.length) return null;
   const events = store.listTicketEvents(ticketId);
   // The link exists before its email goes out, so the email has to have gone too.
   const linked = (id: string) => store.hasOpenSecretLink(id) && events.some((e) => e.meta.actionId === id && (e.meta.delivery as { delivered?: boolean } | undefined)?.delivered === true);

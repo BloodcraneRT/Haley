@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promisesToWatch, replyOwed, saysHandedOver, saysReplied, saysSecretGiven } from "../src/agent/promises.js";
+import { promisesToWatch, replyOwed, saysHandedOver, saysReplied } from "../src/agent/promises.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const reply = (message: string) => toolUse("reply_to_requester", { message });
@@ -181,11 +181,6 @@ describe("when a run ends and the requester has heard nothing", () => {
     expect((await h.again()).summary).toContain("no reply to the requester is on record");
     const answered = await ticketOn(end(turn(reply("A rule moves them.")), turn(text("Told Sam about the rule that moves the newsletters."))));
     expect((await answered.again()).summary).not.toContain("on record");
-  });
-
-  it("knows a claim that credentials were passed on", () => {
-    for (const said of ["The temporary password was emailed to grady.archie@contoso.example.", "I sent Grady the new password.", "The Temporary Access Pass has been securely delivered to Isaiah."]) expect([said, saysSecretGiven(said)]).toEqual([said, true]);
-    for (const said of ["The password is held and hasn't been sent.", "The password was reset. A technician has to deliver it.", "I sent a reply that the password was reset.", "The password reset was sent for approval.", "Once the password has been delivered, close this."]) expect([said, saysSecretGiven(said)]).toEqual([said, false]);
   });
 
   it("knows a claim that the requester was told from other sentences", () => {

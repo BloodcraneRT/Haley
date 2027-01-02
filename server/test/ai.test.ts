@@ -153,7 +153,7 @@ describe("Gemini", () => {
     await agent.settled(run.id);
     await agent.decideAction(store.listActions({ status: "pending_approval" })[0].id, true, "Jordan");
     await agent.settled(run.id);
-    expect(store.getRun(run.id)).toMatchObject({ status: "completed", summary: "Reset done." });
+    expect(store.getRun(run.id)).toMatchObject({ status: "completed", summary: expect.stringMatching(/^Reset done\.\n/) });
     expect((await app.inject({ method: "POST", url: `/api/models/${g.id}/test` })).json()).toMatchObject({ ok: true, toolCalling: true });
     const o = (await app.inject({ method: "POST", url: "/api/models", payload: { name: "O", provider: "openai_compatible", baseUrl: "https://other.example/v1", model: "m" } })).json();
     const failed = (await app.inject({ method: "POST", url: `/api/models/${o.id}/test` })).json();
@@ -332,7 +332,7 @@ describe("model profiles", () => {
     await app.inject({ method: "PATCH", url: `/api/models/${b.id}`, payload: { isDefault: true } });
     await agent.decideAction(pending.id, true, "Jordan");
     await agent.settled(run.id);
-    expect(store.getRun(run.id)).toMatchObject({ status: "completed", summary: "Reset done by the second model." });
+    expect(store.getRun(run.id)).toMatchObject({ status: "completed", summary: expect.stringMatching(/^Reset done by the second model\.\n/) });
     const sent = second.calls[0].json();
     const assistant = sent.messages.find((m: { role: string }) => m.role === "assistant");
     expect(assistant.tool_calls[0]).toMatchObject({ id: "call_r", function: { name: "m365_reset_password" } });

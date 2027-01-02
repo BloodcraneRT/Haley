@@ -848,7 +848,7 @@ export class AgentService {
     const reminded = messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)));
     const silent = claimsUnsentReply(this.store, run.ticket_id, summary)
       || (reminded && replyOwed(this.store, run.id, run.ticket_id, (t) => this.delivery?.reaches(t) ?? false) !== null);
-    return [silent ? NO_REPLY_SENT : null, heldSecretNote(this.store, run.ticket_id, summary)].filter((n) => n !== null);
+    return [silent ? NO_REPLY_SENT : null, heldSecretNote(this.store, run.ticket_id)].filter((n) => n !== null);
   }
 
   /** One more note for a run that was reminded to answer the requester, didn't, and says it did. */
