@@ -7,6 +7,7 @@ import type {
   M365Device,
   M365DeviceAction,
   M365Group,
+  M365InboxRule,
   M365ActionResult,
   M365Remediation,
   M365RemediationState,
@@ -352,6 +353,33 @@ export class GraphM365Api implements M365Api {
       isUsableOnce: usableOnce,
     });
     return { pass: String(created.temporaryAccessPass), lifetimeMinutes: Number(created.lifetimeInMinutes ?? lifetimeMinutes) };
+  }
+
+  async listInboxRules(userId: string): Promise<M365InboxRule[]> {
+    const rules = await this.list<Json>(`/users/${encodeURIComponent(userId)}/mailFolders/inbox/messageRules`, 1000);
+    return rules.map((r) => ({
+      id: r.id,
+      displayName: r.displayName ?? "",
+      sequence: Number(r.sequence ?? 0),
+      isEnabled: Boolean(r.isEnabled),
+      isReadOnly: Boolean(r.isReadOnly),
+      hasError: Boolean(r.hasError),
+      conditions: r.conditions ?? {},
+      exceptions: r.exceptions ?? {},
+      actions: r.actions ?? {},
+    }));
+  }
+
+  async disableInboxRule(userId: string, ruleId: string) {
+    await this.call("PATCH", `/users/${encodeURIComponent(userId)}/mailFolders/inbox/messageRules/${encodeURIComponent(ruleId)}`, { isEnabled: false });
+  }
+
+  async deleteInboxRule(userId: string, ruleId: string) {
+    await this.call("DELETE", `/users/${encodeURIComponent(userId)}/mailFolders/inbox/messageRules/${encodeURIComponent(ruleId)}`);
+  }
+
+  async mailboxPurpose(userId: string) {
+    return String((await this.call("GET", `/users/${encodeURIComponent(userId)}/mailboxSettings/userPurpose`)).value ?? "unknown");
   }
 
   async setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }) {

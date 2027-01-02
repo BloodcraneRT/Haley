@@ -120,7 +120,7 @@ Scripts, restarts and device isolation finish after their API call returns. Such
 
 Every tool declares one. The full decision matrix, including identity assurance, authorized approvers, protected accounts and volume limits, is in [TRUST_MODEL.md](TRUST_MODEL.md).
 
-- `read`: no side effects.
+- `read`: no side effects. Mark it `private: true` if it shows someone's personal details: it then runs only for the verified owner or a technician (`decidePrivateRead`), and needs `resolveTargets` and `describe()`.
 - `internal`: writes only inside Haley (ticket fields, notes, replies, KB articles). Never gated. `save_knowledge_article` decides itself whether the text is published or held as a draft.
 - `write`: changes a customer system in a routine, reversible way.
 - `destructive`: security-sensitive or hard to undo.
@@ -272,7 +272,7 @@ Schema changes are forward-only migrations in `db.ts`, tracked with `PRAGMA user
 These are ranked from the [competitive research](research/COMPETITIVE_LANDSCAPE.md).
 
 - **Compromised-account playbook**: investigate sign-ins, inbox rules, forwarding and OAuth grants with read-only tools, then contain with approval.
-- **Exchange Online depth**: shared mailbox and calendar permissions, forwarding, message trace, and converting a mailbox to shared on offboarding.
+- **Exchange Online depth** (inbox rules are built; see [the spec](specs/EXCHANGE_PACK.md)): shared mailbox and calendar permissions, forwarding, message trace, and converting a mailbox to shared on offboarding.
 - **More PSAs** (HaloPSA, ConnectWise, Autotask) on the same `PsaAdapter` interface, and more **RMM connectors** (Datto RMM, ConnectWise Automate) alongside NinjaOne.
 - **Google sign-in** for technicians, and limiting a technician to certain clients.
 - **Service catalog** forms feeding deterministic tools; **tenant standards and drift** checks.

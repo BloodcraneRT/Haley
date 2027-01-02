@@ -61,7 +61,7 @@ export const PROVIDERS: ProviderInfo[] = [
       "Intune devices, BitLocker keys & remote actions",
       "Intune remediations",
       "Service health",
-      "Out-of-office",
+      "Out-of-office & inbox rules",
     ],
     supportsSandbox: true,
     kind: "directory",

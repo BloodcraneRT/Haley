@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { generateTempPassword } from "../../crypto.js";
 import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
+import { inboxRuleTools } from "./inboxRules.js";
 import type { M365Api, M365Device, M365Group, M365Sku } from "./api.js";
 
 const user = z.string().min(1).describe("User principal name (e.g. jane@contoso.com) or Entra object id");
@@ -433,6 +434,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         return { ok: true, user: u.userPrincipalName, autoReply: reply.enabled ? "on" : "off" };
       },
     }),
+    ...inboxRuleTools(api, accountOf),
     defineTool({
       name: "m365_reset_password",
       description:

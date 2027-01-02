@@ -578,6 +578,8 @@ Don't block, suspend or change anything. Report each account with why it's flagg
       "m365_set_account_enabled",
       "m365_revoke_sessions",
       "m365_reset_password",
+      "m365_list_inbox_rules",
+      "m365_disable_inbox_rule",
       "gws_get_user",
       "gws_set_suspended",
       "gws_sign_out_user",
@@ -589,15 +591,16 @@ What happened: (e.g. sent phishing, reported an MFA prompt they didn't make)
 Reported by:
 
 Steps, in order:
-1. Record the account's current state: status, groups, registered MFA methods and devices.
+1. Record the account's current state: status, groups, registered MFA methods, devices and inbox rules (Microsoft 365).
 2. ${CONFIRM}
 3. Block sign-in (Microsoft 365) or suspend (Google).
 4. Revoke all sessions / sign out everywhere.
 5. Reset the password. The temporary password goes to the technician securely; don't write it anywhere.
+6. Turn off each inbox rule that sends mail outside the client's domains, deletes mail or hides it (Microsoft 365). Don't delete the rule: it's evidence.
 
 Leave the account blocked: a technician unblocks it after confirming the user's devices are clean. Don't delete anything or change other accounts.
 
-Report a timeline of what you did, MFA methods or group memberships that look unexpected, and the checks the technician must do in the admin portals because you can't see them: sign-in logs, inbox forwarding and rules, app consents, and messages sent from the account.`,
+Report a timeline of what you did, each inbox rule you turned off and what it did, MFA methods or group memberships that look unexpected, and the checks the technician must do in the admin portals because you can't see them: sign-in logs, hidden inbox rules and mailbox forwarding in Exchange, app consents, and messages sent from the account.`,
   },
 
   // ------------------------------------------------------------------ Devices

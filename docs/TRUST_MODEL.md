@@ -7,7 +7,7 @@ This page describes exactly what Haley can do on her own, what she can't, and wh
 Every tool call Haley makes is judged on:
 
 1. **Risk of the tool**:
-   - `read`: no side effects.
+   - `read`: no side effects. A few reads are marked *private* because they show personal details, and those don't always run (see [Hard rails](#hard-rails)).
    - `internal`: writes only inside Haley (ticket fields, notes, replies, knowledge base).
    - `write`: routine and reversible changes to a customer system, such as licenses, groups, new users and out-of-office.
    - `destructive`: security-sensitive or hard to undo, such as password resets, Temporary Access Passes, BitLocker recovery keys, blocking sign-in, revoking sessions, suspending users, and restarting, retiring or wiping devices.
@@ -71,7 +71,7 @@ Each client can add its own rules on top of the matrix (**Policy rules** on the 
 | **Approve** | The call goes to the approval queue even if the matrix would have let it run. It can name the technicians who may approve, for example only the client's account manager. Anyone else gets a 403. |
 | **Allow** | The call runs without a sign-off where the matrix only asked for one because of the autonomy level: supervised mode, security-sensitive changes in autonomous mode, access grants, or someone else's account. The requester must still meet the rule's minimum identity level (directory by default). |
 
-"Allow" never overrides protected accounts, unverified or email-only identity for security-sensitive changes, the hourly and per-person limits, a denied identity verification, or the hard rails below. Rules only apply to changes; reads always run.
+"Allow" never overrides protected accounts, unverified or email-only identity for security-sensitive changes, the hourly and per-person limits, a denied identity verification, or the hard rails below. Rules only apply to changes. Reads run without them, except private reads, which no rule can allow.
 
 ## Hard rails
 
@@ -79,6 +79,8 @@ These are enforced in code for every client, in every mode. No rule or setting c
 
 - **Wiping or retiring a device always needs a technician's approval**, even on a task a technician started.
 - **Temporary Access Passes and BitLocker recovery keys only go to the account's own owner without a technician.** Both let the holder get past that person's MFA or disk encryption, so a manager or authorized approver asking for someone else's goes to the approval queue.
+- **Private reads need the person themselves or a technician.** A mailbox's inbox rules show who someone hears from and where their mail goes. Haley reads them by herself only when the requester is verified (email level or above) and asks about their own mailbox. Anything else waits for a technician, including a request from an authorized approver, and a failed identity verification blocks it. Tasks a technician starts aren't held up. What she reads is kept on the run, where everyone with a dashboard login can see it.
+- **Deleting someone else's inbox rule always needs a technician.**
 - **Adding someone to an admin group always needs a technician.** This covers Entra role-assignable groups and groups whose names mark them as admin, privileged or break-glass groups.
 
 ## Step-up verification (MFA push or SMS code)
