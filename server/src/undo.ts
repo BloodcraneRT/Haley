@@ -1,6 +1,6 @@
 import { applyRules, ruleMatches } from "./agent/policy.js";
 import type { AgentService } from "./agent/runner.js";
-import { UndoRefused, type Connector } from "./connectors/types.js";
+import { ConnectorError, UndoRefused, type Connector } from "./connectors/types.js";
 import type { Store } from "./store.js";
 import type { Action } from "./types.js";
 
@@ -13,6 +13,15 @@ export class UndoError extends Error {
     super(message);
   }
 }
+
+/** Only the status: the platform's own words may repeat what was sent, such as someone's earlier automatic reply. */
+const failure = (err: unknown): string => {
+  const status = err instanceof ConnectorError ? err.status : undefined;
+  if (status === 401 || status === 403) return `the platform refused it (${status}). Check the integration's permissions.`;
+  if (status === 404) return "the platform couldn't find it (404). The account, group or license may be gone.";
+  if (status === 429) return "the platform is busy (429). Try again in a few minutes.";
+  return `the platform didn't do it${status ? ` (${status})` : ""}. Try again, or use the admin center.`;
+};
 
 /** Puts a simple change back for a technician, or with `check` only says whether they can. Never called for Haley, and no model is involved. */
 export async function undoAction(store: Store, agent: Pick<AgentService, "departmentsOf">, connectorsFor: (orgId: string) => Connector[], action: Action, who: string, { agreed = false, check = false } = {}): Promise<void> {
@@ -51,15 +60,29 @@ export async function undoAction(store: Store, agent: Pick<AgentService, "depart
   const people = undo.gives ? [...new Set(confirming.flatMap((r) => r.confirmBy!))] : [];
   if (people.length && !agreed) throw new UndoError(428, `${people.join(" or ")} has to agree to this (client policy). Ask them first.`);
 
-  if (check) return;
+  // Access given until a date after this change is its own decision, with its own end.
+  const assertNotTemporary = () => {
+    if (undo.gives) return;
+    const grant = store.findAccessGrant(org.id, saved.integrationId, action.tool, saved.data as Record<string, string>);
+    if (grant) throw new UndoRefused("They have temporary access to this now. Use the Temporary access list to remove it.");
+  };
+  if (check) {
+    try {
+      assertNotTemporary();
+    } catch (err) {
+      throw new UndoError(409, (err as Error).message);
+    }
+    return;
+  }
 
   if (!store.claimUndo(action.id)) throw new UndoError(409, "Someone is undoing this right now.");
   try {
+    assertNotTemporary();
     await undo.run(saved.data);
   } catch (err) {
     store.settleUndo(action.id, null);
-    const reason = err instanceof Error ? err.message : String(err);
-    if (err instanceof UndoRefused) throw new UndoError(409, `Not undone: ${reason}`);
+    if (err instanceof UndoRefused) throw new UndoError(409, `Not undone: ${err.message}`);
+    const reason = failure(err);
     store.audit({ orgId: org.id, actor: who, action: "action.undo_failed", target: action.id, detail: { tool: action.tool, error: reason } });
     throw new UndoError(502, `Not undone: ${reason}`);
   }

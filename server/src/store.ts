@@ -802,6 +802,8 @@ export class Store {
     this.db.prepare("UPDATE access_grants SET state = 'check', last_error = ? WHERE state = 'granting'").run("Haley's server stopped while she was giving this access.");
     // Removing twice does no harm, so these are simply tried again.
     this.db.prepare("UPDATE access_grants SET state = 'active' WHERE state = 'ending'").run();
+    // An undo reads the state first, so it can be pressed again too.
+    this.db.prepare("UPDATE action_undos SET claimed_at = NULL").run();
   }
 
   moveAccessGrant(id: string, endsAt: string, by: { actionId: string; approvedBy: string | null } | null = null): boolean {

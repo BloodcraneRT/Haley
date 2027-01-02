@@ -25,8 +25,8 @@ Everything else has no undo: passwords, sign-outs, wipes, accounts created or tu
 - **By id.** People, groups and licences are kept by id, so a rename can't send the undo elsewhere. It only goes through the integration that made the change.
 - **For 30 days,** once.
 - **Client rules count.** A "deny" rule on the opposite change blocks it, and so does a read-only client. If a rule names who may approve that change, or the original change had named approvers, only they can undo it. That includes every rule that also names who at the client must agree, wherever it is in the list. If the undo gives something back, the dialog says who has to agree, and the technician confirms that they did. A paused client can be undone, because that's when it's most needed.
-- **Temporary access** isn't covered: it has its own list with *Remove now*. Undoing its removal would also make it permanent.
-- If the platform doesn't answer, the button stays and can be pressed again. That's safe, since the state is read first.
+- **Temporary access** isn't covered: it has its own list with *Remove now*. Undoing its removal would also make it permanent. An older change can't be undone while the same person has temporary access to the same group: that access was a later decision.
+- If the platform doesn't answer, the button stays and can be pressed again. That's safe, since the state is read first. The answer and the audit log give only the platform's status, because its own words could repeat an earlier automatic reply.
 
 ## Afterwards
 

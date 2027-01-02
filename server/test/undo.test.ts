@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConnectorError } from "../src/connectors/types.js";
 import { SandboxM365Api } from "../src/connectors/sandbox/m365.js";
 import type { OrgSettings } from "../src/types.js";
 import { makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
@@ -110,10 +111,28 @@ describe("when it can't be undone", () => {
     expect(h.now(0).undo).toMatchObject({ available: true });
   });
 
+  it("leaves temporary access that was given after the change", async () => {
+    const h = await setup(add(), take(), add({ until: new Date(Date.now() + 86_400_000).toISOString() }));
+    const [grant] = h.store.listAccessGrants({});
+    const db = h.store["db"];
+    for (const state of ["active", "granting", "ending", "check"]) {
+      db.prepare("UPDATE access_grants SET state = ?").run(state);
+      for (const payload of [{ check: true }, {}]) {
+        const res = await h.undo(0, "Dana", payload);
+        expect([res.statusCode, res.json().error]).toEqual([409, expect.stringContaining("Temporary access list")]);
+      }
+    }
+    expect(await h.inGroup()).toBe(true);
+    db.prepare("UPDATE access_grants SET state = 'ended' WHERE id = ?").run(grant.id);
+    expect((await h.undo()).statusCode).toBe(200);
+  });
+
   it("can be tried again after the platform fails", async () => {
     const h = await setup(add());
-    vi.spyOn(SandboxM365Api.prototype, "removeGroupMember").mockRejectedValueOnce(new Error("Graph timed out"));
-    expect((await h.undo()).statusCode).toBe(502);
+    vi.spyOn(SandboxM365Api.prototype, "removeGroupMember").mockRejectedValueOnce(new ConnectorError("Bad value: my private words", 400));
+    const res = await h.undo();
+    expect([res.statusCode, res.json().error]).toEqual([502, expect.stringContaining("(400)")]);
+    expect(res.body + JSON.stringify(h.store.listAudit({ limit: 50 }))).not.toContain("private words");
     expect((await h.undo()).statusCode).toBe(200);
   });
 
