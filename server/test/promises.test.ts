@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promisesToWatch, replyOwed, saysHandedOver } from "../src/agent/promises.js";
+import { promisesToWatch, replyOwed, saysHandedOver, saysReplied } from "../src/agent/promises.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const reply = (message: string) => toolUse("reply_to_requester", { message });
@@ -104,11 +104,11 @@ it("doesn't take a check that depends on the requester for a promise", () => {
 
 describe("when a run ends and the requester has heard nothing", () => {
   const end = (...steps: ConstructorParameters<typeof ScriptedLlm>) => new ScriptedLlm(turn(text("You have a rule for that, Sam.")), ...steps);
-  async function ticketOn(llm: ScriptedLlm, patch: { channel?: "chat" | "portal" | "monitoring"; assurance?: "directory" | "none"; email?: string; mail?: Mail } = {}) {
+  async function ticketOn(llm: ScriptedLlm, patch: { channel?: "chat" | "portal" | "monitoring"; assurance?: "directory" | "none"; email?: string; name?: string; mail?: Mail } = {}) {
     const h = await makeApp(llm, { replyReminder: true }, undefined, patch.mail);
     const org = h.store.createOrg({ name: "Acme", autonomy: "autonomous" });
     const ticket = h.store.createTicket({
-      orgId: org.id, title: "Newsletters", requesterEmail: patch.email ?? "sam@acme.example", channel: patch.channel ?? "chat", assurance: patch.assurance ?? "directory",
+      orgId: org.id, title: "Newsletters", requesterName: patch.name ?? "", requesterEmail: patch.email ?? "sam@acme.example", channel: patch.channel ?? "chat", assurance: patch.assurance ?? "directory",
       channelRef: { threadId: "t", simulated: "1", private: "1" },
     });
     const again = async () => { const run = h.agent.startTicketRun(ticket.id, "Dana"); await h.agent.settled(run.id); return h.store.getRun(run.id)!; };
@@ -157,6 +157,28 @@ describe("when a run ends and the requester has heard nothing", () => {
     await (await ticketOn(llm, { channel: "portal", mail: { sendMail: async (m) => { sent.push(m); return {}; } } })).again();
     expect(JSON.stringify(llm.requests[1].messages.at(-1))).toContain("they don't see your summary");
     expect(sent).toHaveLength(1);
+  });
+
+  it("is corrected once when she says she already replied, and the technicians are told if she insists", async () => {
+    const insists = "Reset the password. I've already replied to Grady letting him know the reset is done.";
+    const sends = new ScriptedLlm(turn(text("Reset the password.")), turn(text(insists)), turn(reply("It's been reset.")), turn(text("Reset the password and told Grady. A technician has to hand it over.")));
+    const h = await ticketOn(sends, { name: "Grady Archie" });
+    const run = await h.again();
+    expect(JSON.stringify(sends.requests[2].messages.at(-1))).toContain("no reply was ever sent on this ticket");
+    expect(run.summary).toBe("Reset the password and told Grady. A technician has to hand it over.");
+
+    const stubborn = new ScriptedLlm(turn(text("Reset the password.")), turn(text(insists)), turn(text("As I said, I've replied to Grady. The password was reset, and a technician has to hand it over.")));
+    const s = await ticketOn(stubborn, { name: "Grady Archie" });
+    expect((await s.again()).summary).toMatch(/hand it over\.\n\n\*\*Haley's server:\*\* no reply to the requester is on record/);
+    expect(stubborn.requests).toHaveLength(3);
+    // The first summary may be kept over a short last answer, with its claim.
+    const short = new ScriptedLlm(turn(text(insists)), turn(text("OK.")));
+    expect((await (await ticketOn(short, { name: "Grady Archie" })).again()).summary).toContain("no reply to the requester is on record");
+  });
+
+  it("knows a claim that the requester was told from other sentences", () => {
+    for (const said of ["I've already replied to Grady letting him know the reset is done.", "Told Grady the password was reset.", "I let Grady know.", "The requester has been informed.", "A reply was sent.", "I've replied.", "Responded to the requester with the steps."]) expect([said, saysReplied(said, "Grady Archie")]).toEqual([said, true]);
+    for (const said of ["Grady hasn't been told yet.", "I haven't replied to Grady.", "Once it's delivered, tell Grady.", "A technician should let Grady know.", "I'll let Grady know.", "Call Isaiah and let Grady know.", "Grady told us Isaiah is back.", "Told Lynne about it.", "No reply was sent."]) expect([said, saysReplied(said, "Grady Archie")]).toEqual([said, false]);
   });
 
   it("isn't reminded when nobody waits, or a person decides what to say", async () => {

@@ -78,15 +78,50 @@ export function replyOwed(store: Store, runId: string, ticketId: string, reaches
   // Someone nobody has verified, on a ticket a person now looks at: what they're told is that person's call.
   if (ticket.status === "escalated" && effectiveAssurance(ticket) === "none") return null;
   const events = store.listTicketEvents(ticketId);
+  const autoReply = events.some((e) => e.kind === "reply" && e.meta.auto === true);
   const wrote = events.findLastIndex((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && !e.meta.automatic && !readsLikeAway(e.body));
-  // A technician may also have answered in the PSA, or the requester just confirmed that it's fixed.
-  const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
   if (events.slice(wrote + 1).some(answered)) return null;
   const refused = store.listActions({ runId }).some((a) => a.tool === "reply_to_requester" && ["rejected", "changes_requested"].includes(a.status));
-  return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${
+  return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${autoReply ? "The automatic message they got isn't one. " : ""}${
     refused ? "A technician turned your reply down, so don't send it again: leave out what they objected to, and if that's all there was, say kindly that you can't share or do this." : "Tell them in a short reply where their request stands, and set the ticket's status to match."
   } Don't tell them about anything private or internal. If there's really nothing to tell them, change nothing. Then write your full summary for the technicians again.`;
 }
+
+/** A technician may also have answered in the PSA, or the requester just confirmed that it's fixed. */
+const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
+
+/** Whether a summary says the requester was told something. Common wording only. */
+export function saysReplied(text: string, requesterName: string): boolean {
+  const names = [requesterName.trim(), requesterName.trim().split(/\s+/)[0]].filter(Boolean).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const who = `(?:(?:the )?(?:requester|user|customer)|them|him|her${names.map((n) => `|${n}`).join("")})(?![\\p{L}\\p{N}'])`;
+  const pattern = [
+    `\\b(?:replied|responded|written|wrote)(?: back)? to ${who}`,
+    `\\b(?:told|informed|notified|answered|messaged|emailed) ${who}`,
+    `\\b(?:i|i've|i have|already) (?:already |also )?let ${who} know`,
+    `${who} (?:was|has been|is) (?:already |also |now )?(?:told|informed|notified|answered)\\b`,
+    `\\b(?:reply|response|answer) (?:was|has been) (?:already )?sent\\b`,
+    `\\bi(?:'ve| have)? (?:already )?(?:replied|responded)\\b(?! to\\b)`,
+  ].join("|");
+  return claims(text, new RegExp(pattern, "iu"));
+}
+
+/** Whether a summary says the requester was told something on a ticket where nobody ever answered them. */
+export function claimsUnsentReply(store: Store, ticketId: string, text: string): boolean {
+  const ticket = store.getTicket(ticketId);
+  return ticket !== null && ticket.channel !== "monitoring" && saysReplied(text, ticket.requester_name) && !store.listTicketEvents(ticketId).some(answered);
+}
+
+const CORRECTION = "Check your summary:";
+export const isCorrection = (text: string) => text.startsWith(CORRECTION);
+
+/** After a reminder that was answered with "I already replied". */
+export const unsentReplyNote = (owed: string) =>
+  `${CORRECTION} it says the requester was told, but no reply was ever sent on this ticket. Writing it in a summary or note doesn't send it. ${
+    owed.includes("turned your reply down") ? "A technician turned your reply down, so don't send it again, and don't say it was sent." : "Call reply_to_requester now. If there's nothing to tell them, don't say that you did."
+  } Then write your full summary for the technicians again.`;
+
+/** For the technicians, under a summary that still says so. */
+export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record for this ticket, so they haven't been told anything yet.";
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);
 
