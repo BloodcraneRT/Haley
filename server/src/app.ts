@@ -264,7 +264,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     return [...(await approvalNotifier.message(technician, text)), ...(emailed ? ["email"] : [])];
   };
   const pageLink = (path: string) => (ch.publicUrl ? `${ch.publicUrl.replace(/\/+$/, "")}${path}` : null);
-  const pages = new Pages(store, sendPage, hub, (ticket, reason) => approvalNotifier.postNotice(ticket, reason, true), pageLink);
+  const pages = new Pages(store, sendPage, hub, (ticket, reason) => approvalNotifier.postNotice(ticket, reason, true), pageLink, (org, tickets) => approvalNotifier.postMorningList(org, tickets));
   const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor), accessGrants, pages);
 
   const withSla = (ticket: Ticket, org: Org | null | undefined) => ({ ...ticket, sla: org ? slaFor(ticket, org.settings.sla) : null });
@@ -402,6 +402,14 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       hours: supportHours,
       holidays: z.array(z.iso.date()).max(60).default([]),
       onCall: z.array(z.string().refine((id) => store.getTechnician(id) !== null, "Unknown technician")).max(10),
+      rota: z
+        .object({
+          from: z.iso.date(),
+          cover: z.record(z.iso.date(), z.string().refine((id) => store.getTechnician(id) !== null, "Unknown technician")).refine((c) => Object.keys(c).length <= 60, "Too many weeks with someone else"),
+        })
+        .nullable()
+        .default(null),
+      morningList: z.boolean().default(false),
       wakePriorities: z.array(z.enum(["urgent", "high", "normal", "low"])),
       wakeVip: z.boolean().default(false),
       waitMinutes: z.number().int().min(5).max(120).default(15),

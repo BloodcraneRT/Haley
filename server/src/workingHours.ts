@@ -26,6 +26,8 @@ function local(nowMs: number, tz: string): { day: Weekday; date: string; time: s
   return { day: parts.weekday.slice(0, 3).toLowerCase() as Weekday, date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
+export const localDate = (nowMs: number, tz: string): string => local(nowMs, tz).date;
+
 const previous = (day: Weekday): Weekday => WEEKDAYS[(WEEKDAYS.indexOf(day) + 6) % 7];
 
 /**

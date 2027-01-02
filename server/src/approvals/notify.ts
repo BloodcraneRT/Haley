@@ -32,6 +32,13 @@ export interface EscalationNotice {
 }
 
 /** Slack or Teams, as seen by the notifier. Each returns the ref needed to update the post later, or null if it isn't set up. */
+export interface TicketList {
+  title: string;
+  tickets: Array<{ number: number; title: string; priority: string; url: string | null }>;
+  /** How many more there are. */
+  more: number;
+}
+
 export interface ApprovalChannel {
   readonly channel: "slack" | "teams";
   /** Whether this client's cards have somewhere to go, checked before doing any work. */
@@ -46,12 +53,16 @@ export interface ApprovalChannel {
   postDirect?(card: ApprovalCard, technician: Technician): Promise<Record<string, string> | null>;
   /** A plain message straight to one technician. False when they have no account on this platform. */
   postText?(text: string, technician: Technician): Promise<boolean>;
+  /** One message in the client's channel with the tickets that waited for support to open. */
+  postList?(list: TicketList, org: Org): Promise<void>;
   /** A short line under an earlier card (a thread reply). */
   postReminder?(ref: Record<string, string>, text: string): Promise<void>;
 }
 
 /** The platform won't let the bot message this person directly (Teams: they don't have the app). */
 export class DirectMessageUnavailable extends Error {}
+
+const MORNING_TICKETS = 10;
 
 const IDENTITY: Record<Assurance, string> = {
   none: "identity not verified",
@@ -309,6 +320,22 @@ export class ApprovalNotifier implements ApprovalEvents {
           this.failed(org.id, ticket.id, channel.channel, err);
         }
       }
+    });
+  }
+
+  /** Quiet: one message for all of them, most urgent first, with nobody mentioned. */
+  postMorningList(org: Org, tickets: Ticket[]): void {
+    const channels = this.channels.filter((c) => c.postList && c.configured(org));
+    if (!channels.length) return;
+    const order = ["urgent", "high", "normal", "low"];
+    const sorted = [...tickets].sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority) || a.created_at.localeCompare(b.created_at));
+    const list: TicketList = {
+      title: `${org.name}: ${tickets.length === 1 ? "1 ticket waited" : `${tickets.length} tickets waited`} for support to open`,
+      tickets: sorted.slice(0, MORNING_TICKETS).map((t) => ({ number: t.number, title: t.title, priority: t.priority, url: this.link(`/tickets/${t.id}`) })),
+      more: Math.max(0, tickets.length - MORNING_TICKETS),
+    };
+    this.track(async () => {
+      for (const channel of channels) await channel.postList!(list, org).catch((err) => this.failed(org.id, org.id, channel.channel, err));
     });
   }
 

@@ -1,7 +1,7 @@
 import type { ReplyDelivery } from "./channels/types.js";
 import { heldByPerson, type Page, type Store } from "./store.js";
 import type { AfterHoursPlan, Org, Technician, Ticket } from "./types.js";
-import { isAway, supportState } from "./workingHours.js";
+import { isAway, localDate, supportState } from "./workingHours.js";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -28,9 +28,26 @@ export const afterHours = (org: Org, nowMs = Date.now()): { plan: AfterHoursPlan
   return state.open ? null : { plan, night: state.night, opens: state.opens };
 };
 
+/**
+ * Technician ids in the order to ask them. With a rota, a night belongs to the week of its last evening, so nobody
+ * changes over in the middle of a night or a weekend: one that ends on Monday morning is still last week's.
+ */
+export function onCallOrder(plan: AfterHoursPlan, nowMs = Date.now()): string[] {
+  const list = [...new Set(plan.onCall)];
+  if (!plan.rota || !list.length) return list;
+  const state = supportState(plan, nowMs);
+  const day = state.open || state.night === "none" ? Date.parse(localDate(nowMs, plan.hours.tz)) : Date.parse(state.night.slice(0, 10)) - DAY;
+  const from = Date.parse(plan.rota.from);
+  // Before the first week, it's as if that one had started.
+  const week = Math.max(0, Math.floor((day - from) / (7 * DAY)));
+  const turn = [...list.slice(week % list.length), ...list.slice(0, week % list.length)];
+  const cover = plan.rota.cover[new Date(from + week * 7 * DAY).toISOString().slice(0, 10)];
+  return cover ? [cover, ...turn.filter((id) => id !== cover)] : turn;
+}
+
 /** Who can be asked now, in order. Their own working hours don't count: being on call is the point. */
 export function onCallNow(store: Store, plan: AfterHoursPlan, nowMs = Date.now()): Technician[] {
-  return [...new Set(plan.onCall)].flatMap((id) => {
+  return onCallOrder(plan, nowMs).flatMap((id) => {
     const t = store.getTechnician(id);
     return t && t.active && t.role !== "viewer" && !isAway(t.working_hours, nowMs) ? [t] : [];
   });
@@ -49,6 +66,8 @@ export class Pages {
     /** Posts to the client's Slack or Teams channel when support opens and nobody has it. */
     private readonly remindChannel: (ticket: Ticket, reason: string) => void,
     private readonly link: (path: string) => string | null,
+    /** Lists what waited in the same channel, if the client wants that. */
+    private readonly morningList: (org: Org, tickets: Ticket[]) => void = () => {},
   ) {}
 
   async poll(nowMs = Date.now()): Promise<void> {
@@ -64,6 +83,7 @@ export class Pages {
   private async sweep(org: Org, nowMs: number) {
     const now = afterHours(org, nowMs);
     const open = this.store.openPages(org.id);
+    const waited: Ticket[] = [];
     for (const page of open) {
       if (now && page.night === now.night) continue;
       const ticket = this.store.getTicket(page.ticket_id);
@@ -71,7 +91,9 @@ export class Pages {
       const unanswered = page.state === "asking" || page.state === "unanswered";
       // Not when the hours were changed during the night: support hasn't opened then.
       if (!now && ticket && unanswered && org.settings.afterHours?.enabled && this.needOf(org, ticket)) this.remindChannel(ticket, "Support hours have started, and nobody took this during the night.");
+      else if (!now && ticket && page.state === "waiting" && org.settings.afterHours?.enabled && org.settings.afterHours.morningList && this.needOf(org, ticket)) waited.push(ticket);
     }
+    if (waited.length) this.morningList(org, waited);
     if (!now) return;
 
     const needs = new Map<string, { ticket: Ticket; need: Need }>();

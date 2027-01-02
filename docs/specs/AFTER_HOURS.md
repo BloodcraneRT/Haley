@@ -1,6 +1,6 @@
 # Spec: after-hours plan
 
-Status: **phase 1 built** (migration 32). Roadmap item 11.
+Status: **both phases built** (migration 32; phase 2 needed none). Roadmap item 11.
 
 ## The problem
 
@@ -14,6 +14,8 @@ On the client's page, under **After hours** (off until someone turns it on):
 |---|---|
 | Support hours | Days, times and time zone. Anything outside them is after hours, and so are the holiday dates listed |
 | On call | Technicians from the directory, in order. The first is asked first |
+| Weekly turns | Optional. Each week the next person on the list is asked first, from a chosen start day. Someone else can cover a week |
+| Morning list | Optional. When support opens, one message in the team's channel lists the tickets that waited |
 | What wakes them | Ticket priorities (urgent by default), and optionally any VIP requester |
 | Wait before the next person | 15 minutes by default |
 | Emergency number | Optional. Given to requesters whose ticket waits, or when nobody answers |
@@ -49,6 +51,21 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 - A paused client still wakes people, because then every ticket is a person's.
 - Being on call gives no extra rights. Approval rules stay as they are, and the message says when a rule names other approvers.
 
+## Weekly turns
+
+- The list of people stays the one under **On call**. In week 1 the first person is asked first, in week 2 the second, and so on. The others follow in the same order, so there's always a backup.
+- Weeks start on the weekday of the start day. A night belongs to the week of its last evening, so nobody changes over in the middle of a night or a weekend. With Monday as the start, the weekend stays with last week's person until support opens on Monday. A long holiday closure is one night, and goes to whoever has its last evening.
+- **Cover:** for one week, someone else can be asked first, also someone who isn't on the list. The person whose week it was is still asked next.
+- Someone who's away or no longer active is skipped for the time being, and their place in the turns stays.
+- Adding, removing or moving people changes whose week it is. The client's page shows the next eight weeks, so that's visible before saving.
+- Before the start day, the first week's order applies.
+
+## Morning list
+
+- It's posted once, when support opens, and only if something still needs a person then. It has the ticket numbers, titles, priorities and links, most urgent first, 10 at most. It mentions nobody.
+- It covers tickets that woke nobody, because of their priority or a limit. A ticket that someone was woken for, and nobody took, is posted by itself as before.
+- It goes to the Slack or Teams channel that gets the client's approvals. Without one, nothing is posted.
+
 ## Where it shows
 
 - The ticket's timeline: who was asked, when, how, and who took it.
@@ -65,7 +82,7 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 ## Phases
 
 1. Settings, paging, "I've got it", the texts and the timeline.
-2. A weekly rota instead of a fixed order, and quiet reminders in the morning for tickets that waited.
+2. A weekly rota instead of a fixed order, and a quiet list in the morning of tickets that waited.
 
 ## Limits
 
@@ -77,4 +94,6 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 - After someone presses "I've got it" for a change, nobody else is asked about it that night, even if they never decide.
 - A closed date is closed from midnight to midnight, also for support hours that run past midnight.
 - The sentence that says when support opens is in English only.
+- If Haley's server is down from before support opens until after it closes again, the morning list for that night isn't posted.
+- There are no shifts within a week, such as weekdays and weekends with different people. Cover works for whole weeks only.
 - One plan per client. A plan shared by several clients has to be set on each.

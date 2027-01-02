@@ -500,7 +500,14 @@ export class AgentService {
           this.store.finishAction(action.id, { status: "blocked", result: { error: decision.reason } });
           result = { content: `Not run: it now needs a technician's approval (${decision.reason}). Call it again if it's still needed.`, is_error: true };
         } else {
-          result = await this.execute(run, action, tool, action.input);
+          // Something approved together with it may have changed things, such as a block before a sign-in pass.
+          const pointless = await tool.pointless?.(action.input).catch(() => null);
+          if (pointless) {
+            this.store.finishAction(action.id, { status: "blocked", result: { error: `Not run: ${pointless}` } });
+            result = { content: `Not run: ${pointless}`, is_error: true };
+          } else {
+            result = await this.execute(run, action, tool, action.input);
+          }
         }
       } else if (action.status === "changes_requested") {
         result = {

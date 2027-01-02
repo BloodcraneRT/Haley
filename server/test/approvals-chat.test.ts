@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, lastToolResults, makeApp, ScriptedLlm, testConfig, text, toolUse, turn, type FetchCall } from "./helpers.js";
 
 const SIGNING = "slack-signing-secret";
@@ -317,4 +317,20 @@ describe("approval cards in Slack", () => {
     await agent.settled(run.id);
     expect(store.listTicketEvents(ticket.id).some((e) => e.body.startsWith("Changes requested: Reset password"))).toBe(true);
   });
+});
+
+it("posts the morning list as one message, most urgent first, and mentions nobody", async () => {
+  const h = await setup(new ScriptedLlm());
+  const tickets = Array.from({ length: 12 }, (_, i) => {
+    const t = h.store.createTicket({ orgId: h.org.id, title: i === 11 ? "<!channel> Server & down" : `Ticket ${i}` });
+    return h.store.updateTicket(t.id, { priority: i === 11 ? "urgent" : "low" }, "haley")!;
+  });
+  h.approvalNotifier.postMorningList(h.org, tickets);
+  await vi.waitFor(() => expect(h.net.calls.filter((c) => c.url.endsWith("chat.postMessage"))).toHaveLength(1));
+  const sent = h.net.calls.findLast((c) => c.url.endsWith("chat.postMessage"))!.json();
+  const lines = sent.blocks[0].text.text.split("\n");
+  expect(sent.channel).toBe("C0APPROV");
+  expect(lines[0]).toContain("Contoso: 12 tickets waited for support to open");
+  expect(lines[1]).toBe(`• <${PUBLIC}/tickets/${tickets[11].id}|#${tickets[11].number} &lt;!channel&gt; Server &amp; down> (urgent)`);
+  expect([lines.length, lines.at(-1)]).toEqual([12, "and 2 more"]);
 });

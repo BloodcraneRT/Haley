@@ -125,6 +125,15 @@ export interface AfterHoursPlan {
   holidays: string[];
   /** Technician ids, first asked first. */
   onCall: string[];
+  /** Weekly turns: each week the next person in `onCall` is asked first. Null keeps the order as it is. */
+  rota?: {
+    /** The day (YYYY-MM-DD) the first person's first week starts. Each week starts on the same weekday. */
+    from: string;
+    /** Someone else first for one week: the day that week starts, and who. */
+    cover: Record<string, string>;
+  } | null;
+  /** List the tickets that waited in the team's channel when support opens. */
+  morningList?: boolean;
   wakePriorities: TicketPriority[];
   wakeVip: boolean;
   /** Before the next person is asked. */
