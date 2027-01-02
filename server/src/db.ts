@@ -377,6 +377,27 @@ const MIGRATIONS: string[] = [
    ALTER TABLE approval_posts ADD COLUMN kind TEXT NOT NULL DEFAULT 'card';`,
   // 21: retry a linked ticket whose notes or status didn't reach the PSA
   `ALTER TABLE ticket_links ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0;`,
+  // 22: technician roles, dashboard sessions (Microsoft sign-in) and keys that can only open tickets
+  `ALTER TABLE technicians ADD COLUMN role TEXT NOT NULL DEFAULT 'technician';
+   CREATE TABLE IF NOT EXISTS sessions (
+     token_hash TEXT PRIMARY KEY,
+     technician_id TEXT NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+     account_id TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_seen_at TEXT NOT NULL,
+     expires_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS intake_keys (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     key_hash TEXT NOT NULL UNIQUE,
+     org_id TEXT REFERENCES orgs(id) ON DELETE CASCADE,
+     may_vouch INTEGER NOT NULL DEFAULT 0,
+     created_by TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_used_at TEXT,
+     revoked_at TEXT
+   );`,
 ];
 
 export function openDb(path: string): Db {

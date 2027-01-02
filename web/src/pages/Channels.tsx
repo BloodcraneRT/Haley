@@ -2,6 +2,8 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, CircleChe
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ASSURANCE_LEVELS, type Assurance, type ChannelInfo } from "../api";
+import { IntakeKeysCard } from "../components/IntakeKeys";
+import { useApp } from "../lib/app-context";
 import { CopyButton } from "../components/CopyButton";
 import { CodeBlock, Disclosure } from "../components/Disclosure";
 import { ErrorBanner, Loading } from "../components/Feedback";
@@ -308,6 +310,8 @@ function PsaSources() {
 }
 
 export function ChannelsPage() {
+  const { role } = useApp();
+  const admin = role === "admin";
   const channels = usePoll(() => api.channels(), []);
 
   return (
@@ -316,9 +320,11 @@ export function ChannelsPage() {
         title="Channels"
         subtitle="How your clients' employees reach Haley directly. Each channel opens and threads tickets, sends Haley's replies back the same way, and tells her how sure she can be of who's asking."
         actions={
-          <Link to="/simulate" className="btn btn-primary">
-            <MessagesSquare className="icon-sm" aria-hidden="true" /> Try as an end user
-          </Link>
+          admin && (
+            <Link to="/simulate" className="btn btn-primary">
+              <MessagesSquare className="icon-sm" aria-hidden="true" /> Try as an end user
+            </Link>
+          )
         }
       />
 
@@ -334,6 +340,8 @@ export function ChannelsPage() {
           </div>
 
           <PsaSources />
+
+          {admin && <IntakeKeysCard />}
 
           <section aria-labelledby="ladder-title" className="card">
             <div className="card-header">

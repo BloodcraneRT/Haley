@@ -51,7 +51,8 @@ export function Wordmark() {
 }
 
 export function Layout() {
-  const { stats, health, user } = useApp();
+  const { stats, health, user, role } = useApp();
+  const admin = role === "admin";
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
   const pending = stats?.awaitingApproval ?? 0;
@@ -100,9 +101,11 @@ export function Layout() {
           <NavItem to="/channels" icon={<Radio className="icon" aria-hidden="true" />}>
             Channels
           </NavItem>
-          <NavItem to="/simulate" icon={<MessagesSquare className="icon" aria-hidden="true" />}>
-            Try as end user
-          </NavItem>
+          {admin && (
+            <NavItem to="/simulate" icon={<MessagesSquare className="icon" aria-hidden="true" />}>
+              Try as end user
+            </NavItem>
+          )}
           <NavItem to="/psa" icon={<ArrowLeftRight className="icon" aria-hidden="true" />}>
             PSA sync
           </NavItem>
@@ -112,18 +115,22 @@ export function Layout() {
           <NavItem to="/models" icon={<BrainCircuit className="icon" aria-hidden="true" />}>
             AI models
           </NavItem>
-          <NavItem to="/usage" icon={<Coins className="icon" aria-hidden="true" />}>
-            Usage &amp; billing
-          </NavItem>
+          {admin && (
+            <NavItem to="/usage" icon={<Coins className="icon" aria-hidden="true" />}>
+              Usage &amp; billing
+            </NavItem>
+          )}
           <NavItem to="/insights" icon={<Lightbulb className="icon" aria-hidden="true" />}>
             What would Haley handle?
           </NavItem>
           <NavItem to="/kb" icon={<BookOpen className="icon" aria-hidden="true" />}>
             Knowledge base
           </NavItem>
-          <NavItem to="/audit" icon={<ScrollText className="icon" aria-hidden="true" />}>
-            Audit log
-          </NavItem>
+          {admin && (
+            <NavItem to="/audit" icon={<ScrollText className="icon" aria-hidden="true" />}>
+              Audit log
+            </NavItem>
+          )}
         </nav>
         <div className="sidebar-footer">
           <Link
@@ -196,6 +203,11 @@ export function Layout() {
                 <BrainCircuit className="icon-sm" aria-hidden="true" /> AI models
               </Link>
             )}
+          </div>
+        )}
+        {role === "viewer" && (
+          <div className="banner banner-info global-banner" role="status">
+            <span>You have view-only access. Ask an admin if you need to work tickets or approve changes.</span>
           </div>
         )}
         <main id="main" className="content" tabIndex={-1}>

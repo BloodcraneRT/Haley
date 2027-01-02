@@ -197,9 +197,17 @@ Syncro implements all three.
   - `LessonService` is a second `ApprovalEvents` listener, so `AgentService` now keeps a list of them. `decided` is emitted after the resume is queued, so listeners can wait for the run to settle.
   - It collects feedback, makes one model call (purpose `lesson`), and validates the result with the shared `policyRuleSchema.ts`. Notes become pending `client_memories` (`source: "lesson"`), rules become `rule_suggestions` (migration 16), and copilot drafts are kept in `assist_drafts` so a reply's `draftEditRatio` can be recorded.
 
+## Sign-in and roles
+
+- **`auth/access.ts`:** the table of who may call each `/api` route (`public`, `intake`, or the lowest role). `requireDeclaredAccess()` throws when a route is registered without an entry, so add one with every new route.
+- **`auth/plugin.ts`:** one `onRequest` hook sets `req.principal` (technician, shared token, recovery or intake key) and checks the table against the matched route, never the raw URL. `actor(req)` is the name to record. It also serves `/auth/login`, `/auth/callback` and `/auth/logout`. A sign-in in progress is a sealed cookie.
+- **`auth/microsoft.ts`:** authorization code flow with PKCE. `jose` validates the token.
+- **`sessions` and `intake_keys` (migration 22)** store hashes, never the values.
+- Setup is in [SIGN_IN.md](SIGN_IN.md), and the design in [specs/TECHNICIAN_SIGN_IN.md](specs/TECHNICIAN_SIGN_IN.md).
+
 ## Technicians and chat approvals
 
-- **`technicians` table (migration 13):** name (the sign-in name), email, Slack user id, Teams object id, active. Behind `routes/technicians.ts`; renaming rewrites approver names in client rules.
+- **`technicians` table (migration 13):** name (the sign-in name), email, Slack user id, Teams (Entra) object id, role (migration 22), active. Behind `routes/technicians.ts`; renaming rewrites approver names in client rules.
 - **`AgentService.attachApprovalEvents()`:**
   - `pending()` fires after a run parks actions, with the run's read steps as evidence.
   - `decided()` fires after `decideAction` (approve, reject or `changes`), and when a failed run rejects what was still pending.
@@ -255,6 +263,6 @@ These are ranked from the [competitive research](research/COMPETITIVE_LANDSCAPE.
 - **Compromised-account playbook**: investigate sign-ins, inbox rules, forwarding and OAuth grants with read-only tools, then contain with approval.
 - **Exchange Online depth**: shared mailbox and calendar permissions, forwarding, message trace, and converting a mailbox to shared on offboarding.
 - **More PSAs** (HaloPSA, ConnectWise, Autotask) on the same `PsaAdapter` interface, and more **RMM connectors** (Datto RMM, ConnectWise Automate) alongside NinjaOne.
-- **Per-technician accounts** with SSO and roles, replacing the shared API token.
+- **Google sign-in** for technicians, and limiting a technician to certain clients.
 - **Service catalog** forms feeding deterministic tools; **tenant standards and drift** checks.
 - **Live run streaming** over SSE instead of polling.

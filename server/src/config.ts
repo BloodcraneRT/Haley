@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { SsoConfig } from "./auth/microsoft.js";
 
 export interface HaleyConfig {
   port: number;
@@ -18,6 +19,10 @@ export interface HaleyConfig {
   webDist: string | null;
   production: boolean;
   channels: ChannelConfig;
+  /** Technicians sign in with the MSP's own Entra tenant. Null keeps the shared token and typed names. */
+  sso: SsoConfig | null;
+  /** With sso on, lets the shared token open the Technicians page, to link an admin who is locked out. */
+  recovery: boolean;
   /**
    * The MSP's own multi-tenant Entra app. When set, clients connect Microsoft 365 by approving an
    * admin-consent link instead of creating an app registration in every tenant.
@@ -64,6 +69,22 @@ function parseKey(raw: string | undefined, production: boolean, dbPath: string):
   return key;
 }
 
+const GUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function loadSso(env: NodeJS.ProcessEnv): SsoConfig | null {
+  const [tenantId, clientId, clientSecret] = [env.HALEY_SSO_TENANT_ID, env.HALEY_SSO_CLIENT_ID, env.HALEY_SSO_CLIENT_SECRET].map((v) => v?.trim() ?? "");
+  if (!tenantId && !clientId && !clientSecret) return null;
+  if (!tenantId || !clientId || !clientSecret) {
+    throw new Error("Microsoft sign-in needs HALEY_SSO_TENANT_ID, HALEY_SSO_CLIENT_ID and HALEY_SSO_CLIENT_SECRET together.");
+  }
+  if (!GUID.test(tenantId.toLowerCase())) throw new Error("HALEY_SSO_TENANT_ID must be your tenant's id (a GUID), not a domain or \"common\".");
+  const url = URL.canParse(env.HALEY_PUBLIC_URL ?? "") ? new URL(env.HALEY_PUBLIC_URL!) : null;
+  if (!url || (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname))) {
+    throw new Error("Microsoft sign-in needs HALEY_PUBLIC_URL set to the dashboard's https address.");
+  }
+  return { tenantId: tenantId.toLowerCase(), clientId, clientSecret };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HaleyConfig {
   const production = env.NODE_ENV === "production";
   const apiToken = env.HALEY_API_TOKEN ?? "";
@@ -85,6 +106,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HaleyConfig {
     // Built dashboard; from src/ or dist/ this resolves to <repo>/web/dist.
     webDist: env.HALEY_WEB_DIST ?? join(import.meta.dirname, "../../web/dist"),
     production,
+    sso: loadSso(env),
+    recovery: env.HALEY_RECOVERY === "on",
     m365App:
       env.HALEY_M365_CLIENT_ID && env.HALEY_M365_CLIENT_SECRET
         ? { clientId: env.HALEY_M365_CLIENT_ID.trim(), clientSecret: env.HALEY_M365_CLIENT_SECRET.trim() }

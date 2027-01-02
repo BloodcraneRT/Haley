@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { ROLES } from "../auth/access.js";
 import type { Store } from "../store.js";
 import { WEEKDAYS } from "../types.js";
 import { isTime, isTimeZone, isWorking, nextOn } from "../workingHours.js";
@@ -13,7 +14,14 @@ class TechnicianRouteError extends Error {
   }
 }
 
-const name = z.string().trim().min(1).max(80);
+// Names Haley records for her own work, so a person using one would be mistaken for her.
+const RESERVED = ["haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "unassigned"];
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((n) => !RESERVED.includes(n.toLowerCase()), "Haley uses that name herself. Choose another.");
 const email = z.string().trim().toLowerCase().email().max(254);
 const slackUserId = z.string().trim().regex(/^[UW][A-Z0-9]{2,20}$/, "Slack user ids look like U0123ABCD");
 const teamsAadId = z.string().trim().uuid("Teams ids are Entra object ids (a GUID)");
@@ -50,6 +58,14 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
     throw err;
   };
 
+  /** Someone must always be able to sign in and manage the others. */
+  const keepAnAdmin = (id: string) => {
+    const admins = store.linkedAdmins();
+    if (admins.length === 1 && admins[0].id === id) {
+      throw new TechnicianRouteError(409, `${admins[0].name} is the only admin who can sign in. Make someone else an admin and link their Microsoft account first.`);
+    }
+  };
+
   /** Names seen as dashboard actors or as rule approvers that aren't in the directory yet. */
   const suggestions = (): string[] => {
     const known = new Set(store.listTechnicians().map((t) => t.name.toLowerCase()));
@@ -75,7 +91,7 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
   });
 
   app.post("/api/technicians", async (req) => {
-    const input = parse(z.object({ name, email: email.optional() }), req.body);
+    const input = parse(z.object({ name, email: email.optional(), role: z.enum(ROLES).optional(), teamsAadId: teamsAadId.optional() }), req.body);
     const existing = store.listTechnicians().find((t) => t.name.toLowerCase() === input.name.toLowerCase());
     if (existing && !existing.active) {
       throw new TechnicianRouteError(409, `${existing.name} is in the directory but inactive. Reactivate them instead.`);
@@ -86,7 +102,7 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
     } catch (err) {
       conflict(err);
     }
-    store.audit({ orgId: null, actor: actor(req), action: "technician.created", target: created!.id, detail: { name: created!.name } });
+    store.audit({ orgId: null, actor: actor(req), action: "technician.created", target: created!.id, detail: { name: created!.name, role: created!.role } });
     return created!;
   });
 
@@ -100,6 +116,7 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
         slackUserId: slackUserId.nullable().optional(),
         teamsAadId: teamsAadId.nullable().optional(),
         active: z.boolean().optional(),
+        role: z.enum(ROLES).optional(),
         workingHours: workingHours.nullable().optional(),
         psaRefs: psaRefs.optional(),
       }),
@@ -113,6 +130,10 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
         if (other) throw new TechnicianRouteError(409, `${other.name} already has that PSA id.`);
       }
     }
+    if (patch.active === false || (patch.role && patch.role !== "admin") || patch.teamsAadId === null) keepAnAdmin(current.id);
+    // A mistyped id would lock out the last admin too. Setup and recovery may change it: that's how a wrong one is put right.
+    const relinked = patch.teamsAadId && current.teams_aad_id && patch.teamsAadId.toLowerCase() !== current.teams_aad_id;
+    if (relinked && req.principal?.kind === "technician") keepAnAdmin(current.id);
     let updated;
     try {
       updated = store.updateTechnician(current.id, patch)!;
@@ -122,12 +143,13 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
     const who = actor(req);
     const renamed = patch.name !== undefined && patch.name !== current.name;
     const rulesUpdated = renamed ? renameApprover(store, current.name, updated!.name) : 0;
+    if (renamed) store.renamePendingApprover(current.name, updated!.name);
     store.audit({
       orgId: null,
       actor: who,
       action: patch.active === false && current.active ? "technician.deactivated" : patch.active && !current.active ? "technician.reactivated" : "technician.updated",
       target: current.id,
-      detail: { fields: Object.keys(patch), ...(renamed ? { from: current.name, to: updated!.name, rulesUpdated } : {}) },
+      detail: { fields: Object.keys(patch), ...(renamed ? { from: current.name, to: updated!.name, rulesUpdated } : {}), ...(updated!.role !== current.role ? { fromRole: current.role, toRole: updated!.role } : {}) },
     });
     return updated!;
   });
@@ -136,6 +158,7 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
   app.delete<{ Params: { id: string } }>("/api/technicians/:id", async (req) => {
     const current = store.getTechnician(req.params.id);
     if (!current) throw new TechnicianRouteError(404, "Technician not found");
+    keepAnAdmin(current.id);
     const updated = store.updateTechnician(current.id, { active: false })!;
     if (current.active) store.audit({ orgId: null, actor: actor(req), action: "technician.deactivated", target: current.id, detail: { name: current.name } });
     return updated;

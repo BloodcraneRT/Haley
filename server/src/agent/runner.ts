@@ -161,6 +161,7 @@ export class AgentService {
     const action = this.store.getAction(actionId);
     if (!action) throw new Error(`No action ${actionId}`);
     if (kind === "changes" && !note.trim()) throw Object.assign(new Error("Say what should change."), { statusCode: 400 });
+    if (this.store.findTechnician({ name: decidedBy })?.role === "viewer") throw new ApproverNotAllowedError("Your role can view changes but not decide them.");
     if (action.status === "pending_approval" && action.approvers.length && !action.approvers.some((a) => a.toLowerCase() === decidedBy.toLowerCase())) {
       throw new ApproverNotAllowedError(`Only ${action.approvers.join(", ")} can decide this (client policy).`);
     }

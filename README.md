@@ -87,6 +87,8 @@ docker run -p 8787:8787 -v haley-data:/data \
 
 The server serves the built dashboard and the API from one port. In production it refuses to start without `HALEY_API_TOKEN` and `HALEY_SECRET_KEY`. All settings are listed in [`.env.example`](.env.example).
 
+For real use, set up [Microsoft sign-in](docs/SIGN_IN.md), so each technician has their own account and role. Without it everyone shares one token and technician names aren't verified.
+
 ## Connecting a real client
 
 **Microsoft 365:** register one multi-tenant app for your MSP, set `HALEY_M365_CLIENT_ID` and `HALEY_M365_CLIENT_SECRET`, and connect each client with **Connect with admin consent**. That link works for the client's Global Admin, or for your partner admin through GDAP. Haley then discovers the tenant and suggests settings. See [docs/M365_ONBOARDING.md](docs/M365_ONBOARDING.md). Alternatively, register an app in each client's tenant and paste the tenant ID, client ID and secret.

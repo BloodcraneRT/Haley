@@ -202,7 +202,7 @@ A technician's Slack account is linked the first time they click a card, by matc
 1. Add the app to your team.
 2. In the channel where approvals should go, post `@Haley approvals here`.
    - It works only from your own Microsoft 365 tenant: the tenant set on the settings page, or `HALEY_TEAMS_TENANT_ID`.
-   - It works only in a channel or group chat, and only for a technician in the directory. Teams reports the sender's email, which is matched to the directory, and the Entra object id is linked.
+   - It works only in a channel or group chat, and only for a technician in the directory. Teams reports the sender's email, which is matched to the directory, and the Entra object id is linked. With [Microsoft sign-in](SIGN_IN.md) on, that id also opens the dashboard, so email isn't used: an admin links each technician first.
 3. Card buttons are Adaptive Card Universal Actions (`Action.Execute`). Teams delivers them to the bot's messages endpoint as signed `invoke` activities, and Haley answers with the refreshed card.
 
 **Direct messages to approvers** (on by default): when a client rule names who must approve a change, each of them also gets the card directly, in a Slack DM (needs the `im:write` scope) or a Teams chat with the Haley bot. It's the same card: they can decide from it, and it updates when the change is decided anywhere. Changes anyone can approve stay in the channel.
@@ -215,8 +215,12 @@ A technician's Slack account is linked the first time they click a card, by matc
 
 ## PSA / API intake
 
-`POST /api/intake` with the technician API token. The body is `{ from, fromName, subject, body, verified?, autoRun? }`. Use `verified: true` only when the PSA authenticated the requester, which gives `email` assurance.
+`POST /api/intake` with `Authorization: Bearer <key>`. An admin creates keys under **Channels → Integration keys**. Each is shown once, can be limited to one client, can be revoked, and can only open tickets.
+
+The body is `{ from, fromName, subject, body, verified?, autoRun? }`. Use `verified: true` only when the PSA authenticated the requester, which gives `email` assurance. A key must be marked **Can verify requesters** for that.
+
+`HALEY_API_TOKEN` works here too until an admin turns it off on the same card, which shows when it was last used.
 
 ## Try it without any of this
 
-The dashboard's **End-user simulator** sends messages through the same pipeline as a chat channel. You pick the client, the requester and the identity level, then chat with Haley as that person.
+The dashboard's **End-user simulator** (admins only, and only for clients without live connections) sends messages through the same pipeline as a chat channel. You pick the client, the requester and the identity level, then chat with Haley as that person.

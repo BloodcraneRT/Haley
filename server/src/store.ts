@@ -36,7 +36,10 @@ import type {
   Attachment,
   Technician,
   WorkingHours,
+  IntakeKey,
+  IntakeSettings,
 } from "./types.js";
+import type { Role } from "./auth/access.js";
 import {
   DEFAULT_APPROVAL_SETTINGS,
   DEFAULT_BILLING_SETTINGS,
@@ -1085,6 +1088,7 @@ export class Store {
       teams_aad_id: (row.teams_aad_id as string | null) ?? null,
       psa_refs: parse<Record<string, string>>(row.psa_refs, {}),
       working_hours: parse<WorkingHours | null>(row.working_hours, null),
+      role: row.role as Role,
       active: row.active === 1,
       created_at: row.created_at as string,
       updated_at: row.updated_at as string,
@@ -1119,12 +1123,12 @@ export class Store {
     return this.technicianRow(this.db.prepare(`SELECT * FROM technicians WHERE active = 1 AND ${column} = ?${nocase}`).get(value) as Row | undefined);
   }
 
-  createTechnician(input: { name: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null }): Technician {
+  createTechnician(input: { name: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null; role?: Role }): Technician {
     const id = newId("tech");
     const ts = now();
     this.db
-      .prepare("INSERT INTO technicians (id, name, email, slack_user_id, teams_aad_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, input.name.trim(), input.email?.trim().toLowerCase() || null, input.slackUserId || null, input.teamsAadId?.toLowerCase() || null, ts, ts);
+      .prepare("INSERT INTO technicians (id, name, email, slack_user_id, teams_aad_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, input.name.trim(), input.email?.trim().toLowerCase() || null, input.slackUserId || null, input.teamsAadId?.toLowerCase() || null, input.role ?? "technician", ts, ts);
     return this.getTechnician(id)!;
   }
 
@@ -1136,6 +1140,7 @@ export class Store {
       slackUserId?: string | null;
       teamsAadId?: string | null;
       active?: boolean;
+      role?: Role;
       psaRefs?: Record<string, string>;
       workingHours?: WorkingHours | null;
     },
@@ -1145,19 +1150,119 @@ export class Store {
     const pick = <T>(value: T | undefined, fallback: T) => (value === undefined ? fallback : value);
     const hours = pick(patch.workingHours, current.working_hours);
     this.db
-      .prepare("UPDATE technicians SET name = ?, email = ?, slack_user_id = ?, teams_aad_id = ?, active = ?, psa_refs = ?, working_hours = ?, updated_at = ? WHERE id = ?")
+      .prepare("UPDATE technicians SET name = ?, email = ?, slack_user_id = ?, teams_aad_id = ?, active = ?, role = ?, psa_refs = ?, working_hours = ?, updated_at = ? WHERE id = ?")
       .run(
         pick(patch.name?.trim(), current.name),
         patch.email === undefined ? current.email : patch.email?.trim().toLowerCase() || null,
         pick(patch.slackUserId, current.slack_user_id) || null,
         patch.teamsAadId === undefined ? current.teams_aad_id : patch.teamsAadId?.toLowerCase() || null,
         pick(patch.active, current.active) ? 1 : 0,
+        pick(patch.role, current.role),
         json(pick(patch.psaRefs, current.psa_refs)),
         hours ? json(hours) : null,
         now(),
         id,
       );
     return this.getTechnician(id);
+  }
+
+  /** Active admins who could sign in with Microsoft. */
+  linkedAdmins(): Technician[] {
+    return this.listTechnicians().filter((t) => t.active && t.role === "admin" && t.teams_aad_id);
+  }
+
+  /** Changes waiting for named approvers keep working after one of them is renamed. */
+  renamePendingApprover(from: string, to: string): void {
+    for (const action of this.listActions({ status: "pending_approval" })) {
+      if (!action.approvers.some((a) => a.toLowerCase() === from.toLowerCase())) continue;
+      this.db
+        .prepare("UPDATE actions SET approvers = ? WHERE id = ?")
+        .run(json(action.approvers.map((a) => (a.toLowerCase() === from.toLowerCase() ? to : a))), action.id);
+    }
+  }
+
+  // ---------------------------------------------------- sessions and intake keys
+
+  /** Starts a dashboard session and returns its token, which is stored only as a hash. */
+  createSession(technician: Technician, maxMs: number): string {
+    const token = randomBytes(32).toString("base64url");
+    const ts = Date.now();
+    this.db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(new Date(ts).toISOString());
+    this.db
+      .prepare("INSERT INTO sessions (token_hash, technician_id, account_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(hashToken(token), technician.id, technician.teams_aad_id ?? "", new Date(ts).toISOString(), new Date(ts).toISOString(), new Date(ts + maxMs).toISOString());
+    return token;
+  }
+
+  /**
+   * The technician a session belongs to, read fresh each time so a role change or deactivation counts at once.
+   * It also ends when their Microsoft account is unlinked or changed.
+   */
+  technicianForSession(token: string, idleMs: number, nowMs = Date.now(), inUse = true): Technician | null {
+    const hash = hashToken(token);
+    const row = this.db.prepare("SELECT * FROM sessions WHERE token_hash = ?").get(hash) as Row | undefined;
+    if (!row) return null;
+    const technician = this.getTechnician(row.technician_id as string);
+    const lastSeen = Date.parse(row.last_seen_at as string);
+    if (!technician?.active || !technician.teams_aad_id || technician.teams_aad_id !== row.account_id || Date.parse(row.expires_at as string) <= nowMs || lastSeen + idleMs <= nowMs) {
+      this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash);
+      return null;
+    }
+    if (inUse && nowMs - lastSeen > 60_000) this.db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(new Date(nowMs).toISOString(), hash);
+    return technician;
+  }
+
+  deleteSession(token: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
+  }
+
+  private toIntakeKey(row: Row): IntakeKey {
+    const { key_hash: _hash, ...rest } = row;
+    return { ...(rest as unknown as IntakeKey), may_vouch: row.may_vouch === 1 };
+  }
+
+  listIntakeKeys(): IntakeKey[] {
+    return (this.db.prepare("SELECT * FROM intake_keys ORDER BY created_at DESC, rowid DESC").all() as Row[]).map((r) => this.toIntakeKey(r));
+  }
+
+  /** Returns the new key once; only its hash is kept. */
+  createIntakeKey(input: { name: string; orgId: string | null; mayVouch: boolean; createdBy: string }): { key: string; record: IntakeKey } {
+    const key = `hik_${randomBytes(32).toString("base64url")}`;
+    const id = newId("ikey");
+    this.db
+      .prepare("INSERT INTO intake_keys (id, name, key_hash, org_id, may_vouch, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, input.name, hashToken(key), input.orgId, input.mayVouch ? 1 : 0, input.createdBy, now());
+    return { key, record: this.listIntakeKeys().find((k) => k.id === id)! };
+  }
+
+  /** The active key matching what an integration presented, marked as used. */
+  useIntakeKey(key: string): IntakeKey | null {
+    const row = this.db.prepare("SELECT * FROM intake_keys WHERE key_hash = ? AND revoked_at IS NULL").get(hashToken(key)) as Row | undefined;
+    if (!row) return null;
+    this.db.prepare("UPDATE intake_keys SET last_used_at = ? WHERE id = ?").run(now(), row.id as string);
+    return this.toIntakeKey(row);
+  }
+
+  revokeIntakeKey(id: string): IntakeKey | null {
+    const done = this.db.prepare("UPDATE intake_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now(), id);
+    return done.changes ? (this.listIntakeKeys().find((k) => k.id === id) ?? null) : null;
+  }
+
+  getIntakeSettings(): IntakeSettings {
+    const row = this.db.prepare("SELECT value FROM workspace_settings WHERE key = 'intake'").get() as Row | undefined;
+    return { sharedToken: true, sharedTokenLastUsedAt: null, ...parse<Partial<IntakeSettings>>(row?.value, {}) };
+  }
+
+  setIntakeSettings(patch: Partial<IntakeSettings>): IntakeSettings {
+    const next = { ...this.getIntakeSettings(), ...patch };
+    this.db
+      .prepare("INSERT INTO workspace_settings (key, value) VALUES ('intake', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(json(next));
+    return next;
+  }
+
+  noteSharedIntake(): void {
+    this.setIntakeSettings({ sharedTokenLastUsedAt: now() });
   }
 
   // ------------------------------------------------------------- attachments

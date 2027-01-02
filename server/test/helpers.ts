@@ -90,7 +90,7 @@ export function fakeFetch(routes: Array<[RegExp, (call: FetchCall) => unknown]>)
     calls.push(call);
     const route = routes.find(([re]) => re.test(url));
     if (!route) return new Response(JSON.stringify({ error: `no route for ${url}` }), { status: 404 });
-    const out = route[1](call);
+    const out = await route[1](call);
     return out instanceof Response ? out : Response.json(out);
   }) as typeof fetch;
   return { impl, calls };
