@@ -738,6 +738,11 @@ export class Store {
     return token;
   }
 
+  /** Whether a one-time link for this change can still be opened. */
+  hasOpenSecretLink(actionId: string, nowMs = Date.now()): boolean {
+    return this.db.prepare("SELECT 1 FROM secret_links WHERE action_id = ? AND viewed_at IS NULL AND expires_at > ?").get(actionId, new Date(nowMs).toISOString()) !== undefined;
+  }
+
   getSecretLink(token: string): { action_id: string; ticket_id: string; expires_at: string; viewed_at: string | null } | null {
     return (this.db.prepare("SELECT * FROM secret_links WHERE token_hash = ?").get(hashToken(token)) as never) ?? null;
   }

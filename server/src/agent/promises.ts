@@ -142,11 +142,19 @@ const SECRET_GIVEN = new RegExp(
 /** Whether a summary says that someone got a password or pass. */
 export const saysSecretGiven = (text: string) => claims(text, SECRET_GIVEN);
 
-/** For the technicians, under a summary that says credentials were passed on while they're still held. */
+/** For the technicians, under a summary that says credentials were passed on while nobody has them yet. */
 export function heldSecretNote(store: Store, ticketId: string, summary: string): string | null {
-  const held = store.listUndeliveredSecrets(ticketId);
-  if (!held.length || !saysSecretGiven(summary)) return null;
-  return `**Haley's server:** the credentials from "${held.map((a) => a.description).join('", "')}" haven't reached their owner yet, so a technician still has to pass them on.`;
+  const unseen = store.listUndeliveredSecrets(ticketId);
+  if (!unseen.length || !saysSecretGiven(summary)) return null;
+  const events = store.listTicketEvents(ticketId);
+  // The link exists before its email goes out, so the email has to have gone too.
+  const linked = (id: string) => store.hasOpenSecretLink(id) && events.some((e) => e.meta.actionId === id && (e.meta.delivery as { delivered?: boolean } | undefined)?.delivered === true);
+  const names = (list: typeof unseen) => `"${list.map((a) => a.description).join('", "')}"`;
+  const [sent, held] = [unseen.filter((a) => linked(a.id)), unseen.filter((a) => !linked(a.id))];
+  return [
+    held.length ? `**Haley's server:** the credentials from ${names(held)} haven't reached their owner yet, so a technician still has to pass them on.` : "",
+    sent.length ? `**Haley's server:** a one-time link with the credentials from ${names(sent)} was sent, and hadn't been opened when this was written. A technician only has to pass them on if it expires unopened.` : "",
+  ].filter(Boolean).join("\n\n");
 }
 
 /** A reply written while changes wait for a technician, before anyone knows what happens to them. */
