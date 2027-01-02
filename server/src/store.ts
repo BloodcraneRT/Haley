@@ -69,6 +69,27 @@ type Row = Record<string, unknown>;
 /** A card in a channel, the same card sent to someone directly, or a reminder posted under a card. */
 export type ApprovalPostKind = "card" | "dm" | "reminder";
 
+/** One ticket that needed a person outside support hours, in one night. */
+export interface Page {
+  id: string;
+  ticket_id: string;
+  /** When support opens after it (see supportState). */
+  night: string;
+  kind: "escalated" | "approval";
+  /** waiting: nobody is woken for it. unanswered: everyone was asked. ended: it stopped needing anyone. */
+  state: "waiting" | "asking" | "taken" | "unanswered" | "ended";
+  asks: number;
+  next_at: string | null;
+  first_asked_at: string | null;
+  limited: boolean;
+  /** What the requester was last told. */
+  told: "waking" | "waiting" | "unanswered" | null;
+  taken_by: string | null;
+  taken_at: string | null;
+}
+
+const toPage = (row: Row): Page => ({ ...(row as unknown as Page), limited: row.limited === 1 });
+
 export const heldByPerson = (ticket: Pick<Ticket, "assignee"> | null) => ticket !== null && ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -1460,6 +1481,62 @@ export class Store {
     return rows.map((r) => r.actor).sort((a, b) => a.localeCompare(b));
   }
 
+  // ------------------------------------------------------------------ pages
+
+  getPage(ticketId: string, night: string): Page | null {
+    const row = this.db.prepare("SELECT * FROM pages WHERE ticket_id = ? AND night = ?").get(ticketId, night) as Row | undefined;
+    return row ? toPage(row) : null;
+  }
+
+  openPages(orgId: string): Page[] {
+    return (this.db.prepare("SELECT * FROM pages WHERE org_id = ? AND state != 'ended' ORDER BY rowid").all(orgId) as Row[]).map(toPage);
+  }
+
+  createPage(input: { orgId: string; ticketId: string; night: string; kind: Page["kind"] }): Page {
+    this.db.prepare("INSERT INTO pages (id, org_id, ticket_id, night, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(newId("page"), input.orgId, input.ticketId, input.night, input.kind, now());
+    return this.getPage(input.ticketId, input.night)!;
+  }
+
+  updatePage(id: string, patch: Partial<Pick<Page, "state" | "kind" | "asks" | "next_at" | "limited" | "told" | "taken_by" | "taken_at">>): void {
+    const entries = Object.entries(patch);
+    this.db.prepare(`UPDATE pages SET ${entries.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...entries.map(([, v]) => (typeof v === "boolean" ? Number(v) : (v ?? null))), id);
+  }
+
+  /** Counts one more person asked, unless someone took it or another sweep got there first. */
+  claimPage(id: string, asks: number, nextAt: string, at: string): boolean {
+    return this.db.prepare("UPDATE pages SET asks = asks + 1, next_at = ?, first_asked_at = COALESCE(first_asked_at, ?) WHERE id = ? AND asks = ? AND state = 'asking'").run(nextAt, at, id, asks).changes > 0;
+  }
+
+  takePage(id: string, who: string): boolean {
+    return this.db.prepare("UPDATE pages SET state = 'taken', taken_by = ?, taken_at = ?, next_at = NULL WHERE id = ? AND state IN ('waiting', 'asking', 'unanswered')").run(who, now(), id).changes > 0;
+  }
+
+  /** Tickets that woke someone since then. */
+  pagedSince(orgId: string, since: string): Array<{ channel: string; requester_email: string; requester_name: string }> {
+    return this.db.prepare("SELECT DISTINCT t.id, t.channel, t.requester_email, t.requester_name FROM pages p JOIN tickets t ON t.id = p.ticket_id WHERE p.org_id = ? AND p.first_asked_at >= ?").all(orgId, since) as never;
+  }
+
+  claimPageLimitNotice(orgId: string, before: string, at: string): boolean {
+    return this.db.prepare("UPDATE orgs SET page_limit_told_at = ? WHERE id = ? AND COALESCE(page_limit_told_at, '') < ?").run(at, orgId, before).changes > 0;
+  }
+
+  /** Open tickets that no person has, in the order they came. */
+  ticketsForPaging(orgId: string): Ticket[] {
+    const rows = this.db.prepare("SELECT * FROM tickets WHERE org_id = ? AND status NOT IN ('resolved', 'closed') AND assignee IN ('haley', 'unassigned') ORDER BY created_at, rowid").all(orgId) as Row[];
+    return rows.map((r) => this.toTicket(r));
+  }
+
+  /** When it last went to the technicians. */
+  escalatedAt(ticketId: string): string | null {
+    const row = this.db.prepare("SELECT MAX(created_at) AS at FROM ticket_events WHERE ticket_id = ? AND kind = 'status_change' AND json_extract(meta, '$.to') = 'escalated'").get(ticketId) as { at: string | null };
+    return row.at;
+  }
+
+  /** Changes on this ticket that wait for approval, newest first. */
+  pendingForTicket(ticketId: string): Action[] {
+    return this.listActions({ status: "pending_approval" }).filter((a) => this.getRun(a.run_id)?.ticket_id === ticketId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
   // ------------------------------------------------------------- technicians
 
   private technicianRow(row: Row | undefined): Technician | null {
@@ -1472,6 +1549,7 @@ export class Store {
       teams_aad_id: (row.teams_aad_id as string | null) ?? null,
       psa_refs: parse<Record<string, string>>(row.psa_refs, {}),
       working_hours: parse<WorkingHours | null>(row.working_hours, null),
+      pager_email: (row.pager_email as string | null) ?? null,
       role: row.role as Role,
       active: row.active === 1,
       created_at: row.created_at as string,
@@ -1527,6 +1605,7 @@ export class Store {
       role?: Role;
       psaRefs?: Record<string, string>;
       workingHours?: WorkingHours | null;
+      pagerEmail?: string | null;
     },
   ): Technician | null {
     const current = this.getTechnician(id);
@@ -1534,7 +1613,7 @@ export class Store {
     const pick = <T>(value: T | undefined, fallback: T) => (value === undefined ? fallback : value);
     const hours = pick(patch.workingHours, current.working_hours);
     this.db
-      .prepare("UPDATE technicians SET name = ?, email = ?, slack_user_id = ?, teams_aad_id = ?, active = ?, role = ?, psa_refs = ?, working_hours = ?, updated_at = ? WHERE id = ?")
+      .prepare("UPDATE technicians SET name = ?, email = ?, slack_user_id = ?, teams_aad_id = ?, active = ?, role = ?, psa_refs = ?, working_hours = ?, pager_email = ?, updated_at = ? WHERE id = ?")
       .run(
         pick(patch.name?.trim(), current.name),
         patch.email === undefined ? current.email : patch.email?.trim().toLowerCase() || null,
@@ -1544,6 +1623,7 @@ export class Store {
         pick(patch.role, current.role),
         json(pick(patch.psaRefs, current.psa_refs)),
         hours ? json(hours) : null,
+        pick(patch.pagerEmail, current.pager_email) || null,
         now(),
         id,
       );

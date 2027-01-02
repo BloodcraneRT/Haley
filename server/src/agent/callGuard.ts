@@ -56,7 +56,7 @@ export class CallGuard {
   private tooMany = () => `${NOT_REPEATED} more than ${MAX_CALLS_PER_TURN} calls in one turn. Nothing after that was run. Work in smaller steps.`;
 }
 
-const UNCHANGED = /\b(untouched|unchanged|unaffected)\b|\b(haven't|have not|hasn't|has not|didn't|did not|wasn't|was not|weren't|were not|never) (been )?(change|touch|remove|take|took|taken|alter|modif)\w*\b|\b(nothing|no changes?|none of \w+) (was|were|has been|have been|has|have) (been )?(changed|touched|removed|made|taken)\b/;
+const UNCHANGED = /\b(untouched|unchanged|unaffected)\b|\b(haven't|have not|hasn't|has not|didn't|did not|wasn't|was not|weren't|were not|never) (been )?(change|touch|remove|take|took|taken|alter|modif)\w*\b|\b(nothing( else)?|no( other)? changes?|none of \w+) (was|were|has been|have been|has|have) (been )?(changed|touched|removed|made|taken)\b/;
 const NOT_SENT = "Not sent yet:";
 
 /**

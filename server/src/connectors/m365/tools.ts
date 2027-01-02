@@ -159,8 +159,9 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         ...(has ? {} : { limit: "All its apps are turned on, even if some were off before." }),
       };
     },
-    run: async ({ user, sku }: { user: string; sku: string }) => {
+    run: async ({ user, sku }: { user: string; sku: string }, check) => {
       if ((await api.getUser(user)).licenses.includes(sku) !== has) throw new UndoRefused(has ? "They no longer have this license." : "They already have this license again.");
+      if (check) return;
       await (has ? api.removeLicense(user, sku) : api.assignLicense(user, sku));
     },
     gives: !has,
@@ -179,8 +180,9 @@ export function m365Tools(api: M365Api): HaleyTool[] {
           text: member ? `Remove ${u.userPrincipalName} from "${g.displayName}".` : `Add ${u.userPrincipalName} to "${g.displayName}" again.`,
         };
       },
-      run: async ({ user, group }: { user: string; group: string }) => {
+      run: async ({ user, group }: { user: string; group: string }, check) => {
         if ((await isMember(user, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
+        if (check) return;
         await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, user));
       },
       gives: !member,
@@ -193,8 +195,9 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       return { data: { user: u.id, before: await api.getAutoReply(u.id) }, account: u.userPrincipalName.toLowerCase(), text: `Put back the automatic replies ${u.userPrincipalName} had before.` };
     },
     after: async (data: { user: string }) => ({ ...data, after: await api.getAutoReply(data.user) }),
-    run: async ({ user, before, after }: { user: string; before: Record<string, unknown>; after: Record<string, unknown> }) => {
+    run: async ({ user, before, after }: { user: string; before: Record<string, unknown>; after: Record<string, unknown> }, check) => {
       if (!isDeepStrictEqual(withoutIdleDates(await api.getAutoReply(user)), withoutIdleDates(after))) throw new UndoRefused("The automatic replies were changed since.");
+      if (check) return;
       await api.restoreAutoReply(user, before);
     },
     gives: false,

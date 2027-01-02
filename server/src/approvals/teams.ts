@@ -136,21 +136,34 @@ export class TeamsApprovals implements ApprovalChannel {
    * Teams refuses (403/404) unless they have the Haley app installed.
    */
   async postDirect(card: ApprovalCard, technician: Technician): Promise<Record<string, string> | null> {
-    const to = this.store.getApprovalSettings().teamsConversation;
-    if (!to || !technician.teams_aad_id) return null;
-    let conversationId: string;
-    try {
-      conversationId = await this.teams.personalConversation(to.serviceUrl, to.tenantId || this.mspTenant(), technician.teams_aad_id);
-    } catch (err) {
-      const status = (err as { status?: number }).status;
-      if (status === 403 || status === 404) throw new DirectMessageUnavailable(`${technician.name} doesn't have the Haley app in Teams`);
-      throw err;
-    }
+    const direct = await this.direct(technician);
+    if (!direct) return null;
+    const { to, conversationId } = direct;
     const res = await this.teams.botRequest("POST", this.activityUrl(to.serviceUrl, conversationId), {
       type: "message",
       attachments: [{ contentType: CARD, content: approvalCard(card) }],
     });
     return { serviceUrl: to.serviceUrl, conversationId, activityId: String(res.id ?? "") };
+  }
+
+  async postText(text: string, technician: Technician): Promise<boolean> {
+    const direct = await this.direct(technician);
+    if (!direct) return false;
+    await this.teams.botRequest("POST", this.activityUrl(direct.to.serviceUrl, direct.conversationId), { type: "message", textFormat: "plain", text });
+    return true;
+  }
+
+  /** Their 1:1 chat with the bot; null without a Teams account or approvals channel. */
+  private async direct(technician: Technician) {
+    const to = this.store.getApprovalSettings().teamsConversation;
+    if (!to || !technician.teams_aad_id) return null;
+    try {
+      return { to, conversationId: await this.teams.personalConversation(to.serviceUrl, to.tenantId || this.mspTenant(), technician.teams_aad_id) };
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 403 || status === 404) throw new DirectMessageUnavailable(`${technician.name} doesn't have the Haley app in Teams`);
+      throw err;
+    }
   }
 
   async postReminder(ref: Record<string, string>, text: string): Promise<void> {

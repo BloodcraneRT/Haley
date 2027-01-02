@@ -26,7 +26,7 @@ export function defaultHours(): WorkingHours {
 }
 
 /** What's wrong with a set of hours, or null. */
-export function hoursProblem(hours: WorkingHours | null): string | null {
+export function hoursProblem(hours: Weekly | null): string | null {
   if (!hours) return null;
   if (!hours.tz.trim() || (zones.length > 0 && !zones.includes(hours.tz) && hours.tz !== "UTC")) return "Pick a time zone from the list.";
   for (const [day, ranges] of Object.entries(hours.days)) {
@@ -38,18 +38,58 @@ export function hoursProblem(hours: WorkingHours | null): string | null {
   return null;
 }
 
+type Weekly = Pick<WorkingHours, "tz" | "days">;
+
+/** A time zone and one range for each day. */
+export function WeeklyHours({ id, value, onChange }: { id: string; value: Weekly; onChange: (next: Weekly) => void }) {
+  const setDay = (day: Weekday, range: [string, string] | null) => {
+    const days = { ...value.days };
+    if (range) days[day] = [range, ...(value.days[day] ?? []).slice(1)];
+    else delete days[day];
+    onChange({ tz: value.tz, days });
+  };
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={`${id}-tz`}>Time zone</label>
+        <input id={`${id}-tz`} className="input" list={`${id}-tz-list`} value={value.tz} onChange={(e) => onChange({ days: value.days, tz: e.target.value })} spellCheck={false} />
+        <datalist id={`${id}-tz-list`}>
+          {zones.map((z) => (
+            <option key={z} value={z} />
+          ))}
+        </datalist>
+      </div>
+      <div className="hours-grid" role="group" aria-label="Hours each day">
+        {WEEKDAYS.map((day) => {
+          const range = value.days[day]?.[0] ?? null;
+          return (
+            <div className="hours-row" key={day}>
+              <label className="row" style={{ gap: 6 }}>
+                <input type="checkbox" checked={range !== null} onChange={(e) => setDay(day, e.target.checked ? ["09:00", "17:00"] : null)} />
+                <span>{LABEL[day]}</span>
+              </label>
+              {range ? (
+                <span className="row" style={{ gap: 6 }}>
+                  <input className="input hours-time" type="time" aria-label={`${LABEL[day]} start`} value={range[0]} onChange={(e) => setDay(day, [e.target.value, range[1]])} />
+                  <span aria-hidden="true">–</span>
+                  <input className="input hours-time" type="time" aria-label={`${LABEL[day]} end`} value={range[1]} onChange={(e) => setDay(day, [range[0], e.target.value])} />
+                </span>
+              ) : (
+                <span className="muted">Off</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 /**
  * Weekly hours in the technician's own time zone, one range a day (an end before the start runs past midnight),
  * and a last day away. Off: always available. Days with more than one range keep the extra ones untouched.
  */
 export function WorkingHoursEditor({ value, onChange }: { value: WorkingHours | null; onChange: (next: WorkingHours | null) => void }) {
-  const setDay = (day: Weekday, range: [string, string] | null) => {
-    if (!value) return;
-    const days = { ...value.days };
-    if (range) days[day] = [range, ...(value.days[day] ?? []).slice(1)];
-    else delete days[day];
-    onChange({ ...value, days });
-  };
   return (
     <fieldset className="hours-editor">
       <legend className="field-label">Working hours</legend>
@@ -59,37 +99,7 @@ export function WorkingHoursEditor({ value, onChange }: { value: WorkingHours | 
       </label>
       {value && (
         <>
-          <div className="field">
-            <label htmlFor="hours-tz">Time zone</label>
-            <input id="hours-tz" className="input" list="hours-tz-list" value={value.tz} onChange={(e) => onChange({ ...value, tz: e.target.value })} spellCheck={false} />
-            <datalist id="hours-tz-list">
-              {zones.map((z) => (
-                <option key={z} value={z} />
-              ))}
-            </datalist>
-          </div>
-          <div className="hours-grid" role="group" aria-label="Hours each day">
-            {WEEKDAYS.map((day) => {
-              const range = value.days[day]?.[0] ?? null;
-              return (
-                <div className="hours-row" key={day}>
-                  <label className="row" style={{ gap: 6 }}>
-                    <input type="checkbox" checked={range !== null} onChange={(e) => setDay(day, e.target.checked ? ["09:00", "17:00"] : null)} />
-                    <span>{LABEL[day]}</span>
-                  </label>
-                  {range ? (
-                    <span className="row" style={{ gap: 6 }}>
-                      <input className="input hours-time" type="time" aria-label={`${LABEL[day]} start`} value={range[0]} onChange={(e) => setDay(day, [e.target.value, range[1]])} />
-                      <span aria-hidden="true">–</span>
-                      <input className="input hours-time" type="time" aria-label={`${LABEL[day]} end`} value={range[1]} onChange={(e) => setDay(day, [range[0], e.target.value])} />
-                    </span>
-                  ) : (
-                    <span className="muted">Off</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <WeeklyHours id="hours" value={value} onChange={(next) => onChange({ ...value, ...next })} />
           <div className="field">
             <label htmlFor="hours-away">
               Away until <span className="muted">(optional, last day off)</span>

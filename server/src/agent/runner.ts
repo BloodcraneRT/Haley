@@ -537,11 +537,13 @@ export class AgentService {
           continue;
         }
         default: {
+          // A ticket she handed over herself already has someone to answer it.
+          const held = replyStillHeld(messages) && run.ticket_id !== null && this.store.getTicket(run.ticket_id)?.status !== "escalated";
           const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
-            ? replyStillHeld(messages) ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id)
+            ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id)
             : null;
           if (!owed) {
-            if (run.ticket_id && replyStillHeld(messages)) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
+            if (run.ticket_id && held) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
             return this.complete(runId, summaryAfterReminder(messages, text));
           }
           messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
@@ -699,7 +701,7 @@ export class AgentService {
 
   /** Before a technician is asked about the reply or it's sent: whether it says that something Haley changed was left alone. */
   private wrongReply(run: Run, tool: HaleyTool, input: unknown, messages: ChatMessage[]): string | null {
-    if (tool.name !== "reply_to_requester" || !run.ticket_id || run.mode !== "live") return null;
+    if (tool.name !== "reply_to_requester" || !run.ticket_id || run.mode !== "live" || this.store.getTicket(run.ticket_id)?.channel === "monitoring") return null;
     const asked = messages.some((m) => m.parts.some((p) => p.type === "tool_result" && askedAboutChanges(p.content)));
     const changes = this.store.listRuns({ ticketId: run.ticket_id })
       .flatMap((r) => this.store.listActions({ runId: r.id }))
@@ -1078,6 +1080,10 @@ export class AgentService {
       this.store.finishAction(action.id, { status: "rejected", decidedBy: "system", decisionNote: "Run ended" });
       const ended = this.store.getAction(action.id)!;
       this.emit((e) => e.decided(ended));
+    }
+    // Nor can one that was approved and never started, such as when the client was paused during its safety checks.
+    for (const action of this.store.listActions({ runId, status: "approved" })) {
+      if (!action.started_at) this.store.finishAction(action.id, { status: "blocked", result: { error: `Not done: ${error}` } });
     }
     if (run.ticket_id && run.mode === "plan") {
       this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, `Plan run stopped: ${error}`, { runId, error: true });

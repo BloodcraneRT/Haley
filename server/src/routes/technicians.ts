@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ROLES } from "../auth/access.js";
+import type { SendPage } from "../pages.js";
 import type { Store } from "../store.js";
 import { SYSTEM_ACTORS, WEEKDAYS } from "../types.js";
 import { isTime, isTimeZone, isWorking, nextOn } from "../workingHours.js";
@@ -28,11 +29,11 @@ const slackUserId = z.string().trim().regex(/^[UW][A-Z0-9]{2,20}$/, "Slack user 
 const teamsAadId = z.string().trim().uuid("Teams ids are Entra object ids (a GUID)");
 
 const range = z.tuple([z.string().refine(isTime, "Times are HH:MM"), z.string().refine(isTime, "Times are HH:MM")]).refine(([a, b]) => a !== b, "A range can't start and end at the same time");
-const workingHours = z.object({
+export const supportHours = z.object({
   tz: z.string().trim().refine(isTimeZone, "Unknown time zone"),
   days: z.object(Object.fromEntries(WEEKDAYS.map((d) => [d, z.array(range).max(4).optional()])) as Record<(typeof WEEKDAYS)[number], z.ZodOptional<z.ZodArray<typeof range>>>),
-  awayUntil: z.iso.date().nullable().default(null),
 });
+const workingHours = supportHours.extend({ awayUntil: z.iso.date().nullable().default(null) });
 // PSA member/resource ids per connection; an empty value removes one.
 const psaRefs = z.record(z.string().min(1).max(64), z.string().trim().max(64));
 
@@ -44,7 +45,8 @@ const isUnique = (err: unknown) => err instanceof Error && /UNIQUE constraint fa
  * from chat. Names are the dashboard sign-in names, so renaming one also updates client policy rules that
  * name them as an approver.
  */
-export function registerTechnicianRoutes(app: FastifyInstance, store: Store, actor: (req: FastifyRequest) => string): void {
+export function registerTechnicianRoutes(app: FastifyInstance, store: Store, actor: (req: FastifyRequest) => string, sendPage: SendPage): void {
+  const tested = new Map<string, number>();
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.infer<S> => {
     const parsed = schema.safeParse(value ?? {});
     if (!parsed.success) throw new TechnicianRouteError(400, inputError(parsed.error));
@@ -119,6 +121,7 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
         active: z.boolean().optional(),
         role: z.enum(ROLES).optional(),
         workingHours: workingHours.nullable().optional(),
+        pagerEmail: email.nullable().optional(),
         psaRefs: psaRefs.optional(),
       }),
       req.body,
@@ -153,6 +156,18 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
       detail: { fields: Object.keys(patch), ...(renamed ? { from: current.name, to: updated!.name, rulesUpdated } : {}), ...(updated!.role !== current.role ? { fromRole: current.role, toRole: updated!.role } : {}) },
     });
     return updated!;
+  });
+
+  /** Lets an admin hear whether a message outside support hours makes a sound. */
+  app.post<{ Params: { id: string } }>("/api/technicians/:id/test-page", async (req) => {
+    const technician = store.getTechnician(req.params.id);
+    if (!technician?.active) throw new TechnicianRouteError(404, "Technician not found");
+    if (Date.now() - (tested.get(technician.id) ?? 0) < 60_000) throw new TechnicianRouteError(429, "A test was just sent. Try again in a minute.");
+    tested.set(technician.id, Date.now());
+    const ways = await sendPage(technician, "Haley: test", "This is a test from Haley. If this made a sound, she can reach you outside support hours.");
+    store.audit({ orgId: null, actor: actor(req), action: "technician.test_page", target: technician.id, detail: { ways } });
+    if (!ways.length) throw new TechnicianRouteError(409, `Nothing could reach ${technician.name}. Add an email or pager address, or link their Slack or Teams account.`);
+    return { ways };
   });
 
   /** Technicians are deactivated, never deleted, so audit entries and past approvals keep their names. */

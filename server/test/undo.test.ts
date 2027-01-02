@@ -106,8 +106,10 @@ describe("when it can't be undone", () => {
 
   it("stops when someone changed it since", async () => {
     const h = await setup(add(), take());
-    const res = await h.undo(0);
-    expect([res.statusCode, res.json().error]).toEqual([409, "Not undone: They're no longer in this group."]);
+    for (const payload of [{ check: true }, {}]) {
+      const res = await h.undo(0, "Dana", payload);
+      expect([res.statusCode, res.json().error]).toEqual([409, "Not undone: They're no longer in this group."]);
+    }
     expect(h.now(0).undo).toMatchObject({ available: true });
   });
 
@@ -195,6 +197,17 @@ describe("while the change runs", () => {
     expect(result).toMatchObject({ is_error: true, content: expect.stringContaining("paused") });
     expect(h.store.listAccessGrants({})).toEqual([]);
     expect(await h.inGroup()).toBe(false);
+  });
+
+  it("closes an approved change that the pause stopped during its safety checks", async () => {
+    const h = await setup();
+    const run = h.store.createRun({ orgId: h.org.id, ticketId: h.ticket.id, kind: "ticket", mode: "live", title: "x", instruction: "", createdBy: "Dana" });
+    const make = (id: string) => h.store.createAction({ runId: run.id, orgId: h.org.id, toolUseId: id, tool: "m365_add_group_member", input: { user: ALEX, group: "VPN Users" }, risk: "write", description: "x", rationale: "", status: "approved" });
+    const [waiting, started] = [make("u1"), make("u2")];
+    h.store.markActionStarted(started.id);
+    h.agent["fail"](run.id, "Haley is paused.");
+    expect(h.store.getAction(waiting.id)).toMatchObject({ status: "blocked", result: { error: "Not done: Haley is paused." } });
+    expect(h.store.getAction(started.id)!.status).toBe("approved");
   });
 
   it("still reports the change as done when its undo can't be saved", async () => {

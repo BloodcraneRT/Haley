@@ -56,10 +56,6 @@ export async function undoAction(store: Store, agent: Pick<AgentService, "depart
     if (named.length && !named.some((a) => a.toLowerCase() === who.toLowerCase())) throw new UndoError(403, `Only ${named.join(", ")} can undo this (client policy).`);
   }
 
-  // Only for giving something back. Their "no" is a reason to take it away, not to keep it.
-  const people = undo.gives ? [...new Set(confirming.flatMap((r) => r.confirmBy!))] : [];
-  if (people.length && !agreed) throw new UndoError(428, `${people.join(" or ")} has to agree to this (client policy). Ask them first.`);
-
   // Access given until a date after this change is its own decision, with its own end.
   const assertNotTemporary = () => {
     if (undo.gives) return;
@@ -69,11 +65,17 @@ export async function undoAction(store: Store, agent: Pick<AgentService, "depart
   if (check) {
     try {
       assertNotTemporary();
+      await undo.run(saved.data, true);
     } catch (err) {
-      throw new UndoError(409, (err as Error).message);
+      // When the platform can't be read now, pressing the button says so.
+      if (err instanceof UndoRefused) throw new UndoError(409, `Not undone: ${err.message}`);
     }
-    return;
   }
+
+  // Only for giving something back. Their "no" is a reason to take it away, not to keep it.
+  const people = undo.gives ? [...new Set(confirming.flatMap((r) => r.confirmBy!))] : [];
+  if (people.length && !agreed) throw new UndoError(428, `${people.join(" or ")} has to agree to this (client policy). Ask them first.`);
+  if (check) return;
 
   if (!store.claimUndo(action.id)) throw new UndoError(409, "Someone is undoing this right now.");
   try {

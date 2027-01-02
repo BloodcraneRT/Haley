@@ -47,7 +47,8 @@ export function UndoChange({ action, onDone }: { action: Action; onDone: () => v
 
   return (
     <Allow role="technician">
-      <button className="btn btn-sm" disabled={busy} onClick={() => void open()} aria-label={`Undo: ${action.description}`}>
+      {/* Not `disabled` while it checks: that would lose the focus the dialog gives back. */}
+      <button className="btn btn-sm" aria-disabled={busy} onClick={() => !busy && void open()} aria-label={`Undo: ${action.description}`}>
         <Undo2 className="icon-sm" aria-hidden="true" /> Undo
       </button>
       <ConfirmModal open={asking} title="Undo this change?" confirmLabel={needed ? "They agreed, undo" : "Undo"} busy={busy} onConfirm={() => void run()} onClose={() => setAsking(false)}>

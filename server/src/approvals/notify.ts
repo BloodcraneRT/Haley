@@ -44,6 +44,8 @@ export interface ApprovalChannel {
    * DirectMessageUnavailable when the platform won't let the bot message them.
    */
   postDirect?(card: ApprovalCard, technician: Technician): Promise<Record<string, string> | null>;
+  /** A plain message straight to one technician. False when they have no account on this platform. */
+  postText?(text: string, technician: Technician): Promise<boolean>;
   /** A short line under an earlier card (a thread reply). */
   postReminder?(ref: Record<string, string>, text: string): Promise<void>;
 }
@@ -257,6 +259,26 @@ export class ApprovalNotifier implements ApprovalEvents {
   escalated(ticket: Ticket, from: TicketStatus, actor: string): void {
     if (ticket.status !== "escalated" || from === "escalated" || !AUTOMATIC_ACTORS.has(actor)) return;
     if (!this.store.getApprovalSettings().escalationNotices) return;
+    this.postNotice(ticket, actor === "scheduler" ? "The SLA target was missed." : "Haley handed this to a person.");
+  }
+
+  /** Straight to one technician, over every platform that reaches them. */
+  async message(technician: Technician, text: string): Promise<string[]> {
+    const sent = await Promise.all(
+      this.channels.map(async (channel) => {
+        try {
+          return (await channel.postText?.(text, technician)) ? [channel.channel === "slack" ? "Slack" : "Teams"] : [];
+        } catch (err) {
+          this.store.audit({ orgId: null, actor: "system", action: "page.send_failed", target: technician.id, detail: { channel: channel.channel, error: err instanceof Error ? err.message : String(err) } });
+          return [];
+        }
+      }),
+    );
+    return sent.flat();
+  }
+
+  /** Posts a ticket that needs a person to the client's channels. `because` replaces the recorded reason when `always`. */
+  postNotice(ticket: Ticket, because: string, always = false): void {
     const org = this.store.getOrg(ticket.org_id);
     if (!org) return;
     const channels = this.channels.filter((c) => c.configured(org));
@@ -269,7 +291,7 @@ export class ApprovalNotifier implements ApprovalEvents {
       const notice: EscalationNotice = {
         ticket: { id: ticket.id, number: ticket.number, title: ticket.title, requester: ticket.requester_name || ticket.requester_email || "Unknown requester" },
         orgName: org.name,
-        reason: latest?.body.slice(0, 600) || (actor === "scheduler" ? "The SLA target was missed." : "Haley handed this to a person."),
+        reason: (always ? null : latest?.body.slice(0, 600)) || because,
         url: this.link(`/tickets/${ticket.id}`),
         care: careLines(this.store.getTicket(ticket.id) ?? ticket),
         suggested: (() => {

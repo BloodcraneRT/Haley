@@ -148,6 +148,15 @@ export class SlackApprovals implements ApprovalChannel {
     await this.call("chat.update", { channel: ref.channel, ts: ref.ts, text: fallbackText(card), blocks: approvalBlocks(card) });
   }
 
+  async postText(text: string, technician: Technician): Promise<boolean> {
+    if (!technician.slack_user_id || !this.token()) return false;
+    const opened = await this.call("conversations.open", { users: technician.slack_user_id });
+    const channel = String(opened.channel?.id ?? "");
+    if (!channel) throw new SlackApiError("Slack conversations.open didn't return a channel");
+    await this.call("chat.postMessage", { channel, text: text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), unfurl_links: false });
+    return true;
+  }
+
   /** The card in the technician's DM with the app (needs the im:write scope). */
   async postDirect(card: ApprovalCard, technician: Technician): Promise<Record<string, string> | null> {
     if (!technician.slack_user_id || !this.token()) return null;

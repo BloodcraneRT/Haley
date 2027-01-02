@@ -533,6 +533,27 @@ const MIGRATIONS: string[] = [
      undone_at TEXT,
      created_at TEXT NOT NULL
    );`,
+  // 32: waking the person on call
+  `ALTER TABLE technicians ADD COLUMN pager_email TEXT;
+   ALTER TABLE orgs ADD COLUMN page_limit_told_at TEXT;
+   CREATE TABLE pages (
+     id TEXT PRIMARY KEY,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+     night TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     state TEXT NOT NULL DEFAULT 'waiting',
+     asks INTEGER NOT NULL DEFAULT 0,
+     next_at TEXT,
+     first_asked_at TEXT,
+     limited INTEGER NOT NULL DEFAULT 0,
+     told TEXT,
+     taken_by TEXT,
+     taken_at TEXT,
+     created_at TEXT NOT NULL,
+     UNIQUE (ticket_id, night)
+   );
+   CREATE INDEX idx_pages_org ON pages(org_id, state);`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

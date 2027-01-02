@@ -233,8 +233,27 @@ type TechnicianInput = {
   role: Role;
   /** Only sent when changed. */
   workingHours?: WorkingHours | null;
+  pagerEmail?: string | null;
   psaRefs?: Record<string, string>;
 };
+
+/** Sends a message the way one goes out at night, to hear whether it makes a sound. */
+function TestPage({ technician, unsaved }: { technician: Technician; unsaved: boolean }) {
+  const { toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { ways } = await api.testPage(technician.id);
+      toast(`Test sent to ${technician.name} by ${ways.join(" and ")}.`);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <button type="button" className="btn btn-sm" style={{ alignSelf: "flex-start" }} disabled={busy || unsaved} onClick={() => void send()}>{unsaved ? "Save first, then send a test" : "Send a test"}</button>;
+}
 
 function TechnicianModal({
   target,
@@ -250,14 +269,14 @@ function TechnicianModal({
   const existing = target && "id" in target ? target : null;
   const { health, recovery } = useApp();
   const microsoft = health.signIn === "microsoft";
-  const [draft, setDraft] = useState<{ name: string; email: string; slack: string; teams: string; role: Role }>({ name: "", email: "", slack: "", teams: "", role: "technician" });
+  const [draft, setDraft] = useState<{ name: string; email: string; slack: string; teams: string; pager: string; role: Role }>({ name: "", email: "", slack: "", teams: "", pager: "", role: "technician" });
   const [hours, setHours] = useState<WorkingHours | null>(null);
   const [refs, setRefs] = useState<Record<string, string>>({});
   const [lastKey, setLastKey] = useState<string | null>(null);
   const key = target ? (existing?.id ?? `new:${target.name}`) : null;
   if (key !== lastKey) {
     setLastKey(key);
-    setDraft({ name: target?.name ?? "", email: existing?.email ?? "", slack: existing?.slack_user_id ?? "", teams: existing?.teams_aad_id ?? "", role: existing?.role ?? "technician" });
+    setDraft({ name: target?.name ?? "", email: existing?.email ?? "", slack: existing?.slack_user_id ?? "", teams: existing?.teams_aad_id ?? "", pager: existing?.pager_email ?? "", role: existing?.role ?? "technician" });
     setHours(existing?.working_hours ?? null);
     setRefs(existing?.psa_refs ?? {});
   }
@@ -266,10 +285,13 @@ function TechnicianModal({
   const email = draft.email.trim();
   const slack = draft.slack.trim();
   const teams = draft.teams.trim();
+  const pager = draft.pager.trim();
   const problem = !name
     ? "Enter a name."
     : email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       ? "Enter a valid email, or leave it empty."
+      : pager && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pager)
+        ? "Enter a valid pager address, or leave it empty."
       : slack && !SLACK_ID.test(slack)
         ? "Slack user ids look like U0123ABCD."
         : teams && !GUID.test(teams)
@@ -289,6 +311,7 @@ function TechnicianModal({
       teamsAadId: teams || null,
       role: draft.role,
       ...(existing && hoursChanged ? { workingHours: hours } : {}),
+      ...(existing && pager !== (existing.pager_email ?? "") ? { pagerEmail: pager || null } : {}),
       ...(existing && refsChanged ? { psaRefs: trimmed } : {}),
     });
   };
@@ -340,6 +363,12 @@ function TechnicianModal({
             <div className="field">
               <label htmlFor="tech-slack">Slack user id</label>
               <input id="tech-slack" className="input mono" value={draft.slack} onChange={(e) => setDraft({ ...draft, slack: e.target.value })} placeholder="Linked on first click" />
+            </div>
+            <div className="field">
+              <label htmlFor="tech-pager">Pager address <span className="muted">(optional)</span></label>
+              <input id="tech-pager" className="input" type="email" value={draft.pager} onChange={(e) => setDraft({ ...draft, pager: e.target.value })} placeholder="An address your paging service turns into a call or text" />
+              <span className="help">Used when they're on call for a client. Empty uses their work email.</span>
+              <TestPage technician={existing} unsaved={pager !== (existing.pager_email ?? "")} />
             </div>
             <WorkingHoursEditor value={hours} onChange={setHours} />
             {(connections.data ?? []).length > 0 && (
