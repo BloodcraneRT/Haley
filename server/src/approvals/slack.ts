@@ -5,6 +5,8 @@ import type { ApprovalCard, ApprovalChannel, EscalationNotice, TicketList } from
 
 type Json = Record<string, any>;
 
+const SECTION = 2900;
+
 /** Workspace secret holding the bot token of the Haley Slack app installed in the MSP's own workspace. */
 export const SLACK_TOKEN_SECRET = "slack_bot_token";
 
@@ -13,7 +15,29 @@ const MODAL_CALLBACK = "haley_decide";
 
 /** Slack mrkdwn: escape the three control characters so ticket text can't mention @channel or forge links. */
 export const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/**
+ * Escaped and cut to a length. Escaping can make text five times as long, and Slack refuses the whole message when
+ * one section is over 3,000 characters, so it's the escaped length that counts.
+ */
+export function fit(text: string, max: number): string {
+  if (esc(text).length <= max) return esc(text);
+  let out = "";
+  for (const char of text) {
+    if (out.length + esc(char).length > max - 1) break;
+    out += esc(char);
+  }
+  return `${out}…`;
+}
+/** Lines as sections, each as full as Slack allows. */
+function sections(lines: string[]): Json[] {
+  const texts: string[] = [];
+  for (const line of lines) {
+    const last = texts.at(-1);
+    if (last !== undefined && last.length + line.length < SECTION) texts[texts.length - 1] = `${last}\n${line}`;
+    else texts.push(line);
+  }
+  return texts.map((text) => ({ type: "section", text: { type: "mrkdwn", text } }));
+}
 
 export class SlackApiError extends Error {}
 
@@ -24,7 +48,7 @@ const RISK_LABEL: Record<string, string> = { read: "Read", internal: "Internal",
 
 function decidedLine(a: ApprovalCard["action"]): string | null {
   const who = a.decided_by === "system" ? "Haley" : esc(a.decided_by ?? "someone");
-  const note = a.decision_note ? ` — “${esc(clip(a.decision_note, 300))}”` : "";
+  const note = a.decision_note ? ` — “${fit(a.decision_note, 300)}”` : "";
   switch (a.status) {
     case "pending_approval":
       return null;
@@ -45,26 +69,26 @@ function decidedLine(a: ApprovalCard["action"]): string | null {
 /** The Block Kit card for an approval: what, why, what Haley looked at, and the buttons while it's pending. */
 export function approvalBlocks(card: ApprovalCard): Json[] {
   const a = card.action;
-  const where = card.ticket ? `<${card.url ?? ""}|#${card.ticket.number} ${esc(clip(card.ticket.title, 120))}>` : esc(card.runTitle);
+  const where = card.ticket ? `<${card.url ?? ""}|#${card.ticket.number} ${fit(card.ticket.title, 120)}>` : fit(card.runTitle, 200);
   const ticketLine = card.ticket
-    ? `${card.url ? where : `#${card.ticket.number} ${esc(clip(card.ticket.title, 120))}`} · ${esc(card.ticket.requester)} (${card.ticket.identity})`
-    : esc(card.runTitle);
+    ? `${card.url ? where : `#${card.ticket.number} ${fit(card.ticket.title, 120)}`} · ${fit(card.ticket.requester, 100)} (${card.ticket.identity})`
+    : fit(card.runTitle, 200);
   const blocks: Json[] = [
     { type: "section", text: { type: "mrkdwn", text: `*Approval needed* · ${esc(card.orgName)}\n${ticketLine}` } },
     {
       type: "section",
       fields: [
-        { type: "mrkdwn", text: `*Change*\n${esc(clip(a.description, 400))}` },
+        { type: "mrkdwn", text: `*Change*\n${fit(a.description, 400)}` },
         { type: "mrkdwn", text: `*Risk*\n${RISK_LABEL[a.risk] ?? a.risk}` },
       ],
     },
   ];
-  const why = [`*Why approval:* ${esc(clip(a.policy_reason || "Client policy", 400))}`];
-  if (card.facts.length) why.push(`*On record*\n${card.facts.map((f) => `${f.level === "warn" ? ":warning:" : "•"} ${esc(clip(f.text, 300))}`).join("\n")}`);
-  if (a.rationale) why.push(`*Haley's explanation (not checked):* ${esc(clip(a.rationale, 600))}`);
-  blocks.push({ type: "section", text: { type: "mrkdwn", text: why.join("\n") } });
+  const why = [`*Why approval:* ${fit(a.policy_reason || "Client policy", 400)}`];
+  if (card.facts.length) why.push("*On record*", ...card.facts.map((f) => `${f.level === "warn" ? ":warning:" : "•"} ${fit(f.text, 300)}`));
+  if (a.rationale) why.push(`*Haley's explanation (not checked):* ${fit(a.rationale, 600)}`);
+  blocks.push(...sections(why));
   if (card.evidence.length) {
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: `*She checked*\n${card.evidence.map((e) => `• ${esc(clip(e, 160))}`).join("\n")}` } });
+    blocks.push(...sections(["*She checked*", ...card.evidence.map((e) => `• ${fit(e, 160)}`)]));
   }
   const decided = decidedLine(a);
   if (decided) {
@@ -91,7 +115,7 @@ export function approvalBlocks(card: ApprovalCard): Json[] {
 }
 
 const fallbackText = (card: ApprovalCard) =>
-  `${decidedLine(card.action) ? "Approval decided" : "Approval needed"} for ${card.orgName}: ${card.action.description}`;
+  `${decidedLine(card.action) ? "Approval decided" : "Approval needed"} for ${esc(card.orgName)}: ${fit(card.action.description, 400)}`;
 
 /**
  * Approval cards in the MSP's own Slack workspace, through the same Slack app clients use (installed once more
@@ -169,21 +193,21 @@ export class SlackApprovals implements ApprovalChannel {
 
   async postReminder(ref: Record<string, string>, text: string): Promise<void> {
     if (!ref.channel || !ref.ts) return;
-    await this.call("chat.postMessage", { channel: ref.channel, thread_ts: ref.ts, text, unfurl_links: false });
+    await this.call("chat.postMessage", { channel: ref.channel, thread_ts: ref.ts, text: esc(text), unfurl_links: false });
   }
 
   async postEscalation(notice: EscalationNotice, org: Org): Promise<Record<string, string> | null> {
     const channel = this.destination(org);
     if (!channel) return null;
-    const title = `#${notice.ticket.number} ${esc(clip(notice.ticket.title, 120))}`;
+    const title = `#${notice.ticket.number} ${fit(notice.ticket.title, 120)}`;
     const care = notice.care.length ? `\n:warning: ${esc(notice.care.join(" · "))}` : "";
     const who = notice.suggested
       ? `\n:bust_in_silhouette: ${notice.suggested.assigned ? "Assigned to" : "Suggested:"} ${notice.suggested.slackUserId ? `<@${notice.suggested.slackUserId}>` : esc(notice.suggested.name)} (${esc(notice.suggested.reasons.join(", "))})`
       : "";
-    const text = `:rotating_light: *Escalated to a technician* · ${esc(notice.orgName)}\n${notice.url ? `<${notice.url}|${title}>` : title} · ${esc(notice.ticket.requester)}${care}${who}\n>${esc(clip(notice.reason, 600)).replace(/\n/g, "\n>")}`;
+    const text = `:rotating_light: *Escalated to a technician* · ${esc(notice.orgName)}\n${notice.url ? `<${notice.url}|${title}>` : title} · ${fit(notice.ticket.requester, 100)}${care}${who}\n>${fit(notice.reason, 600).replace(/\n/g, "\n>")}`;
     const data = await this.call("chat.postMessage", {
       channel,
-      text: `Escalated: ${notice.orgName} #${notice.ticket.number} ${notice.ticket.title}`,
+      text: `Escalated: ${esc(notice.orgName)} #${notice.ticket.number} ${fit(notice.ticket.title, 120)}`,
       blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
       unfurl_links: false,
     });
@@ -194,12 +218,11 @@ export class SlackApprovals implements ApprovalChannel {
     const channel = this.destination(org);
     if (!channel) return;
     const line = (t: TicketList["tickets"][number]) => {
-      const name = `#${t.number} ${esc(clip(t.title, 80))}`;
+      const name = `#${t.number} ${fit(t.title, 80)}`;
       return `• ${t.url ? `<${t.url}|${name}>` : name} (${t.priority})`;
     };
     const lines = [`:sunrise: *${esc(list.title)}*`, ...list.tickets.map(line), ...(list.more ? [`and ${list.more} more`] : [])];
-    // A section each: Slack refuses one over 3,000 characters, and escaping can make a title five times as long.
-    await this.call("chat.postMessage", { channel, text: esc(list.title), blocks: lines.map((text) => ({ type: "section", text: { type: "mrkdwn", text } })), unfurl_links: false });
+    await this.call("chat.postMessage", { channel, text: esc(list.title), blocks: sections(lines), unfurl_links: false });
   }
 
   /** Posts a test message to a channel, for the settings page. */
@@ -310,7 +333,7 @@ export class SlackApprovals implements ApprovalChannel {
       submit: { type: "plain_text", text: changes ? "Send to Haley" : "Reject" },
       close: { type: "plain_text", text: "Cancel" },
       blocks: [
-        { type: "section", text: { type: "mrkdwn", text: esc(clip(action?.description ?? "", 400)) } },
+        { type: "section", text: { type: "mrkdwn", text: fit(action?.description ?? "", 400) } },
         {
           type: "input",
           block_id: "note",

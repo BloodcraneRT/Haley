@@ -169,7 +169,7 @@ export class TeamsApprovals implements ApprovalChannel {
   async postReminder(ref: Record<string, string>, text: string): Promise<void> {
     if (!ref.activityId) return;
     // Posting to an activity's URL makes the message a reply to it.
-    await this.teams.botRequest("POST", this.activityUrl(ref.serviceUrl, ref.conversationId, ref.activityId), { type: "message", text });
+    await this.teams.botRequest("POST", this.activityUrl(ref.serviceUrl, ref.conversationId, ref.activityId), { type: "message", text: plain(text) });
   }
 
   async updateApproval(ref: Record<string, string>, card: ApprovalCard): Promise<void> {
