@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AgentService } from "../src/agent/runner.js";
 import { LlmError, type Part } from "../src/ai/types.js";
@@ -81,28 +81,73 @@ it("doesn't ask when several were proposed together", async () => {
   await h.app.close();
 });
 
-it("handles a decision made while she's still answering", async () => {
-  for (const more of [true, false]) {
-    let decide = async () => {};
-    const h = await setup(
-      turn(toolUse("one", {})),
-      async (req) => { await decide(); return (more ? turn(toolUse("two", {})) : turn(text("Nothing else")))(req); },
+it("lets nobody decide, and wakes nobody, while she's still answering", async () => {
+  const seen: unknown[] = [];
+  let look = async () => {};
+  const h = await setup(
+    turn(toolUse("one", {})),
+    async (req) => { await look(); return turn(toolUse("two", {}))(req); },
+    turn(text("Done.")),
+  );
+  look = async () => {
+    const [one] = h.waiting();
+    seen.push(
+      await h.agent.decideAction(one.id, true, "Dana").catch((e: Error) => e.message),
+      (await h.app.inject({ url: "/api/approvals" })).json().length,
+      (await h.app.inject({ url: `/api/tickets/${h.ticket.id}` })).json().actions[0].status,
+      h.store.pendingForTicket(h.ticket.id).length,
+      h.store.stats().awaitingApproval,
+    );
+    // A technician closes the ticket meanwhile, and it stays closed.
+    h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
+  };
+  const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+  await h.agent.settled(run.id);
+  expect(seen).toEqual([expect.stringContaining("still checking"), 0, "collecting", 0, 0]);
+  expect([h.asked, h.store.pendingForTicket(h.ticket.id).length, h.store.getTicket(h.ticket.id)!.status]).toEqual([[["one", "two"]], 2, "closed"]);
+  for (const a of h.waiting()) await h.agent.decideAction(a.id, true, "Dana");
+  await h.agent.settled(run.id);
+  expect(h.ran).toEqual(["one", "two"]);
+  await h.app.close();
+});
+
+it("doesn't keep technicians waiting for a model that hangs", async () => {
+  const h = await setup(turn(toolUse("one", {})), () => new Promise<never>(() => {}));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(h.asked).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await h.agent.settled(run.id);
+    expect(h.asked).toEqual([["one"]]);
+  } finally { vi.useRealTimers(); }
+  await h.app.close();
+});
+
+it("puts a new account and its group on one card, and adds nobody when the account wasn't made", async () => {
+  const email = "nina.park@contoso.example";
+  for (const make of [true, false]) {
+    const llm = new ScriptedLlm(
+      turn(toolUse("m365_create_user", { displayName: "Nina Park", userPrincipalName: email })),
+      turn(toolUse("m365_add_group_member", { user: email, group: "VPN Users" })),
       turn(text("Done.")),
     );
-    decide = async () => {
-      if (more) h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
-      await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
-    };
-    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
-    await h.agent.settled(run.id);
-    if (more) {
-      expect([h.ran, h.asked, h.store.getRun(run.id)!.status]).toEqual([[], [["two"]], "awaiting_approval"]);
-      expect(h.store.getTicket(h.ticket.id)!.status).toBe("closed");
-      await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
-      await h.agent.settled(run.id);
-    }
-    expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([more ? ["one", "two"] : ["one"], "completed"]);
-    await h.app.close();
+    const { app, store, agent } = await makeApp(llm, { groupApprovals: true });
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+    store.updateOrg(org.id, { autonomy: "supervised" });
+    const run = agent.startTaskRun(org.id, "New hire", "Set up Nina", "Dana");
+    await agent.settled(run.id);
+    const [create, group] = store.listActions({ runId: run.id });
+    const card = (await app.inject({ url: "/api/approvals" })).json().find((a: { id: string }) => a.id === group.id);
+    expect(card.policy_reason).toContain("an earlier change on this request creates it");
+    expect(JSON.stringify(card.facts)).not.toContain("couldn't confirm whose account");
+    await agent.decideAction(group.id, true, "Dana");
+    await agent.decideAction(create.id, make, "Dana");
+    await agent.settled(run.id);
+    expect(store.listActions({ runId: run.id }).map((a) => a.status)).toEqual(make ? ["executed", "executed"] : ["rejected", "blocked"]);
+    await app.close();
   }
 });
 

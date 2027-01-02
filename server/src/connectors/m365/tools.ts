@@ -406,6 +406,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         department: z.string().optional(),
       }),
       risk: "write",
+      creates: (i) => i.userPrincipalName,
       describe: (i) => `Create user ${i.displayName} <${i.userPrincipalName}>`,
       run: async (input) => {
         const password = generateTempPassword();

@@ -112,6 +112,8 @@ export const ACTION_STATUS_META: Record<ActionStatus, { label: string; tone: Ton
   executed: { label: "Executed", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   pending_approval: { label: "Needs approval", tone: "amber" },
+  // Can't be decided for a moment yet.
+  collecting: { label: "Checking what else is needed", tone: "neutral" },
   approved: { label: "Approved", tone: "teal" },
   rejected: { label: "Rejected", tone: "neutral" },
   changes_requested: { label: "Changes requested", tone: "neutral" },
