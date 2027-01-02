@@ -4,6 +4,7 @@ import {
   type Assurance,
   type Autonomy,
   type Cadence,
+  type FixState,
   type IntegrationStatus,
   type ModelLicense,
   type Risk,
@@ -116,6 +117,14 @@ export const ACTION_STATUS_META: Record<ActionStatus, { label: string; tone: Ton
   changes_requested: { label: "Changes requested", tone: "neutral" },
   blocked: { label: "Blocked by policy", tone: "neutral" },
   planned: { label: "Planned – not executed", tone: "blue" },
+};
+
+export const FIX_STATE_META: Record<FixState, { label: string; tone: Tone }> = {
+  pending: { label: "Checking result", tone: "blue" },
+  fixed: { label: "Fixed", tone: "green" },
+  finished: { label: "Finished", tone: "teal" },
+  failed: { label: "Didn't work", tone: "red" },
+  unclear: { label: "Couldn't confirm", tone: "amber" },
 };
 
 export const PRIORITY_META: Record<TicketPriority, { label: string; tone: Tone }> = {

@@ -2,7 +2,7 @@ import { ClipboardList, Code, Hash, Headset, Mail, MessageCircle, Monitor, Phone
 import type { ReactNode } from "react";
 import { useNow } from "../hooks/useNow";
 import type {
-  ActionStatus,
+  ActionStatus, FixState,
   Assurance,
   Autonomy,
   IntegrationMode,
@@ -19,7 +19,7 @@ import type {
 } from "../api";
 import {
   absoluteTime,
-  ACTION_STATUS_META,
+  ACTION_STATUS_META, FIX_STATE_META,
   ASSURANCE_META,
   AUTONOMY_META,
   CHANNEL_META,
@@ -86,6 +86,15 @@ export function ActionStatusPill({ status }: { status: ActionStatus }) {
   const meta = ACTION_STATUS_META[status] ?? { label: status, tone: "neutral" as Tone };
   return (
     <Pill tone={meta.tone} dot>
+      {meta.label}
+    </Pill>
+  );
+}
+
+export function FixStatePill({ state }: { state: FixState }) {
+  const meta = FIX_STATE_META[state] ?? { label: state, tone: "neutral" as Tone };
+  return (
+    <Pill tone={meta.tone} dot pulse={state === "pending"}>
       {meta.label}
     </Pill>
   );

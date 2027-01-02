@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { matches } from "../http.js";
-import { ConnectorError, defineTool, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
 import type { NinjaDevice, NinjaOneApi } from "./api.js";
 
 /** NinjaOne timestamps are epoch seconds (with fractions); a few fields use milliseconds. */
@@ -13,6 +13,17 @@ const gb = (bytes?: number) => (typeof bytes === "number" ? Math.round((bytes / 
 
 /** Scripts whose names suggest they destroy data or disable things wait for a technician in every mode. */
 const RISKY_SCRIPT = /\b(wipe|format|erase|factory|re-?image|decommission|uninstall|disable|bitlocker|encrypt|shutdown|delete|remove)\b/i;
+
+/** One entry in a device's activity log. */
+interface NinjaActivity {
+  id: number;
+  activityType?: string;
+  statusCode?: string;
+  activityResult?: string;
+  sourceName?: string;
+  subject?: string;
+  message?: string;
+}
 
 interface NinjaScript {
   id: number;
@@ -90,6 +101,49 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
     }
     const last = d.lastLoggedInUser?.split("\\").pop()?.trim().toLowerCase();
     return last && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(last) ? [last] : [];
+  };
+
+  /** Every look re-reads the device, so one that moved to another organization isn't read. */
+  const activities = async (deviceId: number, pageSize: number): Promise<NinjaActivity[]> => {
+    inOrg(await api.device(deviceId), String(deviceId));
+    const page = await api.request<{ activities?: NinjaActivity[] }>("GET", `/v2/device/${deviceId}/activities`, { pageSize });
+    return page?.activities ?? [];
+  };
+
+  const scriptVerify: FixVerify<{ device: string; script: string }> = {
+    giveUpMinutes: 120,
+    before: async ({ device: ref, script }) => {
+      const [d, s] = await Promise.all([resolveDevice(ref), resolveScript(script)]);
+      return { deviceId: d.id, script: s.name, lastActivity: Math.max(0, ...(await activities(d.id, 50)).map((a) => a.id)) };
+    },
+    look: async (before: { deviceId: number; script: string; lastActivity: number }): Promise<FixOutcome> => {
+      const name = before.script.toLowerCase();
+      const mine = (await activities(before.deviceId, 200))
+        .filter((a) => a.id > before.lastActivity && [a.sourceName, a.subject, a.message].some((t) => t?.toLowerCase().includes(name)))
+        .sort((a, b) => b.id - a.id);
+      const ended = mine.find((a) => a.activityResult || /^(blocked|cancelled)$/i.test(a.statusCode ?? ""));
+      if (!ended) {
+        return { state: "pending", detail: mine.length ? "NinjaOne shows the script as started but not finished." : "NinjaOne shows nothing for this script yet. The device may be off or offline." };
+      }
+      const output = ended.message;
+      if (ended.activityResult?.toUpperCase() === "SUCCESS") return { state: "finished", detail: "NinjaOne reports that the script ran without an error.", output };
+      return { state: "failed", detail: `NinjaOne reports the script's result as ${(ended.activityResult || ended.statusCode!).toLowerCase().slice(0, 30)}.`, output };
+    },
+  };
+
+  const rebootVerify: FixVerify<{ device: string }> = {
+    giveUpMinutes: 120,
+    before: async ({ device: ref }) => {
+      const d = await resolveDevice(ref);
+      return { deviceId: d.id, lastBoot: d.os?.lastBootTime ?? null };
+    },
+    look: async (before: { deviceId: number; lastBoot: number | null }): Promise<FixOutcome> => {
+      const boot = inOrg(await api.device(before.deviceId), String(before.deviceId)).os?.lastBootTime;
+      if (before.lastBoot === null) return { state: "unclear", detail: "NinjaOne had no last boot time for this device to compare with." };
+      return boot && boot > before.lastBoot
+        ? { state: "finished", detail: `The device restarted at ${iso(boot)}.` }
+        : { state: "pending", detail: "NinjaOne doesn't show a restart yet. The device may be off or offline." };
+    },
   };
 
   const device = z.string().min(1).describe("NinjaOne device name (e.g. CON-LT-014) or numeric device id from ninja_list_devices");
@@ -194,7 +248,7 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
     defineTool({
       name: "ninja_run_script",
       description:
-        "Run one of the MSP's existing NinjaOne automation scripts on one of this client's devices (e.g. clear the print spooler, flush DNS, restart a service, run a cleanup). The device must be online; results show up in NinjaOne's activity log, so check the device afterwards. Pick the script from ninja_list_scripts.",
+        "Run one of the MSP's existing NinjaOne automation scripts on one of this client's devices (e.g. clear the print spooler, flush DNS, restart a service, run a cleanup). The device must be online; the outcome is checked for you afterwards. Pick the script from ninja_list_scripts.",
       input: z.object({
         device,
         script: z.string().min(1).describe("Script name exactly as listed by ninja_list_scripts, or its numeric id"),
@@ -203,6 +257,7 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
       }),
       risk: "write",
       describe: (i) => `Run NinjaOne script "${i.script}" on ${i.device}${i.parameters ? ` with parameters "${i.parameters}"` : ""}${i.runAs === "loggedonuser" ? " as the logged-on user" : ""}`,
+      verify: scriptVerify,
       resolveTargets: ownerOf,
       guard: async ({ device: ref, script }) => {
         await resolveDevice(ref);
@@ -218,7 +273,7 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
           ...(parameters ? { parameters } : {}),
           runAs,
         });
-        return { started: true, device: summary(d).name, deviceId: d.id, script: s.name, scriptId: s.id, note: "NinjaOne queued the script; check the device's activities for the result." };
+        return { started: true, device: summary(d).name, deviceId: d.id, script: s.name, scriptId: s.id };
       },
     }),
     defineTool({
@@ -228,6 +283,7 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
       input: z.object({ device, reason: z.string().max(200).optional().describe("Reason recorded in NinjaOne") }),
       risk: "destructive",
       describe: (i) => `Restart ${i.device} (normal reboot) via NinjaOne${i.reason ? `: ${i.reason}` : ""}`,
+      verify: rebootVerify,
       resolveTargets: ownerOf,
       run: async ({ device: ref, reason }) => {
         const d = await resolveDevice(ref);

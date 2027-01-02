@@ -1,17 +1,17 @@
 # Spec: check that a fix worked
 
-Status: **in progress.** Builds on technician sign-in (migration 22). The next free migration is 23.
+Status: **built**, and not yet tried on a live Intune, NinjaOne or SentinelOne. Builds on technician sign-in (migration 22).
 
 ## The problem
 
-Scripts, restarts and isolations run on the device after the API call returns. Haley is told "queued" or "started", and nothing looks again. She can resolve a ticket, and it can be billed as resolved, when the script failed or never ran. Nothing in the code stops her: the prompt only says to resolve "when the fix is done and verified".
+Scripts, restarts and isolations run on the device after the API call returns. Haley was told "queued" or "started", and nothing looked again. She could resolve a ticket, and it could be billed as resolved, when the script failed or never ran. Nothing in the code stopped her: the prompt only said to resolve "when the fix is done and verified".
 
 Changes to accounts, licences and groups don't have this problem, because the API answers with the result.
 
 ## What changes
 
 1. After a change that finishes later, Haley's server looks up the outcome itself. No model is involved.
-2. The outcome goes on the action and the ticket: **Fixed**, **Finished**, **Failed** or **Couldn't confirm**.
+2. The outcome goes on the action and the ticket: **Fixed**, **Finished**, **Failed** (shown as "Didn't work" on the run page) or **Couldn't confirm**.
 3. Haley is woken with the outcome, so she can reply, try something else or escalate.
 4. She can't mark the ticket resolved while an outcome is still being checked.
 
@@ -36,6 +36,10 @@ Sources: Microsoft's [run state](https://github.com/microsoftgraph/microsoft-gra
 **Telling this run from an earlier one.** Each check reads the current state just before the change and looks for something newer, so clocks don't have to agree. If that first read fails, the change still runs and the outcome is "Couldn't confirm".
 
 **"The script found nothing to fix"** (Intune's `skipped`) counts as "Couldn't confirm". Nothing was changed, so the user's problem has another cause.
+
+**A threat SentinelOne had already marked mitigated** also counts as "Couldn't confirm", because the status can't show what this action did.
+
+**Known limit:** NinjaOne's activities don't identify a run. If someone else runs the same script on the same device at the same time, Haley can't tell the two apart.
 
 ## Design
 

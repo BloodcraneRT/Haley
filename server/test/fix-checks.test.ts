@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { qaChecks } from "../src/qa.js";
 import { cleanOutput, MAX_FAILED_FIXES } from "../src/fixChecks.js";
 import type { M365RemediationState } from "../src/connectors/m365/api.js";
 import { GraphM365Api } from "../src/connectors/m365/graph.js";
+import { NinjaOneApi } from "../src/connectors/ninjaone/api.js";
+import { ninjaOneTools } from "../src/connectors/ninjaone/tools.js";
+import { SentinelOneApi } from "../src/connectors/sentinelone/api.js";
+import { sentinelOneTools } from "../src/connectors/sentinelone/tools.js";
+import { syncroRmmTools } from "../src/connectors/syncro/tools.js";
+import type { FixVerify, HaleyTool } from "../src/connectors/types.js";
+import type { FixState } from "../src/types.js";
 import { fakeFetch, firstUserText, lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const MIN = 60_000;
@@ -166,6 +174,83 @@ describe("checking that a fix worked", () => {
     const api = new GraphM365Api({ tenantId: TENANT, clientId: "c", clientSecret: "s" }, net.impl);
     expect(await api.remediationState("d1", "s1")).toMatchObject({ updatedAt: OLD, remediation: "success" } satisfies Partial<M365RemediationState>);
     expect(await api.remediationState("d2", "s1")).toBeNull();
+  });
+});
+
+const verifyOf = (tools: HaleyTool[], name: string) => tools.find((x) => x.name === name)!.verify as Extract<FixVerify, { look: unknown }>;
+
+describe("NinjaOne outcomes", () => {
+  const ninja = (state: { activities: unknown[]; boot?: number; org?: number }) => {
+    const device = () => ({ id: 101, organizationId: state.org ?? 7, systemName: "ACME-LT-01", os: { lastBootTime: state.boot } });
+    const net = fakeFetch([
+      [/oauth\/token/, () => ({ access_token: "t", expires_in: 3600 })],
+      [/\/v2\/device\/101\/activities/, () => ({ lastActivityId: 1, activities: state.activities })],
+      [/\/v2\/device\/101$/, device],
+      [/automation\/scripts/, () => [{ id: 5, name: "Clear print spooler" }]],
+    ]);
+    return ninjaOneTools(new NinjaOneApi({ host: "app.ninjarmm.com", clientId: "c", clientSecret: "s" }, net.impl), 7);
+  };
+  const entry = (id: number, over: Record<string, unknown> = {}) => ({ id, activityType: "ACTION", statusCode: "COMPLETED", sourceName: "Clear print spooler", activityResult: "SUCCESS", ...over });
+
+  it("reads only activities from after the run, for this script", async () => {
+    const state: Parameters<typeof ninja>[0] = { activities: [entry(10)] };
+    const v = verifyOf(ninja(state), "ninja_run_script");
+    const before = await v.before({ device: "101", script: "Clear print spooler" });
+    expect(before).toEqual({ deviceId: 101, script: "Clear print spooler", lastActivity: 10 });
+    state.activities = [entry(10), entry(11, { sourceName: "Other script", activityResult: "FAILURE" })];
+    expect((await v.look(before)).state).toBe("pending");
+    state.activities = [entry(12, { statusCode: "STARTED", activityResult: undefined })];
+    expect(await v.look(before)).toMatchObject({ state: "pending", detail: expect.stringContaining("not finished") });
+    state.activities = [entry(13, { message: "Spooler cleared" }), entry(12, { statusCode: "STARTED", activityResult: undefined })];
+    expect(await v.look(before)).toMatchObject({ state: "finished", output: "Spooler cleared" });
+    state.activities = [entry(13, { activityResult: "FAILURE" })];
+    expect((await v.look(before)).state).toBe("failed");
+  });
+
+  it("refuses a device that left the client's organization, and compares boot times", async () => {
+    const state: Parameters<typeof ninja>[0] = { activities: [], boot: 1000 };
+    const v = verifyOf(ninja(state), "ninja_reboot_device");
+    const before = await v.before({ device: "101" });
+    expect((await v.look(before)).state).toBe("pending");
+    state.boot = 2000;
+    expect((await v.look(before)).state).toBe("finished");
+    state.org = 8;
+    await expect(v.look(before)).rejects.toThrow("isn't in this client's");
+  });
+});
+
+describe("SentinelOne and Syncro outcomes", () => {
+  it("follows the threat's status and the device's network status", async () => {
+    const state = { mitigationStatus: "not_mitigated", networkStatus: "connected" };
+    const net = fakeFetch([
+      [/\/agents\?/, () => ({ data: [{ id: "900", computerName: "MEGAN-LT", siteId: "111", networkStatus: state.networkStatus }] })],
+      [/\/threats\?/, () => ({ data: [{ id: "5001", threatInfo: { mitigationStatus: state.mitigationStatus } }] })],
+    ]);
+    const tools = sentinelOneTools(new SentinelOneApi({ consoleUrl: "https://usea1-msp.sentinelone.net", apiToken: "t" }, "111", net.impl));
+    const threat = verifyOf(tools, "s1_mitigate_threat");
+    const cut = verifyOf(tools, "s1_disconnect_device");
+    const [a, b] = [await threat.before({ threatId: "5001" }), await cut.before({ device: "MEGAN-LT" })];
+    expect([(await threat.look(a)).state, (await cut.look(b)).state]).toEqual(["pending", "pending"]);
+    Object.assign(state, { mitigationStatus: "mitigated", networkStatus: "disconnected" });
+    expect([(await threat.look(a)).state, (await cut.look(b)).state]).toEqual(["fixed", "finished"]);
+    expect((await threat.look(await threat.before({ threatId: "5001" }))).state).toBe("unclear");
+  });
+
+  it("says straight away that Syncro can't report script results", () => {
+    const tool = syncroRmmTools({} as never, 1, []).find((x) => x.name === "syncro_run_script")!;
+    expect(tool.verify).toEqual({ unavailable: expect.stringContaining("doesn't report script results") });
+  });
+});
+
+describe("the check before closing", () => {
+  it("goes by the newest outcome", async () => {
+    const t = await setup(new ScriptedLlm(turn(clearCache()), turn(text("Checking."))), tenant({ runs: [] }));
+    await t.work();
+    const codes = (...states: FixState[]) => qaChecks(t.ticket, [], states.map((state) => ({ ...t.check(), state }))).filter((i) => i.code.startsWith("fix_")).map((i) => `${i.code}:${i.level}`);
+    expect(codes("failed")).toEqual(["fix_failed:warning"]);
+    expect(codes("failed", "fixed")).toEqual([]);
+    expect(codes("pending")).toEqual(["fix_unconfirmed:hint"]);
+    expect(codes("finished", "unclear")).toEqual(["fix_unconfirmed:hint"]);
   });
 });
 
