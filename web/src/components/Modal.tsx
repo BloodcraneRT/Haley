@@ -63,6 +63,7 @@ export function ConfirmModal({
   title,
   children,
   confirmLabel,
+  safe,
   busy,
   onConfirm,
   onClose,
@@ -71,6 +72,8 @@ export function ConfirmModal({
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  /** Nothing is lost by confirming, so the button isn't red. */
+  safe?: boolean;
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -86,7 +89,7 @@ export function ConfirmModal({
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-danger" onClick={onConfirm} disabled={busy}>
+          <button className={`btn ${safe ? "btn-primary" : "btn-danger"}`} onClick={onConfirm} disabled={busy}>
             {confirmLabel}
           </button>
         </>

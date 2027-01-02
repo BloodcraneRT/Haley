@@ -51,8 +51,9 @@ import {
   type AssigneeSuggestion,
   type Attachment,
 } from "../api";
-import { ApprovalCard } from "../components/ApprovalCard";
+import { ApprovalGroup, byRun } from "../components/ApprovalGroup";
 import { CloseCheckModal } from "../components/CloseCheck";
+import { Disclosure } from "../components/Disclosure";
 import { AttachmentList } from "../components/Attachments";
 import { Avatar, displayName, isHaley } from "../components/Avatar";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
@@ -263,13 +264,13 @@ export function TicketDetailPage() {
                 <h2 id="pending-title">Needs your approval</h2>
                 <span className="count">{pending.length}</span>
               </div>
-              {pending.map((a) => (
-                <ApprovalCard
-                  key={a.id}
-                  action={a}
+              {byRun(pending).map((group) => (
+                <ApprovalGroup
+                  key={group[0].run_id}
+                  actions={group}
                   hideContext
-                  onDecided={() => {
-                    detail.mutate((d) => d && { ...d, actions: d.actions.map((x) => (x.id === a.id ? { ...x, status: "approved" as const } : x)) });
+                  onDecided={(ids) => {
+                    detail.mutate((d) => d && { ...d, actions: d.actions.map((x) => (ids.includes(x.id) ? { ...x, status: "approved" as const } : x)) });
                     void detail.reload();
                   }}
                 />
@@ -282,14 +283,17 @@ export function TicketDetailPage() {
               Timeline
             </h2>
             <ol className="timeline">
-              {events.map((e) => (
-                <TimelineItem
-                  key={e.id}
-                  event={e}
-                  action={typeof e.meta.actionId === "string" ? actionsById.get(e.meta.actionId) : undefined}
-                  attachments={(detail.data?.attachments ?? []).filter((a) => (e.kind === "created" ? a.event_id === null : a.event_id === e.id))}
-                />
-              ))}
+              {foldUpdates(events).map((group) => {
+                const items = group.map((e) => (
+                  <TimelineItem
+                    key={e.id}
+                    event={e}
+                    action={typeof e.meta.actionId === "string" ? actionsById.get(e.meta.actionId) : undefined}
+                    attachments={(detail.data?.attachments ?? []).filter((a) => (e.kind === "created" ? a.event_id === null : a.event_id === e.id))}
+                  />
+                ));
+                return group.length === 1 ? items[0] : <FoldedUpdates key={group[0].id} events={group}>{items}</FoldedUpdates>;
+              })}
             </ol>
           </section>
 
@@ -624,6 +628,45 @@ function TicketProps({ detail, onPatch }: { detail: TicketDetail; onPatch: (p: T
         </dl>
       </div>
     </section>
+  );
+}
+
+/** Bookkeeping: status and field changes, and the note that approvals are waiting (they're shown above while they are). */
+const isUpdate = (e: TicketEvent) => e.kind === "status_change" || e.kind === "field_change" || e.meta.waiting === true;
+
+/** Puts bookkeeping that follows on from itself into one group, so the work stands out. */
+function foldUpdates(events: TicketEvent[]): TicketEvent[][] {
+  const groups: TicketEvent[][] = [];
+  for (const e of events) {
+    const last = groups.at(-1);
+    if (last && isUpdate(e) && isUpdate(last[0])) last.push(e);
+    else groups.push([e]);
+  }
+  return groups;
+}
+
+function FoldedUpdates({ events, children }: { events: TicketEvent[]; children: ReactNode }) {
+  const status = events.filter((e) => e.kind === "status_change").at(-1)?.meta.to;
+  return (
+    <li className="tl-item">
+      <div className="tl-gutter">
+        <span className="tl-icon">
+          <CircleDot className="icon-sm" aria-hidden="true" />
+        </span>
+      </div>
+      <Disclosure
+        className="tl-fold"
+        summary={
+          <span className="tl-compact">
+            {events.length} updates by {[...new Set(events.map((e) => displayName(e.author)))].join(" and ")}
+            {typeof status === "string" && status in TICKET_STATUS_META && <TicketStatusPill status={status as TicketStatus} />}
+            <span>· <RelativeTime iso={events.at(-1)!.created_at} /></span>
+          </span>
+        }
+      >
+        <ol className="tl-fold-items">{children}</ol>
+      </Disclosure>
+    </li>
   );
 }
 

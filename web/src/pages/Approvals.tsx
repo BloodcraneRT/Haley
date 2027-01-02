@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { RISK_META } from "../lib/format";
 import { api, type Risk } from "../api";
-import { ApprovalCard } from "../components/ApprovalCard";
+import { ApprovalGroup, byRun } from "../components/ApprovalGroup";
 import { ChatApprovalsModal, chatApprovalsSummary } from "../components/ChatApprovals";
 import { EmptyState, ErrorBanner, Loading } from "../components/Feedback";
 import { OrgSelect } from "../components/OrgSelect";
@@ -82,12 +82,12 @@ export function ApprovalsPage() {
         </div>
       ) : (
         <div className="stack">
-          {visible.map((a) => (
-            <ApprovalCard
-              key={a.id}
-              action={a}
-              onDecided={() => {
-                approvals.mutate((list) => list?.filter((x) => x.id !== a.id));
+          {byRun(visible).map((group) => (
+            <ApprovalGroup
+              key={group[0].run_id}
+              actions={group}
+              onDecided={(ids) => {
+                approvals.mutate((list) => list?.filter((x) => !ids.includes(x.id)));
                 void approvals.reload();
               }}
             />

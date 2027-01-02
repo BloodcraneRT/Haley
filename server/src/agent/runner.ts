@@ -671,7 +671,7 @@ export class AgentService {
         AGENT,
         // Without her explanation: it's on the approval, next to what the record says.
         `Waiting for technician approval on ${awaiting} action${awaiting > 1 ? "s" : ""}: ${waiting.map((a) => a.description).join("; ")}.`,
-        { runId: run.id },
+        { runId: run.id, waiting: true },
       );
       // Chat users would otherwise wait in silence while a technician reviews.
       const ticket = this.store.getTicket(run.ticket_id);

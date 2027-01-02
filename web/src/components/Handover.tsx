@@ -5,6 +5,7 @@ import { api, errorMessage, type HandoverItem, type TicketHandover } from "../ap
 import { useApp } from "../lib/app-context";
 import { Allow } from "./Access";
 import { Spinner } from "./Feedback";
+import { ConfirmModal } from "./Modal";
 import { RelativeTime } from "./RelativeTime";
 import { RevealSecretButton } from "./RevealSecret";
 
@@ -14,6 +15,7 @@ export const hasHandover = (h: TicketHandover | undefined): h is TicketHandover 
 export function HandoverBox({ handover, requester, onChanged }: { handover: TicketHandover; requester: string; onChanged: () => void }) {
   const { toast, refreshStats } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ key: string; label: string; question: string; work: () => Promise<unknown> } | null>(null);
 
   const mark = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key);
@@ -24,12 +26,13 @@ export function HandoverBox({ handover, requester, onChanged }: { handover: Tick
       toast(errorMessage(err), "error");
     } finally {
       setBusy(null);
+      setAsking(null);
       onChanged();
     }
   };
-  const button = (key: string, label: string, work: () => Promise<unknown>) => (
+  const button = (key: string, label: string, question: string, work: () => Promise<unknown>) => (
     <Allow role="technician">
-      <button className="btn btn-sm" onClick={() => void mark(key, work)} disabled={busy !== null}>
+      <button className="btn btn-sm" onClick={() => setAsking({ key, label, question, work })} disabled={busy !== null}>
         {busy === key ? <Spinner /> : <Check className="icon-sm" aria-hidden="true" />} {label}
       </button>
     </Allow>
@@ -49,7 +52,7 @@ export function HandoverBox({ handover, requester, onChanged }: { handover: Tick
             <span className="handover-text">
               <strong>Tell {requester || "the requester"}.</strong> The last reply below reached nobody (<RelativeTime iso={handover.replySince} />).
             </span>
-            {button("reply", "I've told them", () => api.markTold(handover.ticketId))}
+            {button("reply", "I've told them", `${requester || "The requester"} has the answer, and this reminder goes away.`, () => api.markTold(handover.ticketId))}
           </li>
         )}
         {handover.credentials.map((c) => (
@@ -59,10 +62,13 @@ export function HandoverBox({ handover, requester, onChanged }: { handover: Tick
               <strong>Hand over the credentials:</strong> {c.description}
             </span>
             <RevealSecretButton actionId={c.actionId} />
-            {button(c.actionId, "I've handed it over", () => api.markHandedOver(c.actionId))}
+            {button(c.actionId, "I've handed it over", "Its owner has the credentials, and this reminder goes away.", () => api.markHandedOver(c.actionId))}
           </li>
         ))}
       </ul>
+      <ConfirmModal open={asking !== null} title={`${asking?.label ?? ""}?`} confirmLabel="Yes, it's done" safe busy={busy !== null} onConfirm={() => asking && void mark(asking.key, asking.work)} onClose={() => setAsking(null)}>
+        {asking?.question} This can't be undone.
+      </ConfirmModal>
     </section>
   );
 }
