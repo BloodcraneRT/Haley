@@ -19,7 +19,7 @@ export interface HaleyConfig {
   /** Runs that may work at the same time, in all and per client. The rest wait as "queued". */
   maxRuns: number;
   maxRunsPerClient: number;
-  /** Ask the model once what else needs approval before a technician is asked. */
+  /** Ask the model what else needs approval before a technician is asked. */
   groupApprovals: boolean;
   /** Remind Haley once when a run ends and the requester hasn't heard from her. */
   replyReminder: boolean;

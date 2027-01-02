@@ -109,6 +109,11 @@ export interface HaleyTool<I = any> {
   private?: boolean;
   /** Extra check on the actual input; returns a reason when the call must wait for a technician. */
   guard?: (input: I) => Promise<string | null>;
+  /**
+   * Why the call can't do any good as things stand, for Haley, so nobody is asked to approve it. Null when it can.
+   * Not a safety check: when it fails, the call goes on to the policy as usual.
+   */
+  pointless?: (input: I) => Promise<string | null>;
   /** For changes that finish later (a script, a restart): how Haley's server checks the outcome. */
   verify?: FixVerify<I>;
   /** For a tool that gives access: lets it be given until a date. `run` returns `changed: false` if they already had it. */
@@ -134,6 +139,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   rail?: "technician_only" | "self_only";
   private?: boolean;
   guard?: (input: z.infer<S>) => Promise<string | null>;
+  pointless?: (input: z.infer<S>) => Promise<string | null>;
   verify?: FixVerify<z.infer<S>>;
   timed?: TimedAccess<z.infer<S>>;
   undo?: Undo<z.infer<S>>;
