@@ -15,7 +15,7 @@ When a ticket needs three changes, Haley is told to propose them together. Some 
 
 ## Rules
 
-- **Once per run,** and only when she proposed a single change. A lookup of private details isn't one. It costs one more model turn, a few seconds before approvers hear about it.
+- **Once per run,** and only when she proposed a single change. Showing a BitLocker key counts as a change here; reading inbox rules doesn't. It costs one more model turn, a few seconds before approvers hear about it.
 - During that turn her own tools, such as replying, resolving, asking an approver and booking follow-ups, are refused. Nothing has been approved yet, so she could only get it wrong.
 - Each change still has its own policy check, approver rules and audit entry. Policy is checked again before anything runs.
 - A change can be decided in the dashboard while she's still answering. Nothing runs until the others are decided too.

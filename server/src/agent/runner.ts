@@ -724,7 +724,7 @@ export class AgentService {
     }
 
     const first = awaiting[0];
-    const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive") && !tools.get(first.tool)?.private
+    const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive")
       && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations
       && !messages.some((m) => m.parts.some((p) => p.type === "tool_result" && p.content.startsWith(WAITING)));
     if (joining || (first && !ask)) {
