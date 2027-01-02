@@ -861,7 +861,8 @@ export class AgentService {
     const toMake = this.accountsToMake(run, tools);
     const targets = tool.resolveTargets ? await tool.resolveTargets(input).catch((err) => {
       const named = targetsOf(input);
-      if (named.length && named.every((t) => toMake.has(t))) {
+      // Only when the client's system says so. After a timeout, the address may well be someone's.
+      if (err instanceof ConnectorError && err.status === 404 && named.length && named.every((t) => toMake.has(t))) {
         targetCheckFailure = `${named.join(", ")} ${NOT_MADE_YET}`;
         return named;
       }

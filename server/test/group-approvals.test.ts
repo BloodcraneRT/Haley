@@ -5,6 +5,7 @@ import { LlmError, type Part } from "../src/ai/types.js";
 import { buildTranscript } from "../src/transcript.js";
 import { unusualAddress } from "../src/connectors/addressPattern.js";
 import { defineTool, type HaleyTool } from "../src/connectors/types.js";
+import { SandboxM365Api } from "../src/connectors/sandbox/m365.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 async function setup(...steps: ConstructorParameters<typeof ScriptedLlm>) {
@@ -227,13 +228,22 @@ it("points out an address of another kind than the client's others", () => {
   const people = (...list: Array<[string, string]>) => list.map(([name, local]) => ({ name, address: `${local}@clinic.example` }));
   const firsts = people(["Sam Chen", "sam"], ["Priya Nair", "Priya"], ["Tom Baker", "tom"], ["Front Desk", "reception"]);
   const check = (local: string, name: string, others = firsts) => unusualAddress(`${local}@clinic.example`, name, others);
-  expect(check("dana.whitfield", "Dana Whitfield")).toContain("look like sam@clinic.example, so dana@clinic.example would be usual for Dana Whitfield");
+  expect(check("dana.whitfield", "Dana Whitfield")).toContain("look like sam@clinic.example, so dana@clinic.example would be usual.");
   for (const [local, name] of [["Dana", "Dana Whitfield"], ["dana2", "Dana Whitfield"], ["scanner", "Scanner"], ["sam.hill", "Sam Hill"]]) expect(check(local, name)).toBeNull();
   // Too few people, no clear pattern, or another domain.
   expect(check("dana.whitfield", "Dana Whitfield", firsts.slice(0, 2))).toBeNull();
   expect(check("dana.whitfield", "Dana Whitfield", [...firsts, ...people(["Ana Diaz", "ana.diaz"], ["Bo Li", "bo.li"])])).toBeNull();
   expect(unusualAddress("dana.whitfield@other.example", "Dana Whitfield", firsts)).toBeNull();
-  expect(check("zoe", "Zoë O'Brien", people(["Ann Lee", "alee"], ["Bo Li", "bli"], ["Cy Oz", "coz"]))).toContain("zobrien@");
+  expect(check("zoe", "Zoe O'Brien", people(["Ann Lee", "alee"], ["Bo Li", "bli"], ["Cy Oz", "coz"]))).toContain("zobrien@");
+
+  // Names as directories really write them.
+  const dotted = people(["Sam Chen", "sam.chen"], ["Nair, Priya", "priya.nair"], ["Dr. Tom Baker (Clinic)", "tom.baker"]);
+  for (const [local, name] of [
+    ["dana.whitfield", "Whitfield, Dana"], ["dana.whitfield", "Dr. Dana Whitfield"], ["dana.whitfield", "Dana Whitfield (Contractor)"], ["john.smith", "John Smith Jr."], ["john.smith", "John Smith, MD"],
+    ["soren.kjaer", "Søren Kjær"], ["jorg.mueller", "Jörg Müller"], ["zoe", "Zoë Brown"], ["maria.garcia", "Maria Garcia Lopez"], ["maria.lopez", "Maria Garcia Lopez"],
+    ["ann.smith-jones", "Ann Smith-Jones"], ["ann.smith", "Ann Smith-Jones"], ["pat.obrien", "Pat O'Brien"], ["pat.obrien", "Pat O’Brien"],
+  ]) expect([name, check(local, name, dotted)]).toEqual([name, null]);
+  for (const name of ["Whitfield, Dana", "Dr. Dana Whitfield", "Dana Whitfield (Contractor)", "Dana Whitfield Jr.", "Whitfield, Dana, MD"]) expect(check("dana", name, dotted)).toContain("dana.whitfield@clinic.example would be usual");
 });
 
 it("says on the cards what's unusual about a new account, and doesn't warn about it twice", async () => {
@@ -261,4 +271,12 @@ it("says on the cards what's unusual about a new account, and doesn't warn about
   const m365 = await cardsFor("Contoso", "megan.bowen@contoso.example", toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: taken }), toolUse("m365_add_group_member", { user: taken, group: "VPN Users" }));
   expect(m365[0].reason).not.toContain("usual");
   expect(m365[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
+
+  // So does it when the directory doesn't answer: that isn't the same as a free address.
+  const down = vi.spyOn(SandboxM365Api.prototype, "getUser").mockRejectedValue(new Error("timed out"));
+  const unsure = await cardsFor("Contoso", "megan.bowen@contoso.example", toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: taken }), toolUse("m365_add_group_member", { user: taken, group: "VPN Users" }));
+  down.mockRestore();
+  expect(unsure[1].reason).toContain("Couldn't confirm the affected account");
+  expect(unsure[1].facts).toContain("warn: Haley couldn't confirm whose account this changes.");
+  expect(unsure[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
 });
