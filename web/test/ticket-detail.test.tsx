@@ -124,6 +124,14 @@ describe("ticket page", () => {
     expect(node.textContent).toContain("Only Lee can decide this.");
   });
 
+  it("shows a message in full without opening anything", async () => {
+    const words = `${"We had a look. ".repeat(10)}Last line.`;
+    const actions = [{ ...change("vpn", []), tool: "reply_to_requester", message: words }, change("crm", [])];
+    const { node } = await renderView(() => <MemoryRouter><ApprovalGroup actions={actions as never} onDecided={() => {}} /></MemoryRouter>);
+    expect(node.querySelector(".approval-message blockquote")!.textContent).toBe(words);
+    expect(node.querySelector(".approval-message")!.closest("details")).toBeNull();
+  });
+
   it("approves only the changes this technician may decide", async () => {
     const node = await show({ actions: [{ ...change("Sales", []), approvers: ["Riley"] }, { ...change("Finance", []), approvers: ["jordan"] }, change("VPN", [])] });
     const approve = vi.spyOn(api, "approve").mockResolvedValue({} as never);

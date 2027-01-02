@@ -10,6 +10,7 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
+import { outgoingMessage } from "../approvals/message.js";
 import { applyRails, applyConfirmations, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { RunQueue, type Priority } from "./runQueue.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
@@ -732,9 +733,11 @@ export class AgentService {
       decision = applyConfirmations(decision, rules, ctx, run.ticket_id ? this.store.listConfirmations(run.ticket_id) : []);
     }
     // What Haley writes after looking into someone else's private details may repeat them.
-    if ((tool.name === "reply_to_requester" || tool.name === "ask_approver") && run.ticket_id) {
-      const owners = this.othersLookedUp(run.ticket_id, requester);
-      if (owners) decision = { outcome: "approve", code: "rail", reason: `Haley looked up private details of ${owners} on this ticket. Check that this message doesn't share any of them, not even as an example.` };
+    if (run.ticket_id && decision.outcome !== "block" && outgoingMessage(tool.name, input) !== null) {
+      // Who it goes to decides, not who asked: a technician may look, but the answer still lands with the requester.
+      const to = tool.name === "ask_approver" ? (input as { approver: string }).approver.toLowerCase() : requester.assurance === "none" ? null : requester.email;
+      const owners = this.othersLookedUp(run.ticket_id, to);
+      if (owners) decision = { approvers: decision.approvers, outcome: "approve", code: "rail", reason: `Haley looked up private details of ${owners} on this ticket. Check that this message doesn't share any of them, not even as an example.` };
     }
     if (changesCustomer || privateRead) {
       if (run.ticket_id && this.store.listVerifications({ ticketId: run.ticket_id }).some((verification) => verification.outcome === "denied")) {
@@ -744,11 +747,9 @@ export class AgentService {
     return { ...decision, affects: confirmed ? targets : null };
   }
 
-  /** Whose private details Haley saw on this ticket, other than the verified requester's own; null if nobody's. */
-  private othersLookedUp(ticketId: string, requester: Requester): string | null {
-    if (requester.assurance === "technician") return null;
-    const own = requester.assurance === "none" ? null : requester.email;
-    const owners = new Set(this.store.listPrivateLookups(ticketId).flatMap((a) => (a.targets?.length ? a.targets : ["someone"])).filter((t) => t !== own));
+  /** Whose private details Haley saw on this ticket, other than the reader's own; null if nobody's. */
+  private othersLookedUp(ticketId: string, reader: string | null): string | null {
+    const owners = new Set(this.store.listPrivateLookups(ticketId).flatMap((a) => (a.targets?.length ? a.targets : ["someone"])).filter((t) => t !== reader));
     return owners.size ? [...owners].join(", ") : null;
   }
 

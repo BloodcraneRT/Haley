@@ -1,3 +1,4 @@
+import { dashboardOnly } from "./message.js";
 import { approvalFacts, type ApprovalFact } from "./facts.js";
 import type { ApprovalEvents } from "../agent/runner.js";
 import type { Store } from "../store.js";
@@ -15,8 +16,8 @@ export interface ApprovalCard {
   facts: ApprovalFact[];
   /** Link to the ticket (or the approvals queue) in the dashboard, when the public URL is known. */
   url: string | null;
-  /** False when the change is riskier than the workspace allows deciding from chat. */
-  decidableInChat: boolean;
+  /** Why it has to be decided in the dashboard; null when it can be decided from the card. */
+  dashboardOnly: string | null;
 }
 
 export interface EscalationNotice {
@@ -58,8 +59,6 @@ const IDENTITY: Record<Assurance, string> = {
   mfa: "verified with MFA",
   technician: "technician",
 };
-
-const RISK_ORDER = ["read", "internal", "write", "destructive"] as const;
 
 /** Short needs-care lines for notices. */
 export function careLines(ticket: Ticket): string[] {
@@ -126,7 +125,7 @@ export class ApprovalNotifier implements ApprovalEvents {
       evidence,
       facts: approvalFacts(this.store, action),
       url: this.link(ticket ? `/tickets/${ticket.id}` : "/approvals"),
-      decidableInChat: RISK_ORDER.indexOf(action.risk) <= RISK_ORDER.indexOf(max),
+      dashboardOnly: dashboardOnly(action, max),
     };
   }
 

@@ -288,6 +288,8 @@ export interface Action {
   started_at?: string | null;
   /** What the record says about a change that waits for approval, whatever Haley's explanation claims. */
   facts?: ApprovalFact[];
+  /** The full words it would send to someone, when it sends any. */
+  message?: string | null;
   created_at: string;
   /** What became of a change that finishes later (a script, a restart); null for everything else. */
   check?: { state: FixState; detail: string; output: string; settled_at: string | null } | null;

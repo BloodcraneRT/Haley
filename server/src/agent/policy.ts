@@ -177,8 +177,8 @@ export interface RuleContext {
   tool: string;
   risk: Risk;
   targets: string[];
-  /** Directory departments of the targets, lowercase; only looked up when a rule needs them. */
-  departments: string[];
+  /** Directory departments of the targets, lowercase; only looked up when a rule needs them. Null when unknown. */
+  departments: string[] | null;
   /** Every name for the group the call changes, lowercase; empty when it changes none, null when it couldn't be looked up. */
   groups?: string[] | null;
   requester: Requester;
@@ -191,7 +191,9 @@ export function ruleMatches(rule: PolicyRule, ctx: RuleContext): boolean {
   if (rule.targets.length && !(ctx.targets.length && ctx.targets.every((t) => rule.targets.some((p) => accountMatches(p, t))))) return false;
   if (rule.departments.length) {
     const wanted = rule.departments.map((d) => d.trim().toLowerCase());
-    if (!(ctx.departments.length && ctx.departments.every((d) => wanted.includes(d)))) return false;
+    if (ctx.departments === null) {
+      if (rule.effect === "allow") return false;
+    } else if (!(ctx.departments.length && ctx.departments.every((d) => wanted.includes(d)))) return false;
   }
   if (rule.groups?.length) {
     // A group that couldn't be looked up may be this one: it's held to the rule, but never let through by it.
@@ -247,8 +249,10 @@ export type Answers = Array<{ approver: string; answer: "yes" | "no" | null }>;
  */
 export function applyConfirmations(decision: Decision, rules: PolicyRule[], ctx: RuleContext, answers: Answers): Decision {
   let result = decision;
+  // A department nobody could look up may be the one the rule means.
+  const known = ctx.departments?.length ? ctx : { ...ctx, departments: null };
   for (const rule of rules) {
-    if (rule.effect !== "approve" || !rule.confirmBy?.length || result.outcome === "block" || !ruleMatches(rule, ctx)) continue;
+    if (rule.effect !== "approve" || !rule.confirmBy?.length || result.outcome === "block" || !ruleMatches(rule, known)) continue;
     const people = rule.confirmBy.map((p) => p.toLowerCase());
     const latest = new Map(answers.filter((a) => a.answer && people.includes(a.approver)).map((a) => [a.approver, a.answer]));
     const names = people.join(" or ");
@@ -260,7 +264,10 @@ export function applyConfirmations(decision: Decision, rules: PolicyRule[], ctx:
       return { outcome: "block", code: "unconfirmed", reason: `${names} must say yes first, under client rule "${rule.name}".` };
     }
     const why = latest.size || askedThemselves ? `Check that what ${names} agreed to covers this change (client rule "${rule.name}").` : `${names} must agree to this, and nothing on record says so (client rule "${rule.name}").`;
-    result = { ...result, outcome: "approve", code: result.outcome === "approve" ? result.code : "rule", reason: result.outcome === "approve" && result.reason ? `${why} ${result.reason}` : why };
+    // This rule's technicians decide, unless another rule narrows them further.
+    const both = rule.approvers.filter((a) => a && result.approvers?.some((b) => b.toLowerCase() === a.toLowerCase()));
+    const approvers = !rule.approvers.length ? result.approvers : both.length ? both : rule.approvers;
+    result = { ...result, approvers, outcome: "approve", code: result.outcome === "approve" ? result.code : "rule", reason: result.outcome === "approve" && result.reason ? `${why} ${result.reason}` : why };
   }
   return result;
 }

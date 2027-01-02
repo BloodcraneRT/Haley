@@ -67,6 +67,7 @@ import { SlackApprovals } from "./approvals/slack.js";
 import { TeamsApprovals } from "./approvals/teams.js";
 import { Debouncer, registerSyncroWebhook } from "./routes/syncroWebhook.js";
 import { InsightService, insightsCsv, type InsightResult } from "./insights.js";
+import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
 import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
@@ -712,7 +713,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const shownActions = (actions: Action[], hidden: ViewerPrivacy | null) =>
     actions.map((a) => ({
       ...(hidden ? hidden.action(a) : a),
-      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a) } : {}),
+      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a), message: outgoingMessage(a.tool, a.input) } : {}),
     }));
 
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });

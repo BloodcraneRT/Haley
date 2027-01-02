@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api, ApiError, errorMessage, type Action, type Approval } from "../api";
 import { useApp } from "../lib/app-context";
 import { can } from "./Access";
-import { ApprovalCard, ApproversLine, Facts, PolicyReason, Rationale } from "./ApprovalCard";
+import { ApprovalCard, ApproversLine, Facts, Message, PolicyReason, Rationale } from "./ApprovalCard";
 import { Disclosure, JsonDisclosure } from "./Disclosure";
 import { Spinner } from "./Feedback";
 import { RiskPill } from "./Pill";
@@ -111,6 +111,7 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
                 <strong>{a.description}</strong>
               </div>
               <Facts facts={(a.facts ?? []).filter((f) => !shared.includes(f) && !shared.some((s) => s.text === f.text))} />
+              <Message text={a.message} />
               {!sameReason && a.policy_reason?.trim() && <PolicyReason reason={a.policy_reason} compact />}
               {a.approvers?.length > 0 && <ApproversLine approvers={a.approvers} user={user} />}
               {problems[a.id] && <p className="error-text approval-denied" role="alert">{problems[a.id]}</p>}

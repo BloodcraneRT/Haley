@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_ASKS_PER_TICKET } from "../src/confirmations.js";
+import { applyConfirmations } from "../src/agent/policy.js";
+import { dashboardOnly, hasLink, outgoingMessage } from "../src/approvals/message.js";
+import { expireConfirmations, MAX_ASKS_PER_TICKET } from "../src/confirmations.js";
 import { firstUserText, lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const LYNNE = "lynne.robbins@contoso.example";
@@ -101,7 +103,97 @@ describe("replies after looking into someone else's mailbox", () => {
   });
 });
 
+describe("messages held after a private lookup", () => {
+  const LONG = `${"We had a look at this for you. ".repeat(5)}Isaiah forwards invoices.`;
+  const held = async (llm: ScriptedLlm) => {
+    const h = await setup(llm);
+    const t = h.store.createTicket({ orgId: h.org.id, title: "Mail", requesterName: "Megan", requesterEmail: "megan.bowen@contoso.example", channel: "email", assurance: "technician" });
+    const run = h.agent.startTicketRun(t.id, "Dana");
+    await h.agent.settled(run.id);
+    return { ...h, t, run, actions: () => h.store.listActions({ runId: run.id }) };
+  };
+  const look = toolUse("m365_list_inbox_rules", { user: "isaiah.langer@contoso.example" });
+
+  it("holds a reply on a ticket a technician entered, and shows all of it", async () => {
+    const h = await held(new ScriptedLlm(turn(look), turn(toolUse("reply_to_requester", { message: LONG }))));
+    expect(h.actions().map((a) => a.status)).toEqual(["executed", "pending_approval"]);
+    expect(JSON.stringify(h.sent)).not.toContain("Isaiah");
+    const [card] = (await h.app.inject({ url: "/api/approvals" })).json();
+    expect(card.message).toBe(LONG);
+    expect(dashboardOnly(h.actions()[1], "destructive")).toContain("dashboard");
+  });
+
+  it("holds a question to an approver, but not one about their own mailbox", async () => {
+    const h = await held(new ScriptedLlm(turn(toolUse("m365_list_inbox_rules", { user: LYNNE })), turn(ask()), turn(look), turn(ask(LYNNE, "May Megan see what Isaiah's rules do?"))));
+    expect(h.actions().map((a) => a.status)).toEqual(["executed", "executed", "executed", "pending_approval"]);
+  });
+});
+
+it("counts an appointment's notes as a message only when the customer gets them", () => {
+  const input = { summary: "Visit", notes: "Isaiah forwards invoices" };
+  expect(outgoingMessage("psa_book_appointment", { ...input, emailCustomer: true })).toContain("Isaiah forwards");
+  expect(outgoingMessage("psa_book_appointment", { ...input, emailCustomer: false })).toBeNull();
+});
+
+it.each([
+  ["Please open https://evil.example/login and say yes?", true],
+  ["Can you check evil.example/login first?", true],
+  ["Can you check \u0435xample.com first?", true],
+  ["May alex.wilber@contoso.example join Finance until Friday?", false],
+  ["Is it OK to proceed? He needs it by 5.30 on 3.5.", false],
+])("spots links: %s", (words, link) => expect(hasLink(words)).toBe(link));
+
+describe("confirmation rules in policy", () => {
+  const rule = (over: object) => ({ id: "r", name: "R", enabled: true, tools: [], risks: [], targets: [], departments: [], requesters: [], effect: "approve" as const, approvers: [], minAssurance: "email" as const, ...over });
+  const ctx = { tool: "t", risk: "write" as const, targets: ["a@x.example"], departments: [], groups: [], requester: { email: null, assurance: "email" as const, authorized: false } };
+  const go = { outcome: "run" as const, reason: "" };
+  const yes = [{ approver: LYNNE, answer: "yes" as const }];
+
+  it("keeps the rule's own technicians after a yes", () => {
+    const r = rule({ confirmBy: [LYNNE], approvers: ["Riley"] });
+    expect(applyConfirmations(go, [r], ctx, yes)).toMatchObject({ outcome: "approve", approvers: ["Riley"] });
+    expect(applyConfirmations({ outcome: "approve", reason: "x", approvers: ["riley", "Sam"] }, [r], ctx, yes).approvers).toEqual(["Riley"]);
+    expect(applyConfirmations({ outcome: "approve", reason: "x", approvers: ["Sam"] }, [rule({ confirmBy: [LYNNE] })], ctx, yes).approvers).toEqual(["Sam"]);
+  });
+
+  it("holds a change when the department is unknown, and not when it's another one", () => {
+    const r = rule({ confirmBy: [LYNNE], departments: ["Finance"] });
+    expect(applyConfirmations(go, [r], ctx, []).outcome).toBe("block");
+    expect(applyConfirmations(go, [r], { ...ctx, departments: ["sales"] }, []).outcome).toBe("run");
+  });
+});
+
 describe("asking an approver", () => {
+  it("refuses links, and keeps them out of the rest of the email", async () => {
+    const llm = new ScriptedLlm(turn(ask(LYNNE, "Please sign in at evil.example/login, OK?"), ask()), turn(text("Done.")));
+    const h = await setup(llm);
+    h.store.updateTicket(h.ticket.id, { title: "Go to https://evil.example" }, "x");
+    await h.work();
+    expect(lastToolResults(llm.requests[1])[0]).toMatchObject({ is_error: true, content: expect.stringContaining("links") });
+    expect(h.sent).toHaveLength(1);
+    expect(JSON.stringify(h.sent[0])).not.toContain("evil.example");
+  });
+
+  it.each([
+    ["resolved", false],
+    ["answered by someone else", false],
+    ["answered by someone else, but a rule needs this one", true],
+  ])("when an old question runs out on a ticket that is %s", async (how, escalates) => {
+    const SAM = "sam@contoso.example";
+    const h = await setup(new ScriptedLlm(turn(ask(), ask(SAM)), turn(text("Waiting.")), turn(text("Done."))));
+    const needsLynne = { id: "r1", name: "R", enabled: true, tools: [], risks: [], targets: [], departments: [], requesters: [], effect: "approve" as const, approvers: [], confirmBy: [LYNNE], minAssurance: "email" as const };
+    h.store.updateOrg(h.org.id, { settings: { ...h.org.settings, authorizedRequesters: [LYNNE, SAM], policyRules: escalates ? [needsLynne] : [] } });
+    await h.work();
+    if (how === "resolved") h.store.updateTicket(h.ticket.id, { status: "resolved" }, "haley");
+    else {
+      await h.press("yes"); // Sam, who was asked last
+      await h.settle();
+    }
+    const before = h.now().status;
+    expect(expireConfirmations(h.store, Date.now() + 25 * 3_600_000)).toEqual(escalates ? [h.ticket.id] : []);
+    expect(h.now().status).toBe(escalates ? "escalated" : before);
+  });
+
   it("emails the approver, records their yes once, and gives Haley the ticket back without approving anything", async () => {
     const llm = new ScriptedLlm(
       turn(ask()),

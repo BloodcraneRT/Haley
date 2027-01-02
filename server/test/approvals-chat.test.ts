@@ -123,6 +123,30 @@ describe("approval cards in Slack", () => {
     expect(JSON.stringify(net.calls.map((c) => c.body))).not.toContain(secret);
   });
 
+  it("leaves a held message to the dashboard, also when someone replays a button", async () => {
+    const { app, store, agent, approvalNotifier, net, ticket } = await setup(new ScriptedLlm(
+      turn(toolUse("m365_list_inbox_rules", { user: "isaiah.langer@contoso.example" })),
+      turn(toolUse("reply_to_requester", { message: `${"All sorted. ".repeat(12)}Isaiah forwards his invoices.` })),
+    ));
+    store.updateTicket(ticket.id, { assurance: "technician" } as never, "x");
+    const held = () => store.listActions({ status: "pending_approval" })[0];
+    const run = agent.startTicketRun(ticket.id, "tech");
+    await agent.settled(run.id);
+    if (held().tool === "m365_list_inbox_rules") {
+      await agent.decideAction(held().id, "approve", "Dana Reyes", "");
+      await agent.settled(run.id);
+    }
+    await approvalNotifier.idle();
+    expect(held().tool).toBe("reply_to_requester");
+    const blocks = JSON.stringify(posts(net.calls, "chat.postMessage").at(-1).blocks);
+    expect(blocks).toContain("read all of it");
+    expect(blocks).not.toContain("haley_approve");
+    await slackPost(app, click(held().id, "haley_approve"));
+    await until(() => ephemeral(net.calls).length > 0);
+    expect(ephemeral(net.calls)[0]).toContain("dashboard");
+    expect(held().status).toBe("pending_approval");
+  });
+
   it("asks for changes through a modal, and Haley gets the note", async () => {
     const llm = new ScriptedLlm(
       turn(toolUse("m365_reset_password", { user: "isaiah.langer@contoso.example" })),

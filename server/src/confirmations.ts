@@ -1,4 +1,5 @@
 import type { ReplyDelivery } from "./channels/types.js";
+import { hasLink } from "./approvals/message.js";
 import type { Confirmation, Store } from "./store.js";
 import type { Ticket } from "./types.js";
 
@@ -17,6 +18,8 @@ export async function askApprover(store: Store, hub: Pick<ReplyDelivery, "askApp
   const listed = [...(settings?.authorizedRequesters ?? []), ...named].some((a) => a.toLowerCase() === approver);
   if (!listed) throw new Error("Not asked: that person isn't on this client's list of approvers. A technician has to confirm it with them, so say so in your summary.");
   if (approver === ticket.requester_email.toLowerCase()) throw new Error("Not asked: that's the requester, and nobody can confirm their own request here.");
+  // A requester can push her to ask, so the email must not carry anything they'd want someone to click.
+  if (hasLink(question)) throw new Error("Not asked: a question can't contain links or web addresses. Say it in words.");
   const asked = store.listConfirmations(ticket.id);
   if (asked.some((c) => c.approver === approver && c.state === "open")) throw new Error("Not asked again: they already have a question from this ticket. You'll get the ticket back when they answer.");
   if (asked.length >= MAX_ASKS_PER_TICKET) throw new Error("Not asked: this ticket has used up its questions to approvers. Leave it to a technician.");
@@ -34,7 +37,7 @@ export async function askApprover(store: Store, hub: Pick<ReplyDelivery, "askApp
   return confirmation;
 }
 
-/** Questions nobody answered in time go to a technician, unless one already has the ticket or it's done. */
+/** Questions nobody answered in time go to a technician, unless one already has the ticket, it's done, or someone else said yes. */
 export function expireConfirmations(store: Store, nowMs: number): string[] {
   const escalated: string[] = [];
   for (const c of store.expireConfirmations(new Date(nowMs).toISOString())) {
@@ -42,7 +45,11 @@ export function expireConfirmations(store: Store, nowMs: number): string[] {
     if (!ticket) continue;
     store.audit({ orgId: c.org_id, actor: "scheduler", action: "confirmation.expired", target: ticket.id, detail: { approver: c.approver } });
     const text = `${c.approver} didn't answer Haley's question within a day.`;
-    if (["escalated", "closed"].includes(ticket.status) || !["haley", "unassigned"].includes(ticket.assignee)) {
+    // Someone else's yes settles it, unless a client rule needs this person's side of it and nobody on that rule agreed.
+    const agreed = store.listConfirmations(ticket.id).filter((other) => other.answer === "yes").map((other) => other.approver);
+    const needed = (store.getOrg(c.org_id)?.settings.policyRules ?? []).filter((r) => r.enabled && r.effect === "approve").map((r) => (r.confirmBy ?? []).map((p) => p.toLowerCase())).filter((people) => people.includes(c.approver));
+    const settled = agreed.length > 0 && needed.every((people) => people.some((p) => agreed.includes(p)));
+    if (settled || ["escalated", "resolved", "closed"].includes(ticket.status) || !["haley", "unassigned"].includes(ticket.assignee)) {
       store.addTicketEvent(ticket.id, "agent_note", "scheduler", text, { confirmation: c.id });
       continue;
     }

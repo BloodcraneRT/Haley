@@ -1,3 +1,4 @@
+import { dashboardOnly } from "./message.js";
 import type { TeamsChannel } from "../channels/teams.js";
 import type { Store } from "../store.js";
 import type { ApprovalDecision, Org, Technician } from "../types.js";
@@ -67,14 +68,14 @@ export function approvalCard(card: ApprovalCard): Json {
     body.push({ type: "TextBlock", text: card.evidence.map((e) => `- ${plain(clip(e, 160))}`).join("\n"), wrap: true });
   }
   const decided = decidedText(a);
-  const open = card.url ? [{ type: "Action.OpenUrl", title: card.decidableInChat || decided ? "Open in Haley" : "Approve in Haley", url: card.url }] : [];
+  const open = card.url ? [{ type: "Action.OpenUrl", title: !card.dashboardOnly || decided ? "Open in Haley" : "Approve in Haley", url: card.url }] : [];
   if (decided) {
     body.push({ type: "TextBlock", text: decided, weight: "Bolder", wrap: true, spacing: "Medium" });
     return { type: "AdaptiveCard", $schema: "http://adaptivecards.io/schemas/adaptive-card.json", version: "1.4", body, actions: open };
   }
   body.push({ type: "TextBlock", text: a.approvers.length ? `Only ${plain(a.approvers.join(", "))} can decide (client policy).` : "Any technician can decide.", isSubtle: true, wrap: true });
-  if (!card.decidableInChat) {
-    body.push({ type: "TextBlock", text: "Changes this sensitive are approved in the Haley dashboard (workspace setting).", isSubtle: true, wrap: true });
+  if (card.dashboardOnly) {
+    body.push({ type: "TextBlock", text: card.dashboardOnly, isSubtle: true, wrap: true });
     return { type: "AdaptiveCard", $schema: "http://adaptivecards.io/schemas/adaptive-card.json", version: "1.4", body, actions: open };
   }
   body.push({ type: "Input.Text", id: "note", isMultiline: true, maxLength: 1000, placeholder: "Note for Haley and the audit log (needed to ask for changes)" });
@@ -237,9 +238,8 @@ export class TeamsApprovals implements ApprovalChannel {
       const current = this.store.getAction(actionId);
       if (!current) return { status: 200, body: message("That approval no longer exists.") };
       if (current.status !== "pending_approval") return { status: 200, body: message(`Already decided${current.decided_by ? ` by ${current.decided_by}` : ""}.`) };
-      if (current.risk === "destructive" && this.store.getApprovalSettings().chatApprovalMaxRisk === "write") {
-        return { status: 200, body: message("Changes this sensitive are approved in the Haley dashboard.") };
-      }
+      const elsewhere = dashboardOnly(current, this.store.getApprovalSettings().chatApprovalMaxRisk);
+      if (elsewhere) return { status: 200, body: message(elsewhere) };
       if (decision === "changes" && note.length < 3) return { status: 200, body: message("Type what should change in the note, then click Ask for changes.") };
       try {
         await deps.decide(actionId, decision, tech.name, note);

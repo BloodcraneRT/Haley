@@ -1,5 +1,6 @@
 import type { Store } from "../store.js";
 import { fixDidNotHold } from "../frustration.js";
+import { hasLink } from "../approvals/message.js";
 import { storeAttachments } from "../attachments.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Assurance, type Run, type Ticket, type TicketChannel } from "../types.js";
 
@@ -94,11 +95,12 @@ export class ChannelHub implements ReplyDelivery {
   async askApprover(ticket: Ticket, approver: string, question: string, token: string): Promise<DeliveryResult> {
     const email = this.adapters.get("email");
     if (!email || !this.publicUrl) return { delivered: false, detail: "no email is configured to reach them." };
-    const who = ticket.requester_name || ticket.requester_email || "Someone";
+    // The requester chose their name and the ticket's title, so neither may smuggle a link into this email.
+    const who = ticket.requester_name && !hasLink(ticket.requester_name) ? ticket.requester_name : ticket.requester_email || "Someone";
     const text = `Hi,\n\n${who} asked IT support for something that may need your OK. Haley, the IT team's AI assistant, asks:\n\n${question}\n\nAnswer yes or no here within a day:\n${this.publicUrl}/c/${token}\n\nPlease use the link, because a reply to this email isn't recorded as your answer. If you didn't expect this, answer no or contact your IT team.`;
     try {
       // A conversation of its own, never the requester's.
-      return await email.send({ ...ticket, requester_email: approver, requester_name: "", channel_ref: {} }, text);
+      return await email.send({ ...ticket, title: "A question from IT support", requester_email: approver, requester_name: "", channel_ref: {} }, text);
     } catch (err) {
       return { delivered: false, detail: `emailing them failed: ${err instanceof Error ? err.message : String(err)}` };
     }

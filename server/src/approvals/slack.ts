@@ -1,3 +1,4 @@
+import { dashboardOnly } from "./message.js";
 import type { Store } from "../store.js";
 import type { Action, ApprovalDecision, Org, Technician } from "../types.js";
 import type { ApprovalCard, ApprovalChannel, EscalationNotice } from "./notify.js";
@@ -74,16 +75,16 @@ export function approvalBlocks(card: ApprovalCard): Json[] {
     type: "context",
     elements: [{ type: "mrkdwn", text: a.approvers.length ? `Only ${esc(a.approvers.join(", "))} can decide (client policy).` : "Any technician can decide." }],
   });
-  const buttons: Json[] = card.decidableInChat
+  const buttons: Json[] = !card.dashboardOnly
     ? [
         { type: "button", action_id: ACTION_IDS.approve, value: a.id, style: "primary", text: { type: "plain_text", text: "Approve" } },
         { type: "button", action_id: ACTION_IDS.reject, value: a.id, text: { type: "plain_text", text: "Reject…" } },
         { type: "button", action_id: ACTION_IDS.changes, value: a.id, text: { type: "plain_text", text: "Ask for changes…" } },
       ]
     : [];
-  if (card.url) buttons.push({ type: "button", action_id: "haley_open", url: card.url, text: { type: "plain_text", text: card.decidableInChat ? "Open in Haley" : "Approve in Haley" } });
-  if (!card.decidableInChat) {
-    blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Changes this sensitive are approved in the Haley dashboard (workspace setting)." }] });
+  if (card.url) buttons.push({ type: "button", action_id: "haley_open", url: card.url, text: { type: "plain_text", text: !card.dashboardOnly ? "Open in Haley" : "Approve in Haley" } });
+  if (card.dashboardOnly) {
+    blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: card.dashboardOnly }] });
   }
   if (buttons.length) blocks.push({ type: "actions", block_id: "haley_approval", elements: buttons });
   return blocks;
@@ -274,8 +275,7 @@ export class SlackApprovals implements ApprovalChannel {
     if (!action) return "That approval no longer exists.";
     if (action.status !== "pending_approval") return `Already decided${action.decided_by ? ` by ${action.decided_by}` : ""}.`;
     const max = this.store.getApprovalSettings().chatApprovalMaxRisk;
-    if (action.risk === "destructive" && max === "write") return "Changes this sensitive are approved in the Haley dashboard.";
-    return null;
+    return dashboardOnly(action, max);
   }
 
   private modal(actionId: string, decision: "reject" | "changes"): Json {
