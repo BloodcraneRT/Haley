@@ -129,7 +129,10 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
   - Alert intake opens at most 5 tickets per check and 20 per client per hour.
 - Follow-ups Haley schedules for herself run with the original requester's authority, not a technician's.
 - A reply only continues a ticket when it comes from the same requester with at least the original channel's identity assurance. An unverified message cannot reuse an earlier MFA step-up. Other messages open a separate ticket; unmatched PSA comments stay on the technician timeline and are excluded from Haley's context.
-- Ticket runs can read shared knowledge articles but can only create or update articles for their own client. Global procedures can be authored through technician tasks.
+- Ticket runs can read shared knowledge articles but can only write articles for their own client. Global procedures can be authored through technician tasks.
+- **Articles from tickets wait for review.** A later ticket can find an article and follow it, so what Haley writes from a ticket is a draft that no search or run can see until a technician publishes it. The same goes for global articles and for her changes to anything a technician wrote, published or restored. No setting turns this off. Tasks may still update Haley's own client reports directly.
+- Every change to an article keeps the earlier copy (the newest 20), which a technician can restore.
+- The draft page points out lines that look like a password or key. It's a hint, not a guarantee.
 - **Client memory** (short notes Haley sees on every later run for a client) can't be planted by an end user. Notes Haley saves while working an end user's ticket stay *pending* and never reach the model until a technician confirms them on the client's page. Notes that look like credentials or codes are refused. Memory is per client and never shared across clients.
 
 ## Help desk features

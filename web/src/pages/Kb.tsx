@@ -1,7 +1,7 @@
 import { BookOpen, Globe, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { api, type KbDraft } from "../api";
 import { EmptyState, ErrorBanner, Loading } from "../components/Feedback";
 import { PageHeader } from "../components/PageHeader";
 import { RelativeTime } from "../components/RelativeTime";
@@ -14,7 +14,9 @@ export function KbPage() {
   const scope = params.get("orgId") ?? "";
   const q = params.get("q") ?? "";
   const [includeGlobal, setIncludeGlobal] = useState(true);
+  const show = params.get("show") ?? "";
   const orgs = usePoll(() => api.orgs(), []);
+  const drafts = usePoll(() => api.kbDrafts(), []);
   const articles = usePoll(() => api.kb({ orgId: scope && scope !== "global" ? scope : undefined, q: q || undefined }), [scope, q]);
 
   const update = (key: string, value: string) => {
@@ -29,6 +31,7 @@ export function KbPage() {
 
   // The API always mixes global articles into org-scoped results; narrow client-side.
   const list = (articles.data ?? []).filter((a) => {
+    if (show === "unreviewed" && !(a.source === "agent" && !a.reviewed_at)) return false;
     if (scope === "global") return a.org_id === null;
     if (scope && !includeGlobal) return a.org_id === scope;
     return true;
@@ -38,13 +41,25 @@ export function KbPage() {
     <>
       <PageHeader
         title="Knowledge base"
-        subtitle="Runbooks and client documentation. Haley searches it before troubleshooting and writes new articles as she learns."
+        subtitle="Runbooks and client documentation. Haley searches it before troubleshooting. What she writes from tickets waits here for your review."
         actions={
           <Link to={`/kb/new${scope && scope !== "global" ? `?orgId=${scope}` : ""}`} className="btn btn-primary">
             <Plus className="icon-sm" aria-hidden="true" /> New article
           </Link>
         }
       />
+      <div className="segmented" role="group" aria-label="Show" style={{ marginBottom: 14 }}>
+        {[
+          ["", "Published"],
+          ["drafts", `To review${drafts.data?.length ? ` (${drafts.data.length})` : ""}`],
+          ["unreviewed", "Published, not reviewed"],
+        ].map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={show === value} onClick={() => update("show", value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {show === "drafts" ? <DraftList drafts={drafts.data} error={drafts.error} reload={drafts.reload} /> : <>
       <div className="toolbar" role="search">
         <div className="input-with-icon">
           <Search className="icon" aria-hidden="true" />
@@ -85,7 +100,7 @@ export function KbPage() {
         {articles.loading && !articles.data ? (
           <Loading />
         ) : list.length === 0 ? (
-          q || scope ? (
+          q || scope || show ? (
             <EmptyState icon={<Search className="icon" />} title="No articles match" compact>
               Try other words, or widen the scope.
             </EmptyState>
@@ -138,6 +153,54 @@ export function KbPage() {
           </ul>
         )}
       </div>
+      </>}
     </>
+  );
+}
+
+function DraftList({ drafts, error, reload }: { drafts: KbDraft[] | undefined; error: Error | undefined; reload: () => void }) {
+  if (error && !drafts) return <ErrorBanner error={error} onRetry={reload} />;
+  return (
+    <div className="card">
+      {!drafts ? (
+        <Loading />
+      ) : drafts.length === 0 ? (
+        <EmptyState icon={<BookOpen className="icon" />} title="Nothing to review" compact>
+          Articles Haley writes from tickets, and her changes to yours, wait here until someone publishes them.
+        </EmptyState>
+      ) : (
+        <ul className="list article-list">
+          {drafts.map((d) => (
+            <li key={d.id}>
+              <Link to={`/kb/drafts/${d.id}`} className="list-row">
+                <span className="kind-icon" aria-hidden="true">
+                  {d.org_id ? <BookOpen className="icon-sm" /> : <Globe className="icon-sm" />}
+                </span>
+                <span style={{ minWidth: 0, flex: 1 }}>
+                  <span className="title" style={{ display: "block" }}>
+                    {d.title}
+                  </span>
+                  <span className="meta row row-wrap" style={{ gap: 6, marginTop: 3 }}>
+                    <span>{d.org_name}</span>
+                    <span>·</span>
+                    <span>{d.article_id ? "Change to an article" : "New article"}</span>
+                    {d.ticket && (
+                      <>
+                        <span>·</span>
+                        <span>from #{d.ticket.number}</span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>
+                      written <RelativeTime iso={d.updated_at} />
+                    </span>
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

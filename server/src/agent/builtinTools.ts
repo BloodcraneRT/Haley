@@ -133,7 +133,7 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
     defineTool({
       name: "save_knowledge_article",
       description:
-        "Create or update (pass id) a Markdown knowledge base article for this client: runbooks, environment documentation, resolutions. Ticket runs can author only client articles and must leave global articles unchanged. Technician tasks may use scope 'global' for procedures that apply to every client.",
+        "Create or update (pass id) a Markdown knowledge base article for this client: runbooks, environment documentation, resolutions. Ticket runs can author only client articles and must leave global articles unchanged. Technician tasks may use scope 'global' for procedures that apply to every client. Articles from tickets, global articles and changes to what a technician wrote wait for a technician to review them, and can't be found or read until then.",
       input: z.object({
         id: z.string().optional().describe("Existing article id to update"),
         title: z.string().min(3),
@@ -145,10 +145,25 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
       describe: (i) => `${i.id ? "Update" : "Create"} KB article "${i.title}"`,
       run: async ({ id, title, body, tags, scope }) => {
         if (run.ticket_id && scope === "global") throw new Error("Ticket runs can save articles only for their own client. A technician task must author global procedures.");
+        const existing = id ? store.getArticle(id) : null;
         if (id) {
-          const existing = store.getArticle(id);
           if (!existing || (existing.org_id && existing.org_id !== run.org_id)) throw new Error(`No article ${id}`);
           if (run.ticket_id && !existing.org_id) throw new Error("Ticket runs can read global articles but cannot change them.");
+        }
+        // Every later ticket can find an article and follow it, so text shaped by a ticket, text for every client and
+        // changes to a technician's words wait for a person. No setting turns this off.
+        if (run.ticket_id || (existing ? !existing.org_id || existing.edited_by !== null : scope === "global")) {
+          const draft = store.saveDraft({
+            articleId: existing?.id ?? null,
+            orgId: existing ? existing.org_id : scope === "global" ? null : run.org_id,
+            title,
+            body,
+            tags,
+            runId: run.id,
+            ticketId: run.ticket_id,
+          });
+          store.audit({ orgId: draft.org_id, actor: AGENT, action: "kb.draft_created", target: draft.id, detail: { title, articleId: draft.article_id } });
+          return { ok: true, draftId: draft.id, title, note: "Saved as a draft. A technician reviews it before anyone can find it, so don't send people to it yet." };
         }
         const article = store.saveArticle({
           id,

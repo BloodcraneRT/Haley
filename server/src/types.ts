@@ -364,6 +364,39 @@ export interface KbArticle {
   run_id: string | null;
   created_at: string;
   updated_at: string;
+  version: number;
+  /** Who wrote the current text: "haley" or a technician. */
+  updated_by: string;
+  /** The last person to write, edit or publish it; null when only Haley has. */
+  edited_by: string | null;
+  /** When a person last checked the current text; null when nobody has. */
+  reviewed_at: string | null;
+}
+
+/** An earlier copy of an article. */
+export interface KbVersion {
+  article_id: string;
+  version: number;
+  title: string;
+  body: string;
+  tags: string[];
+  author: string;
+  saved_at: string;
+}
+
+/** An article, or a change to one, that Haley wrote and a technician hasn't published. Never searched or shown to runs. */
+export interface KbDraft {
+  id: string;
+  /** The article it changes; null for a new one. */
+  article_id: string | null;
+  org_id: string | null;
+  title: string;
+  body: string;
+  tags: string[];
+  run_id: string;
+  ticket_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export type Cadence = "once" | "daily" | "weekly" | "monthly";

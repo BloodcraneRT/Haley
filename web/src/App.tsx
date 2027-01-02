@@ -19,6 +19,7 @@ const InsightReportPage = lazy(() => import("./pages/Insights").then((m) => ({ d
 const InsightsPage = lazy(() => import("./pages/Insights").then((m) => ({ default: m.InsightsPage })));
 const KbArticlePage = lazy(() => import("./pages/KbArticle").then((m) => ({ default: m.KbArticlePage })));
 const KbNewPage = lazy(() => import("./pages/KbArticle").then((m) => ({ default: m.KbNewPage })));
+const KbDraftPage = lazy(() => import("./pages/KbDraft").then((m) => ({ default: m.KbDraftPage })));
 const KbPage = lazy(() => import("./pages/Kb").then((m) => ({ default: m.KbPage })));
 const ModelsPage = lazy(() => import("./pages/Models").then((m) => ({ default: m.ModelsPage })));
 const NotFoundPage = lazy(() => import("./pages/NotFound").then((m) => ({ default: m.NotFoundPage })));
@@ -171,6 +172,7 @@ export function App() {
             <Route path="runs/:id" element={<Keyed><RunDetailPage /></Keyed>} />
             <Route path="kb" element={<KbPage />} />
             <Route path="kb/new" element={<KbNewPage />} />
+            <Route path="kb/drafts/:id" element={<Keyed><KbDraftPage /></Keyed>} />
             <Route path="kb/:id" element={<Keyed><KbArticlePage /></Keyed>} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="usage" element={<UsagePage />} />

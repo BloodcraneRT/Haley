@@ -24,13 +24,13 @@ import { aiReady, useApp } from "../lib/app-context";
 import { Avatar } from "./Avatar";
 import { Loading } from "./Feedback";
 
-function NavItem({ to, icon, children, badge, end }: { to: string; icon: ReactNode; children: ReactNode; badge?: number; end?: boolean }) {
+function NavItem({ to, icon, children, badge, badgeLabel = "awaiting approval", end }: { to: string; icon: ReactNode; children: ReactNode; badge?: number; badgeLabel?: string; end?: boolean }) {
   return (
     <NavLink to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
       {icon}
       <span>{children}</span>
       {badge ? (
-        <span className="nav-badge" aria-label={`${badge} awaiting approval`}>
+        <span className="nav-badge" aria-label={`${badge} ${badgeLabel}`}>
           {badge}
         </span>
       ) : null}
@@ -122,7 +122,7 @@ export function Layout() {
           <NavItem to="/insights" icon={<Lightbulb className="icon" aria-hidden="true" />}>
             What would Haley handle?
           </NavItem>
-          <NavItem to="/kb" icon={<BookOpen className="icon" aria-hidden="true" />}>
+          <NavItem to="/kb" icon={<BookOpen className="icon" aria-hidden="true" />} badge={stats?.kbDrafts} badgeLabel="to review">
             Knowledge base
           </NavItem>
           {admin && (

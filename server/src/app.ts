@@ -11,6 +11,7 @@ import { z } from "zod";
 import { PROVIDER_PRESETS, presetFor } from "./ai/providers.js";
 import { ModelRegistry } from "./ai/registry.js";
 import type { ChatMessage, LlmClient } from "./ai/types.js";
+import { SECRET_LIKE } from "./agent/builtinTools.js";
 import { AgentService, ApproverNotAllowedError, RunConflictError } from "./agent/runner.js";
 import { TASK_TEMPLATES, templateAvailability } from "./agent/templates.js";
 import type { HaleyConfig } from "./config.js";
@@ -68,7 +69,7 @@ import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
 import { slaFor } from "./sla.js";
 import { buildTranscript } from "./transcript.js";
-import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Integration, type Org, type Ticket } from "./types.js";
+import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
 
 export interface AppDeps {
   config: HaleyConfig;
@@ -1535,7 +1536,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   app.post("/api/kb", async (req) => {
     const input = body(articleInput, req);
-    const article = store.saveArticle({ ...input, source: "manual" });
+    const article = store.saveArticle({ ...input, source: "manual", author: actor(req) });
     store.audit({ orgId: input.orgId, actor: actor(req), action: "kb.created", target: article.id, detail: { title: article.title } });
     return article;
   });
@@ -1551,6 +1552,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       title: input.title ?? existing.title,
       body: input.body ?? existing.body,
       tags: input.tags ?? existing.tags,
+      author: actor(req),
     });
     store.audit({ orgId: existing.org_id, actor: actor(req), action: "kb.updated", target: existing.id, detail: { title: article.title } });
     return article;
@@ -1560,6 +1562,75 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const existing = store.getArticle(req.params.id);
     if (!existing || !store.deleteArticle(existing.id)) throw notFound("Article");
     store.audit({ orgId: existing.org_id, actor: actor(req), action: "kb.deleted", target: existing.id, detail: { title: existing.title } });
+    return { ok: true };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/kb/:id/versions", async (req) => {
+    if (!store.getArticle(req.params.id)) throw notFound("Article");
+    return store.listArticleVersions(req.params.id);
+  });
+
+  app.post<{ Params: { id: string; version: string } }>("/api/kb/:id/versions/:version/restore", async (req) => {
+    const existing = store.getArticle(req.params.id);
+    const earlier = existing && store.listArticleVersions(existing.id).find((v) => String(v.version) === req.params.version);
+    if (!existing || !earlier) throw notFound("Version");
+    const article = store.saveArticle({ id: existing.id, orgId: existing.org_id, title: earlier.title, body: earlier.body, tags: earlier.tags, author: actor(req) });
+    store.audit({ orgId: existing.org_id, actor: actor(req), action: "kb.restored", target: existing.id, detail: { title: article.title, version: earlier.version } });
+    return article;
+  });
+
+  app.post<{ Params: { id: string } }>("/api/kb/:id/reviewed", async (req) => {
+    const existing = store.getArticle(req.params.id);
+    if (!existing) throw notFound("Article");
+    const { version } = body(z.object({ version: z.number().int() }), req);
+    if (version !== existing.version) throw new HttpError(409, "This article changed while you were reading it. Read the new text first.");
+    store.audit({ orgId: existing.org_id, actor: actor(req), action: "kb.reviewed", target: existing.id, detail: { title: existing.title } });
+    return store.markArticleReviewed(existing.id);
+  });
+
+  const draftView = (d: KbDraft) => {
+    const ticket = d.ticket_id ? store.getTicket(d.ticket_id) : null;
+    return {
+      ...d,
+      org_name: d.org_id ? store.getOrg(d.org_id)?.name ?? "" : "Global",
+      ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null,
+    };
+  };
+
+  app.get("/api/kb-drafts", async () => store.listDrafts().map(draftView));
+
+  app.get<{ Params: { id: string } }>("/api/kb-drafts/:id", async (req) => {
+    const draft = store.getDraft(req.params.id);
+    if (!draft) throw notFound("Draft");
+    return {
+      ...draftView(draft),
+      article: draft.article_id ? store.getArticle(draft.article_id) : null,
+      possibleSecrets: draft.body.split("\n").filter((line) => SECRET_LIKE.test(line)),
+    };
+  });
+
+  // The request carries the whole text, so what's published is what the technician was looking at.
+  app.post<{ Params: { id: string } }>("/api/kb-drafts/:id/publish", async (req) => {
+    const input = body(articleInput.omit({ orgId: true }).extend({ articleVersion: z.number().int().nullable() }), req);
+    const draft = store.getDraft(req.params.id);
+    if (!draft) throw notFound("Draft");
+    const existing = draft.article_id ? store.getArticle(draft.article_id) : null;
+    if ((existing?.version ?? null) !== input.articleVersion) throw new HttpError(409, "The article changed since you opened this draft. Compare them again before publishing.");
+    const article = store.publishDraft(draft, { title: input.title, body: input.body, tags: input.tags, author: actor(req) });
+    store.audit({
+      orgId: draft.org_id,
+      actor: actor(req),
+      action: "kb.draft_published",
+      target: article.id,
+      detail: { title: article.title, draftId: draft.id, edited: input.title !== draft.title || input.body !== draft.body },
+    });
+    return article;
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/kb-drafts/:id", async (req) => {
+    const draft = store.getDraft(req.params.id);
+    if (!draft || !store.deleteDraft(draft.id)) throw notFound("Draft");
+    store.audit({ orgId: draft.org_id, actor: actor(req), action: "kb.draft_discarded", target: draft.id, detail: { title: draft.title } });
     return { ok: true };
   });
 
