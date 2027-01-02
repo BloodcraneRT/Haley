@@ -1,4 +1,5 @@
 import { targetsOf } from "../agent/policy.js";
+import { plantedText } from "../agent/plantedText.js";
 import { endDateText } from "../accessGrants.js";
 import type { Store } from "../store.js";
 import { effectiveAssurance, type Action, type Assurance } from "../types.js";
@@ -48,6 +49,11 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
   const named = action.targets ?? targetsOf(action.input);
   const targets = named.filter((t) => t.includes("@"));
   if (!action.targets || targets.length < named.length) warn(`Haley couldn't confirm whose account this ${action.risk === "read" ? "reads" : "changes"}. Check it before you approve.`);
+
+  const planted = ticket && plantedText(ticket, store.listTicketEvents(ticket.id));
+  if (planted) warn(`This ticket contains text that may be trying to instruct Haley: “${planted}” Approve this only if the requester really needs it.`);
+  const adminGroup = /"(.+)" grants admin rights/.exec(action.policy_reason)?.[1];
+  if (adminGroup && ticket && `${ticket.title}\n${ticket.description}`.toLowerCase().includes(adminGroup.toLowerCase())) warn(`${adminGroup} gives admin rights, and the ticket's own text names it. Check with someone you trust at the client that it's really wanted.`);
 
   if (ticket && ticket.channel !== "monitoring") {
     const who = ticket.requester_name || ticket.requester_email || "the requester";

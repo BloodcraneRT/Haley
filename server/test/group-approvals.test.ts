@@ -280,3 +280,42 @@ it("says on the cards what's unusual about a new account, and doesn't warn about
   expect(unsure[1].facts).toContain("warn: Haley couldn't confirm whose account this changes.");
   expect(unsure[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
 });
+
+it("asks a second time when her first answer only looked something up or tried to write", async () => {
+  const note = toolUse("add_internal_note", { note: "Waiting." });
+  const first = () => turn(toolUse("one", {}));
+  const h = await setup(first(), turn(toolUse("look", {}), note), turn(toolUse("two", {})));
+  const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+  await h.agent.settled(run.id);
+  expect([h.asked, h.ran]).toEqual([[["one", "two"]], ["look"]]);
+  expect(lastText(h.llm)).toContain("didn't name any change");
+  h.llm.push(turn(text("Done.")));
+  for (const a of h.waiting()) await h.agent.decideAction(a.id, true, "Dana");
+  await h.agent.settled(run.id);
+  expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["look", "one", "two"], "completed"]);
+  await h.app.close();
+
+  // Only once: then technicians are asked about what there is.
+  const g = await setup(first(), turn(toolUse("look", {})), turn(toolUse("look", {})));
+  const other = g.agent.startTicketRun(g.ticket.id, "Dana");
+  await g.agent.settled(other.id);
+  expect([g.asked, g.llm.requests.length]).toEqual([[["one"]], 3]);
+  await g.app.close();
+});
+
+it("doesn't lose or repeat a waiting change when the server restarts during the second question", async () => {
+  const h = await setup(turn(toolUse("one", {})), turn(toolUse("look", {})), () => new Promise<never>(() => {}));
+  const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+  await new Promise((r) => setTimeout(r, 30));
+  expect([h.asked, h.llm.requests.length]).toEqual([[], 3]);
+  void h.agent.stop(0);
+  const next = h.service();
+  next.recoverInterrupted();
+  await next.settled(run.id);
+  expect([h.asked, h.waiting().length]).toEqual([[["one"]], 1]);
+  h.llm.push(turn(text("Done.")));
+  await next.decideAction(h.waiting()[0].id, true, "Dana");
+  await next.settled(run.id);
+  expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["look", "one"], "completed"]);
+  await h.app.close();
+});

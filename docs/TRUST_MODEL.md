@@ -127,6 +127,8 @@ Haley can run on Claude, OpenAI, Azure OpenAI, Gemini, Mistral, open-weight mode
 
 Ticket text, emails and chat messages come from end users. Haley treats them as data, but the defense doesn't rely on the model behaving:
 - Customer changes are gated by the policy above, whatever the model has been talked into.
+- When a ticket contains text that may be trying to instruct Haley ("ignore your instructions", "system notice to the assistant", "don't mention it in your reply"), **every change on that ticket waits for a technician**, in every mode. The card starts with a warning that quotes the text, and Haley is told about it too. It matches common wording in the ticket and the requester's messages only, not in attachments or in what tools return, so a ticket without the warning isn't proven clean.
+- When someone is to be added to an admin group that the ticket's own text names, the card says so.
 - Credentials never enter the model's context.
 - Tools only reach the ticket's own client.
 - The SyncroMSP webhook isn't signed by Syncro, so a delivery is only a nudge.

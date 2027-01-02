@@ -20,7 +20,21 @@ export interface InboundEmail {
   dmarc?: string;
   dkim?: string;
   spf?: string;
+  /** The Auto-Submitted and Precedence headers, when the provider passes them on. */
+  autoSubmitted?: string;
+  precedence?: string;
 }
+
+/** Not after "Re:": then a person is writing about an automatic reply. */
+const AUTOMATIC_SUBJECT = /^\s*(automatic reply|auto(?:matic)?[- ]?(?:reply|response)|out[- ]of[- ](?:the[- ])?office|automatische antwort|abwesenheitsnotiz|réponse automatique|respuesta automática|risposta automatica|autosvar|automatisch antwoord)\b/i;
+const AWAY = /^\W*(?:(?:hi|hello|hey|dear|good (?:morning|afternoon|day))\b[^.!?\n]{0,40}\s+)?(?:(?:thank you|thanks) for (?:your|the) (?:e-?mail|message)[^.!?]{0,40}[.!,]?\s+)?(?:please note that )?(?:i am|i'm|i’m|i will be|i'll be|i’ll be) (?:currently |now |away and )?(?:out of (?:the )?office|on (?:annual |parental |maternity |vacation )?leave|on vacation|on holiday)\b/i;
+
+/** Mail a mailbox sent by itself. Mailing lists mark what people write as "list" or "bulk", so those don't count. */
+export const isAutomaticEmail = (mail: Pick<InboundEmail, "subject" | "autoSubmitted" | "precedence">): boolean =>
+  (Boolean(mail.autoSubmitted?.trim()) && !/^no\b/i.test(mail.autoSubmitted!.trim())) || /^auto[_-]?reply$/i.test(mail.precedence?.trim() ?? "") || AUTOMATIC_SUBJECT.test(mail.subject);
+
+/** Reads like an out-of-office reply. A person may also open this way, so it's only used to not press for an answer. */
+export const readsLikeAway = (text: string): boolean => AWAY.test(text);
 
 const domainOf = (address: string) => address.split("@")[1]?.toLowerCase() ?? "";
 

@@ -182,7 +182,7 @@ export class ChannelHub implements ReplyDelivery {
    */
   appendToTicket(
     ticket: Ticket,
-    msg: { channel: TicketChannel; author: string; email: string | null; assurance: Assurance; text: string; attachmentIds?: string[] },
+    msg: { channel: TicketChannel; author: string; email: string | null; assurance: Assurance; text: string; automatic?: boolean; attachmentIds?: string[] },
   ): InboundResult {
     if (!this.runs) throw new Error("ChannelHub is not attached to the agent");
     const org = this.store.getOrg(ticket.org_id);
@@ -194,12 +194,14 @@ export class ChannelHub implements ReplyDelivery {
       senderEmail: msg.email,
       assurance: msg.assurance,
       ...(msg.attachmentIds?.length ? { attachments: msg.attachmentIds.length } : {}),
+      ...(msg.automatic ? { automatic: true } : {}),
       ...(!trusted ? { untrustedContinuation: true } : {}),
     });
     // Linked to the message, so files from an untrusted sender stay out of Haley's runs like their text does.
     if (msg.attachmentIds?.length) this.store.linkAttachments(msg.attachmentIds, comment.id);
     // PSA comments still belong on the technician timeline, but must not enter owner-authorized runs.
-    if (!trusted) return { ticketId: ticket.id, ticketNumber: ticket.number, created: false, runId: null };
+    // Answering an out-of-office reply would only bring the next one.
+    if (!trusted || msg.automatic) return { ticketId: ticket.id, ticketNumber: ticket.number, created: false, runId: null };
     // A frustrated requester saying Haley's fix didn't hold goes to a person rather than a second attempt.
     const flagged = this.store.getTicket(ticket.id);
     if (
@@ -260,10 +262,11 @@ export class ChannelHub implements ReplyDelivery {
     const files = msg.attachments ?? [];
     const text = msg.text.trim() || (files.length ? `(Sent ${files.length} attachment${files.length === 1 ? "" : "s"}: ${files.map((f) => f.filename).join(", ")})` : "");
 
-    if (ticket && this.canContinue(ticket, sender.email, sender.assurance)) {
+    // An automatic reply belongs with its ticket even when nobody can vouch for it: a ticket of its own would be answered.
+    if (ticket && (msg.automatic || this.canContinue(ticket, sender.email, sender.assurance))) {
       // Stored first (PDF text takes a moment), then tied to the message once it's recorded.
       const stored = files.length ? await storeAttachments(this.store, { ticketId: ticket.id, eventId: null, source: msg.channel, files }) : [];
-      return this.appendToTicket(ticket, { channel: msg.channel, author, email: sender.email, assurance: sender.assurance, text, attachmentIds: stored.map((a) => a.id) });
+      return this.appendToTicket(ticket, { channel: msg.channel, author, email: sender.email, assurance: sender.assurance, text, automatic: msg.automatic, attachmentIds: stored.map((a) => a.id) });
     }
 
     const flooding =

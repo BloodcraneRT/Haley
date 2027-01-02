@@ -59,6 +59,7 @@ export function testConfig(overrides: Partial<HaleyConfig> = {}): HaleyConfig {
     modelRetryMs: [],
     // Scripted models would need a step for it. Its own tests turn it on.
     groupApprovals: false,
+    replyReminder: false,
     ...overrides,
   };
 }

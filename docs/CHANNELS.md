@@ -34,6 +34,8 @@ The `x-haley-hook-secret` header works instead of `?key=`. Map the provider's pa
 
 `dmarc`, `dkim` and `spf` are also accepted as separate fields.
 
+**Automatic replies.** Pass the `Auto-Submitted` and `Precedence` headers as `"autoSubmitted"` and `"precedence"` if your provider gives them. An out-of-office reply is then kept on its ticket, but it doesn't reopen the ticket or start Haley, so two mailboxes can't answer each other forever. Without the headers, Haley goes by common subjects such as "Automatic reply:".
+
 **Attachments.** Add `"attachments": [{ "filename": "error.png", "contentType": "image/png", "content": "<base64>" }]`. Every relay listed above gives you the file content, as base64 or multipart; convert it to base64. The email route accepts bodies up to 25 MB. See [Attachments](#attachments) for what Haley reads.
 
 - **Routing:** the sender's domain is matched to a client's primary domain or its extra email domains.
