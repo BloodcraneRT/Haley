@@ -86,6 +86,8 @@ export function TicketDetailPage() {
   const { toast, refreshStats } = useApp();
   const detail = usePoll(() => api.ticket(id), [id], (d) => (d?.runs.some((r) => isRunActive(r.status)) ? 2000 : 15_000));
   const [starting, setStarting] = useState<RunMode | null>(null);
+  const [closeCheck, setCloseCheck] = useState<{ patch: TicketPatch; result: QaResult } | null>(null);
+  const [closing, setClosing] = useState(false);
 
   if (detail.error instanceof ApiError && detail.error.status === 404) {
     return (
@@ -120,9 +122,6 @@ export function TicketDetailPage() {
       void detail.reload();
     }
   };
-
-  const [closeCheck, setCloseCheck] = useState<{ patch: TicketPatch; result: QaResult } | null>(null);
-  const [closing, setClosing] = useState(false);
 
   const patchTicket = async (patch: TicketPatch) => {
     // Resolving or closing runs the checks first; a failed check never blocks the technician.
