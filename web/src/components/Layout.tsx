@@ -22,6 +22,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { aiReady, useApp } from "../lib/app-context";
 import { Avatar } from "./Avatar";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { Loading } from "./Feedback";
 
 function NavItem({ to, icon, children, badge, badgeLabel = "awaiting approval", end }: { to: string; icon: ReactNode; children: ReactNode; badge?: number; badgeLabel?: string; end?: boolean }) {
@@ -210,9 +211,11 @@ export function Layout() {
           </div>
         )}
         <main id="main" className="content" tabIndex={-1}>
-          <Suspense fallback={<Loading label="Loading page…" />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={<Loading label="Loading page…" />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>
