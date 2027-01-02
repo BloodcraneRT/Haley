@@ -1,3 +1,4 @@
+import type { FixChecks } from "./fixChecks.js";
 import type { AgentService } from "./agent/runner.js";
 import type { PsaSync } from "./psa/sync.js";
 import { slaFor } from "./sla.js";
@@ -42,6 +43,8 @@ export class Scheduler {
     private readonly alerts: AlertTickets | null = null,
     /** Sends the one reminder for approvals left waiting (when the workspace turns reminders on). */
     private readonly reminders: { remind(nowMs: number): void } | null = null,
+    /** Finds out whether scripts and device actions worked. */
+    private readonly fixChecks: FixChecks | null = null,
   ) {}
 
   start(intervalMs = 30_000): void {
@@ -66,6 +69,7 @@ export class Scheduler {
       // Attachment retention (a cheap delete; 0 keeps them forever).
       const keepDays = this.store.getHelpdeskSettings().attachmentRetentionDays;
       if (keepDays > 0) this.store.purgeAttachmentsBefore(new Date(nowMs - keepDays * 86_400_000).toISOString());
+      if (this.fixChecks) await this.fixChecks.poll(nowMs);
       if (this.psa) await this.psa.syncAll();
       if (this.alerts) await this.alerts.poll(nowMs);
     } finally {

@@ -1,11 +1,29 @@
 import { z } from "zod";
-import type { Risk } from "../types.js";
+import type { FixState, Risk } from "../types.js";
 
 export interface ToolContext {
   orgId: string;
   runId: string;
   ticketId: string | null;
 }
+
+export interface FixOutcome {
+  state: FixState;
+  /** One sentence for technicians and Haley, in Haley's words. */
+  detail: string;
+  /** What the device printed, if the system returns it. Cleaned before it's stored. */
+  output?: string;
+}
+
+/** How to find out what became of a change that finishes after its API call returns. */
+export type FixVerify<I = any> =
+  | {
+      /** Read just before the change and stored, so a newer result can be told from an old one. Must be JSON. */
+      before: (input: I) => Promise<unknown>;
+      look: (before: any) => Promise<FixOutcome>;
+      giveUpMinutes: number;
+    }
+  | { /** Why this system can't tell us, as a sentence. */ unavailable: string };
 
 /**
  * A capability Haley's agent can call. Connectors and built-ins both produce these;
@@ -31,6 +49,8 @@ export interface HaleyTool<I = any> {
   rail?: "technician_only" | "self_only";
   /** Extra check on the actual input; returns a reason when the call must wait for a technician. */
   guard?: (input: I) => Promise<string | null>;
+  /** For changes that finish later (a script, a restart): how Haley's server checks the outcome. */
+  verify?: FixVerify<I>;
   run: (input: I, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -44,6 +64,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   resolveTargets?: (input: z.infer<S>) => Promise<string[]>;
   rail?: "technician_only" | "self_only";
   guard?: (input: z.infer<S>) => Promise<string | null>;
+  verify?: FixVerify<z.infer<S>>;
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown>;
 }): HaleyTool<z.infer<S>> {
   return tool as HaleyTool<z.infer<S>>;

@@ -2,7 +2,7 @@ import type { LlmClient } from "./ai/types.js";
 import { ticketContext } from "./agent/prompts.js";
 import { HALEY_TIME_MARK, type PsaAdapter, type PsaConnection } from "./psa/types.js";
 import type { Store } from "./store.js";
-import type { Ticket, TicketEvent } from "./types.js";
+import type { FixCheck, Ticket, TicketEvent } from "./types.js";
 
 /** A message from the requester (or someone else on their side) that arrived on a channel or from the PSA. */
 export const isCustomerMessage = (e: TicketEvent) => e.kind === "comment" && Boolean(e.meta.channel) && !e.meta.fromTechnician;
@@ -14,7 +14,7 @@ export const isRealReply = (e: TicketEvent) => e.kind === "reply" && !e.meta.aut
 const PROMISE = /\b(i'?ll|i will|we'?ll|we will)\b[^.?!]{0,80}\b(today|tonight|tomorrow|this (morning|afternoon|evening|week)|next week|monday|tuesday|wednesday|thursday|friday|shortly|later|soon|by \d|in \d+ (minutes?|hours?|days?)|follow[- ]?up|get back to you|check back)\b/i;
 
 export interface QaIssue {
-  code: "no_reply" | "no_resolution_note" | "unkept_promise" | "no_psa_time" | "psa_time_unchecked" | "model";
+  code: "no_reply" | "no_resolution_note" | "unkept_promise" | "no_psa_time" | "psa_time_unchecked" | "fix_failed" | "fix_unconfirmed" | "model";
   /** Warnings block closing in "require" mode; hints never do. */
   level: "warning" | "hint";
   text: string;
@@ -30,7 +30,7 @@ export interface QaResult {
  * Checks a ticket before a technician closes it: is the requester answered, is there a note saying what fixed
  * it, and was any promised follow-up done. Free and deterministic.
  */
-export function qaChecks(ticket: Ticket, events: TicketEvent[]): QaIssue[] {
+export function qaChecks(ticket: Ticket, events: TicketEvent[], fixes: FixCheck[] = []): QaIssue[] {
   const visible = events.filter((e) => !e.meta.sandbox);
   const issues: QaIssue[] = [];
   const lastCustomer = [...visible].reverse().find(isCustomerMessage);
@@ -60,6 +60,12 @@ export function qaChecks(ticket: Ticket, events: TicketEvent[]): QaIssue[] {
       issues.push({ code: "unkept_promise", level: "hint", text: `The last reply promised “${quote.slice(0, 120)}”. Check it was done.` });
     }
   }
+
+  // The newest outcome counts: an earlier failure that a later change put right is no longer a problem.
+  const fix = fixes.at(-1);
+  if (fix?.state === "failed") issues.push({ code: "fix_failed", level: "warning", text: `Haley's last change failed: ${fix.description}.` });
+  else if (fix?.state === "pending") issues.push({ code: "fix_unconfirmed", level: "hint", text: `Haley is still checking whether this worked: ${fix.description}.` });
+  else if (fix?.state === "unclear") issues.push({ code: "fix_unconfirmed", level: "hint", text: `Haley couldn't confirm that this worked: ${fix.description}.` });
   return issues;
 }
 
@@ -108,7 +114,7 @@ Each issue is one short sentence a technician can act on. Don't repeat the ticke
 /** The deterministic checks plus, when the workspace turns it on, one model call. Model failures are ignored. */
 export async function qaReview(deps: { store: Store; llm: LlmClient | null }, ticket: Ticket, useModel: boolean): Promise<QaResult> {
   const events = deps.store.listTicketEvents(ticket.id);
-  const issues = qaChecks(ticket, events);
+  const issues = qaChecks(ticket, events, deps.store.listFixChecks({ ticketId: ticket.id }));
   if (!useModel || !deps.llm) return { issues, modelChecked: false };
   try {
     const response = await deps.llm.create({

@@ -50,6 +50,7 @@ import { registerHooks } from "./routes/hooks.js";
 import { registerM365Onboarding } from "./routes/m365Onboarding.js";
 import { registerMemoryRoutes } from "./routes/memories.js";
 import { registerTechnicianRoutes } from "./routes/technicians.js";
+import { FixChecks } from "./fixChecks.js";
 import { psaTimeIssues, qaChecks, qaReview } from "./qa.js";
 import { policyRuleInput } from "./policyRuleSchema.js";
 import { FrustrationDetector } from "./frustration.js";
@@ -232,7 +233,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   agent.attachApprovalEvents(approvalNotifier);
   store.onTicketStatusChanged((ticket, from, who) => approvalNotifier.escalated(ticket, from, who));
   const alertTickets = new AlertTickets(store, agent, [syncroAlertSource(fetchImpl), sentinelOneAlertSource(fetchImpl)]);
-  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier);
+  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor));
 
   const withSla = (ticket: Ticket, org: Org | null | undefined) => ({ ...ticket, sla: org ? slaFor(ticket, org.settings.sla) : null });
 
@@ -772,7 +773,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const closing = (changes.status === "resolved" || changes.status === "closed") && current.status !== changes.status;
     if (closing) {
       const mode = store.getHelpdeskSettings().qaBeforeClose;
-      const blocking = mode === "off" ? [] : qaChecks(current, store.listTicketEvents(current.id)).filter((i) => i.level === "warning");
+      const blocking = mode === "off" ? [] : qaChecks(current, store.listTicketEvents(current.id), store.listFixChecks({ ticketId: current.id })).filter((i) => i.level === "warning");
       if (mode === "require" && blocking.length && !qaOverride) {
         throw new HttpError(409, `Before you close: ${blocking.map((i) => i.text).join(" ")} Add a reason to close anyway.`);
       }

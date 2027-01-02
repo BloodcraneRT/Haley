@@ -7,7 +7,9 @@ import type {
   M365Device,
   M365DeviceAction,
   M365Group,
+  M365ActionResult,
   M365Remediation,
+  M365RemediationState,
   M365RoleHolder,
   M365Sku,
   M365User,
@@ -305,6 +307,25 @@ export class GraphM365Api implements M365Api {
     await this.call("POST", `${GRAPH_BETA}/deviceManagement/managedDevices/${encodeURIComponent(deviceId)}/initiateOnDemandProactiveRemediation`, {
       scriptPolicyId: remediationId,
     });
+  }
+
+  async remediationState(deviceId: string, remediationId: string): Promise<M365RemediationState | null> {
+    // The list has no documented filter by device, so the device is matched here.
+    const path = `${GRAPH_BETA}/deviceManagement/deviceHealthScripts/${encodeURIComponent(remediationId)}/deviceRunStates?$expand=managedDevice($select=id)`;
+    const mine = (await this.list<Json>(path, 5000)).find((s) => s.managedDevice?.id === deviceId);
+    if (!mine) return null;
+    return {
+      updatedAt: mine.lastStateUpdateDateTime ?? "",
+      detection: mine.detectionState ?? "unknown",
+      remediation: mine.remediationState ?? "unknown",
+      output: mine.postRemediationDetectionScriptOutput || mine.preRemediationDetectionScriptOutput || "",
+      error: mine.remediationScriptError || mine.postRemediationDetectionScriptError || mine.preRemediationDetectionScriptError || "",
+    };
+  }
+
+  async deviceActionResults(deviceId: string): Promise<M365ActionResult[]> {
+    const d = await this.call("GET", `/deviceManagement/managedDevices/${encodeURIComponent(deviceId)}?$select=id,deviceActionResults`);
+    return ((d.deviceActionResults ?? []) as Json[]).map((a) => ({ name: a.actionName ?? "", state: a.actionState ?? "none", startedAt: a.startDateTime ?? "" }));
   }
 
   async listPrivilegedUsers(): Promise<M365RoleHolder[]> {

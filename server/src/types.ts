@@ -323,6 +323,33 @@ export interface Action {
   decided_at: string | null;
   executed_at: string | null;
   created_at: string;
+  /** What became of a change that finishes after its API call returned; null for everything else. */
+  check: Pick<FixCheck, "state" | "detail" | "output" | "settled_at"> | null;
+}
+
+/**
+ * fixed: the system itself reports the problem gone. finished: the change completed, which doesn't prove the
+ * user's problem is gone. unclear: nobody can tell, so ask.
+ */
+export type FixState = "pending" | "fixed" | "finished" | "failed" | "unclear";
+
+export interface FixCheck {
+  action_id: string;
+  org_id: string;
+  ticket_id: string | null;
+  run_id: string;
+  tool: string;
+  description: string;
+  /** What the tool read just before the change, to tell this outcome from an earlier one. */
+  before_state: unknown;
+  state: FixState;
+  detail: string;
+  /** Script output: untrusted, shortened, with lines that look like credentials dropped. */
+  output: string;
+  created_at: string;
+  next_look_at: string | null;
+  give_up_at: string;
+  settled_at: string | null;
 }
 
 export interface KbArticle {
