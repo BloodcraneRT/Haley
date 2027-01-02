@@ -173,6 +173,7 @@ it("sends what was proposed to the technicians after a restart in between", asyn
 it("never changes whoever already has a new account's address", async () => {
   const email = "alex.wilber@contoso.example";
   const create = () => toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: email });
+  const unnamed = () => toolUse("m365_create_user", { userPrincipalName: email });
   const add = () => toolUse("m365_add_group_member", { user: email, group: "VPN Users" });
   const rule = { name: "r", enabled: true, risks: [], targets: [], departments: [], requesters: [], approvers: [], minAssurance: "directory" as const };
   const waits = { ...rule, id: "r1", tools: ["m365_create_user"], effect: "approve" as const };
@@ -183,6 +184,9 @@ it("never changes whoever already has a new account's address", async () => {
     // Making it runs by itself and fails.
     [[], [turn(create(), add()), turn(text("Done."))], ["failed"]],
     [[], [turn(add(), create()), turn(text("Done."))], ["failed"]],
+    // Its input is wrong, so it never gets as far as running.
+    [[], [turn(add(), unnamed()), turn(text("Done."))], []],
+    [[], [turn(unnamed(), add()), turn(text("Done."))], []],
   ] as const) {
     const { app, store, agent } = await makeApp(new ScriptedLlm(...steps, turn(text("Done."))), { groupApprovals: true });
     await app.inject({ method: "POST", url: "/api/demo" });
