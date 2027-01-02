@@ -70,8 +70,11 @@ describe("step-up verification", () => {
     const page = await app.inject({ url: `/s/${token}` });
     expect(page.headers["content-type"]).toContain("text/html");
     expect(page.body).not.toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
+    // Sent isn't received: it may expire unopened.
+    expect(store.listUndeliveredSecrets(ticket.id).map((a) => a.id)).toEqual([reset.id]);
     const revealed = await app.inject({ method: "POST", url: `/s/${token}/reveal` });
     expect(revealed.json().items.map((i: { value: string }) => i.value)).toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
+    expect(store.listUndeliveredSecrets(ticket.id)).toEqual([]);
     expect((await app.inject({ method: "POST", url: `/s/${token}/reveal` })).statusCode).toBe(410);
     expect(store.listAudit().map((a) => a.action)).toEqual(expect.arrayContaining(["verification.code_sent", "verification.approved", "secret.link_viewed"]));
   });

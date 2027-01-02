@@ -815,6 +815,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     }
     const ticket = store.updateTicket(req.params.id, changes as never, actor(req));
     if (!ticket) throw notFound("Ticket");
+    if (changes.status === "closed") store.settleHandovers(ticket.id);
     if (changes.assignee !== undefined && changes.assignee !== current.assignee) {
       store.audit({ orgId: current.org_id, actor: actor(req), action: "ticket.assigned", target: current.id, detail: { from: current.assignee, to: changes.assignee } });
     }

@@ -457,9 +457,11 @@ const MIGRATIONS: string[] = [
    UPDATE actions SET started_at = COALESCE(decided_at, created_at) WHERE status = 'approved';
    ALTER TABLE runs ADD COLUMN restarts INTEGER NOT NULL DEFAULT 0;`,
   // 27: what still has to reach the requester: credentials, and replies that couldn't be sent. Older ones count as done.
+  // Also the accounts each change affects, for approval cards.
   `ALTER TABLE actions ADD COLUMN handed_over_at TEXT;
    UPDATE actions SET handed_over_at = COALESCE(executed_at, created_at) WHERE secrets_sealed IS NOT NULL;
-   ALTER TABLE tickets ADD COLUMN untold_since TEXT;`,
+   ALTER TABLE tickets ADD COLUMN untold_since TEXT;
+   ALTER TABLE actions ADD COLUMN targets TEXT;`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

@@ -732,13 +732,19 @@ export class Store {
     return this.db.prepare("UPDATE actions SET handed_over_at = ? WHERE id = ? AND secrets_sealed IS NOT NULL AND handed_over_at IS NULL").run(now(), actionId).changes > 0;
   }
 
+  /** A technician closed the ticket, which is their word that nothing is left to pass on. */
+  settleHandovers(ticketId: string): void {
+    for (const secret of this.listUndeliveredSecrets(ticketId)) this.markHandedOver(secret.id);
+    this.db.prepare("UPDATE tickets SET untold_since = NULL WHERE id = ?").run(ticketId);
+  }
+
   /** Changes whose credentials nobody has given to their owner yet, oldest first. */
   listUndeliveredSecrets(ticketId?: string): Action[] {
     return (
       this.db
         .prepare(
-          `SELECT a.* FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN tickets t ON t.id = r.ticket_id
-             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL AND COALESCE(t.status, '') != 'closed'
+          `SELECT a.* FROM actions a JOIN runs r ON r.id = a.run_id
+             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL
                ${ticketId ? "AND r.ticket_id = ?" : ""} ORDER BY a.created_at, a.rowid`,
         )
         .all(...(ticketId ? [ticketId] : [])) as Row[]
@@ -747,7 +753,7 @@ export class Store {
 
   /** Tickets with a reply that reached nobody, longest waiting first. */
   listUntoldTickets(): Ticket[] {
-    return (this.db.prepare("SELECT * FROM tickets WHERE untold_since IS NOT NULL AND status != 'closed' ORDER BY untold_since").all() as Row[]).map((r) => this.toTicket(r));
+    return (this.db.prepare("SELECT * FROM tickets WHERE untold_since IS NOT NULL ORDER BY untold_since").all() as Row[]).map((r) => this.toTicket(r));
   }
 
   mergeEventMeta(eventId: string, meta: Record<string, unknown>): Record<string, unknown> {
@@ -1511,12 +1517,13 @@ export class Store {
     policyReason?: string;
     approvers?: string[];
     private?: boolean;
+    targets?: string[] | null;
   }): Action {
     const id = newId("act");
     this.db
       .prepare(
-        `INSERT INTO actions (id, run_id, org_id, tool_use_id, tool, input, risk, description, rationale, status, policy_reason, approvers, private, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO actions (id, run_id, org_id, tool_use_id, tool, input, risk, description, rationale, status, policy_reason, approvers, private, targets, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1532,6 +1539,7 @@ export class Store {
         input.policyReason ?? "",
         json(input.approvers ?? []),
         input.private ? 1 : 0,
+        input.targets ? json(input.targets) : null,
         now(),
       );
     return this.getAction(id)!;
@@ -1670,6 +1678,7 @@ export class Store {
       decided_at: (row.decided_at as string) ?? null,
       executed_at: (row.executed_at as string) ?? null,
       started_at: (row.started_at as string) ?? null,
+      targets: parse<string[] | null>(row.targets, null),
       handed_over_at: (row.handed_over_at as string) ?? null,
       created_at: row.created_at as string,
       check: this.actionCheck(row.id as string),
@@ -2314,9 +2323,9 @@ export class Store {
       ),
       handovers: one(
         `SELECT COUNT(*) AS n FROM (
-           SELECT COALESCE(r.ticket_id, r.id) AS owner FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN tickets t ON t.id = r.ticket_id
-             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL AND COALESCE(t.status, '') != 'closed'
-           UNION SELECT id FROM tickets WHERE untold_since IS NOT NULL AND status != 'closed')`,
+           SELECT COALESCE(r.ticket_id, r.id) AS owner FROM actions a JOIN runs r ON r.id = a.run_id
+             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL
+           UNION SELECT id FROM tickets WHERE untold_since IS NOT NULL)`,
       ),
       kbArticles: one("SELECT COUNT(*) AS n FROM kb_articles"),
       kbDrafts: one("SELECT COUNT(*) AS n FROM kb_drafts"),

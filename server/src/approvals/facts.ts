@@ -31,8 +31,10 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
   if (!run || !org) return [];
   const facts: ApprovalFact[] = [];
   const warn = (text: string) => facts.push({ level: "warn", text });
-  // Only addresses: an id or a device name doesn't say whose it is.
-  const targets = targetsOf(action.input).filter((t) => t.includes("@"));
+  // The accounts the system resolved, since a model may name one by id. An id that wasn't resolved doesn't say whose it is.
+  const named = action.targets ?? targetsOf(action.input);
+  const targets = named.filter((t) => t.includes("@"));
+  if (!action.targets || targets.length < named.length) warn("Haley couldn't confirm whose account this changes. Check it before you approve.");
 
   if (ticket && ticket.channel !== "monitoring") {
     const who = ticket.requester_name || ticket.requester_email || "the requester";

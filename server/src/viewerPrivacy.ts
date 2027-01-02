@@ -35,7 +35,7 @@ export class ViewerPrivacy {
 
   action<A extends Action>(a: A): A {
     if (!this.hides(a.run_id)) return a;
-    return { ...a, input: {}, description: a.tool, rationale: "", result: null, decision_note: null, check: a.check && { ...a.check, output: "" } };
+    return { ...a, input: {}, targets: null, description: a.tool, rationale: "", result: null, decision_note: null, check: a.check && { ...a.check, output: "" } };
   }
 
   events(ticketId: string, events: TicketEvent[]): TicketEvent[] {

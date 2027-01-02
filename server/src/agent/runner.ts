@@ -622,6 +622,7 @@ export class AgentService {
         status: decision.outcome === "approve" ? "pending_approval" : decision.outcome === "block" ? "blocked" : "approved",
         policyReason: decision.reason,
         private: tool.private,
+        targets: decision.affects,
         approvers: decision.outcome === "approve" ? decision.approvers : [],
       });
       if (decision.outcome === "run") {
@@ -683,10 +684,12 @@ export class AgentService {
   }
 
   /** Rechecks current client policy after every asynchronous safety lookup, including approval resumes. */
-  private async policyFor(run: Run, tool: HaleyTool, input: unknown, tools: Map<string, HaleyTool>): Promise<Decision> {
+  private async policyFor(run: Run, tool: HaleyTool, input: unknown, tools: Map<string, HaleyTool>): Promise<Decision & { affects: string[] | null }> {
     this.assertNotPaused(this.requireOrg(run.org_id));
     let targetCheckFailure: string | null = null;
+    let confirmed = true;
     const targets = tool.resolveTargets ? await tool.resolveTargets(input).catch((err) => {
+      confirmed = false;
       targetCheckFailure = `Couldn't confirm the affected account (${errorMessage(err)}); a technician must review.`;
       return targetsOf(input);
     }) : targetsOf(input);
@@ -723,7 +726,7 @@ export class AgentService {
         decision = { outcome: "block", reason: `Identity verification failed on this ticket (possible impersonation), so Haley can't ${privateRead ? "look this up" : "change anything"} here.` };
       }
     }
-    return decision;
+    return { ...decision, affects: confirmed ? targets : null };
   }
 
   private async execute(run: Run, action: Action, tool: HaleyTool, input: unknown): Promise<ToolResult> {
@@ -761,6 +764,7 @@ export class AgentService {
       }
       this.store.finishAction(action.id, { status: "executed", result: output ?? { ok: true }, secrets });
       if (handedOver) this.store.markHandedOver(action.id);
+      else if (secrets && run.ticket_id) this.reopenForHandover(run.ticket_id);
       if (changesCustomer) {
         this.store.audit({ orgId: run.org_id, actor: AGENT, action: "action.executed", target: action.id, detail: { tool: tool.name, input } });
         if (run.ticket_id) {
@@ -783,6 +787,12 @@ export class AgentService {
       }
       return { content: `Error: ${message}`, is_error: true };
     }
+  }
+
+  /** Haley may have set the status before the change that left credentials to pass on. */
+  private reopenForHandover(ticketId: string) {
+    const status = this.store.getTicket(ticketId)?.status;
+    if (status === "resolved" || status === "waiting_on_customer") this.store.setTicketStatus(ticketId, "in_progress", AGENT);
   }
 
   /** Has the server find out what became of a change that finishes later, and tells Haley it isn't known yet. */
@@ -827,7 +837,8 @@ export class AgentService {
       ? `Here's the BitLocker recovery key for your device ${secrets.device ?? ""}. Type it at the recovery screen, matching the key ID shown there:`
       : `Here are your sign-in details for ${self}:`;
     const result = await this.delivery.deliverSecret(ticket, heading, secrets, action.id);
-    sent(result.delivered);
+    // A one-time link only counts once its owner opened it (see routes/secretLinks.ts).
+    sent(result.delivered && !result.unopened);
     this.store.addTicketEvent(
       ticket.id,
       "action",

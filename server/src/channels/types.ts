@@ -5,6 +5,8 @@ export interface DeliveryResult {
   delivered: boolean;
   /** Where it went ("Slack thread", "email to megan@…") or why it didn't go anywhere. */
   detail: string;
+  /** It went out as a one-time link that nobody has opened yet. */
+  unopened?: boolean;
 }
 
 /** Sends messages back to end users on the channel their ticket came from. */

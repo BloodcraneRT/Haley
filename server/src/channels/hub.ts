@@ -107,7 +107,7 @@ export class ChannelHub implements ReplyDelivery {
             ticket,
             `${heading}\n\nOpen this link within ${SECRET_LINK_TTL_MS / 60_000} minutes to see it. It works once:\n${this.publicUrl}/s/${token}\n\nIf you didn't ask for this, reply to this email right away.`,
           );
-          return sent.delivered ? { delivered: true, detail: `One-time link emailed to ${ticket.requester_email}` } : sent;
+          return sent.delivered ? { delivered: true, unopened: true, detail: `One-time link emailed to ${ticket.requester_email}` } : sent;
         } catch (err) {
           return { delivered: false, detail: `Emailing the one-time link failed: ${err instanceof Error ? err.message : String(err)}` };
         }

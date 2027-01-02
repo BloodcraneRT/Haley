@@ -59,6 +59,11 @@ export function registerHandovers(app: FastifyInstance, { store, actor, viewerPr
       const ticketId = store.getRun(action.run_id)?.ticket_id;
       if (ticketId) store.addTicketEvent(ticketId, "action", actor(req), `Handed over the credentials: ${action.description}`, { handedOver: true, actionId: action.id });
       store.audit({ orgId: action.org_id, actor: actor(req), action: "secret.handed_over", target: action.id });
+      // The requester already confirmed the fix, so this was all that kept the ticket open.
+      const ticket = ticketId ? store.getTicket(ticketId) : null;
+      if (ticket?.status === "resolved" && ticket.resolution_confirmed_at && !ticket.untold_since && !store.listUndeliveredSecrets(ticket.id).length) {
+        store.updateTicket(ticket.id, { status: "closed" }, actor(req));
+      }
     }
     return { ok: true };
   });

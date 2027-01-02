@@ -186,7 +186,9 @@ export function registerStatusPage(app: FastifyInstance, deps: { store: Store; h
       if (ticket.status === "resolved" && !ticket.resolution_confirmed_at) {
         const who = ticket.requester_name || ticket.requester_email || "Requester";
         const resolvedAt = ticket.resolved_at;
-        store.updateTicket(ticket.id, { status: "closed" }, who);
+        // They're reading the replies here. A password nobody gave its owner still keeps the ticket open for a technician.
+        store.recordReply(ticket.id, true);
+        if (!store.listUndeliveredSecrets(ticket.id).length) store.updateTicket(ticket.id, { status: "closed" }, who);
         store.markResolutionConfirmed(ticket.id, new Date().toISOString(), resolvedAt ?? undefined);
         store.addTicketEvent(ticket.id, "action", who, "Confirmed it's fixed on the status page.", { resolutionConfirmed: true, statusPage: true });
         store.audit({ orgId: ticket.org_id, actor: "requester", action: "ticket.resolution_confirmed", target: ticket.id, detail: { via: "status_page" } });

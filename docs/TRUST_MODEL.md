@@ -188,7 +188,7 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 
 ## What a technician sees before approving
 
-- **The record comes first.** Every approval, in the dashboard, Slack and Teams, lists what the record says: whether anyone verified the requester, whether the change is to someone else's account, whether it's a protected account, and whether someone's approval is only mentioned. These come from stored facts (`approvals/facts.ts`), so nothing the model writes can change them.
+- **The record comes first.** Every approval, in the dashboard, Slack and Teams, lists what the record says: whether anyone verified the requester, whether the change is to someone else's account, whether it's a protected account, and whether someone's approval is only mentioned. Whose account it is comes from the client's system, even when Haley named it by id, and the card says so when that couldn't be confirmed. These come from stored facts (`approvals/facts.ts`), so nothing the model writes can change them.
 - **Haley's explanation comes after,** marked as not checked. A model can call a requester "verified" when they aren't.
 - **Limits.** Spotting a mentioned approval is a word match, so it can miss one or warn without need.
 
@@ -196,7 +196,7 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 
 - **A reply that couldn't be sent isn't a response.** It's marked as not sent and doesn't stop the response timer. Haley can't resolve the ticket or wait for an answer on it.
 - **Credentials she couldn't deliver stay on the list** under "Your part", on the ticket and the dashboard, until a technician says they handed them over. Revealing them isn't enough. Haley can't resolve the ticket until then, and it doesn't close on its own.
-- Technicians can always resolve or close. Closing a ticket takes it off the list.
+- A one-time link counts only once it was opened. Technicians can always resolve or close. Closing a ticket in the dashboard is their word that nothing is left, so it comes off the list. A ticket closed any other way, such as in the PSA, stays on it.
 
 ## Changes interrupted by a restart or a lost connection
 

@@ -53,7 +53,7 @@ describe("replies that reached nobody", () => {
     expect(slaFor(h.now(), h.org.settings.sla).response).toBe("pending");
     expect((await h.app.inject({ method: "POST", url: `/api/tickets/${h.ticket.id}/qa` })).json().issues[0].text).toContain("didn't reach Megan Bowen");
     // Closing it is the technician's word that nothing is left.
-    h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
+    await h.app.inject({ method: "PATCH", url: `/api/tickets/${h.ticket.id}`, payload: { status: "closed" } });
     expect(await h.get("/api/handovers")).toEqual([]);
   });
 
@@ -73,7 +73,7 @@ describe("credentials nobody handed over", () => {
     const [reset] = h.store.listActions({ runId: run.id, status: "pending_approval" });
     await h.agent.decideAction(reset.id, true, "Dana");
     await h.agent.settled(run.id);
-    expect(lastToolResults(llm.requests[2])[0].content).toContain("haven't been handed over");
+    expect(lastToolResults(llm.requests[2])[0].content).toContain("haven't reached their owner");
     expect((await h.get(`/api/tickets/${h.ticket.id}`)).handover).toEqual({ ticketId: h.ticket.id, replySince: null, credentials: [{ actionId: reset.id, description: reset.description }] });
 
     // A technician may resolve it anyway; it still doesn't close on its own.
@@ -85,6 +85,48 @@ describe("credentials nobody handed over", () => {
     expect((await h.get("/api/stats")).handovers).toBe(0);
     await h.scheduler.tick(later);
     expect(h.now().status).toBe("closed");
+  });
+});
+
+describe("credentials left after the ticket was set to done", () => {
+  it.each(["resolved", "waiting_on_customer"])("reopens a ticket set to %s just before the reset", async (status) => {
+    const llm = new ScriptedLlm(turn(toolUse("update_ticket", { status }), toolUse("m365_reset_password", { user: MEGAN })), turn(text("Done.")));
+    const h = await setup(llm, { channel: "slack", assurance: "chat" });
+    h.store.updateOrg(h.org.id, { autonomy: "unattended" });
+    const run = await h.work();
+    expect(h.store.listActions({ runId: run.id }).at(-1)).toMatchObject({ tool: "m365_reset_password", status: "executed", decided_by: null, handed_over_at: null });
+    expect(h.now().status).toBe("in_progress");
+  });
+
+  async function resolvedWithPassword(llm: ScriptedLlm) {
+    const h = await setup(llm, { channel: "slack", assurance: "chat" });
+    h.store.updateOrg(h.org.id, { autonomy: "unattended" });
+    await h.work();
+    h.store.updateTicket(h.ticket.id, { status: "resolved" }, "haley");
+    return h;
+  }
+  const reset = () => [turn(toolUse("m365_reset_password", { user: MEGAN })), turn(text("Done."))];
+
+  it("isn't closed by the requester's confirmation, on the status page or to Haley", async () => {
+    const llm = new ScriptedLlm(...reset(), turn(toolUse("confirm_resolution", { evidence: "it works" })), turn(text("Left.")));
+    const h = await resolvedWithPassword(llm);
+    h.store.addTicketEvent(h.ticket.id, "comment", "Megan Bowen", "it works", { channel: "slack", fromRequester: true });
+    await h.work();
+    expect(lastToolResults(llm.requests.at(-1)!)[0]).toMatchObject({ is_error: true, content: expect.stringContaining("haven't reached their owner") });
+
+    h.store.updateTicket(h.ticket.id, { status: "resolved" }, "haley");
+    await h.app.inject({ method: "POST", url: `/t/${h.store.statusToken(h.ticket.id)}/confirm` });
+    expect(h.now()).toMatchObject({ status: "resolved", resolution_confirmed_at: expect.any(String) });
+    const [left] = await h.get("/api/handovers");
+    await h.post(`/api/actions/${left.credentials[0].actionId}/handed-over`);
+    expect(h.now().status).toBe("closed");
+  });
+
+  it("stays listed when the ticket is closed from elsewhere", async () => {
+    const h = await resolvedWithPassword(new ScriptedLlm(...reset()));
+    h.store.updateTicket(h.ticket.id, { status: "closed" }, "ConnectWise PSA");
+    expect(await h.get("/api/handovers")).toHaveLength(1);
+    expect((await h.get("/api/stats")).handovers).toBe(1);
   });
 });
 
@@ -108,6 +150,23 @@ describe("what the record says on an approval", () => {
       expect(shown.indexOf("Nobody has verified")).toBeLessThan(shown.indexOf("Request verified"));
       expect(shown).toContain("not checked");
     }
+  });
+
+  it("names the real account when Haley used an id, and says when it couldn't be confirmed", async () => {
+    const llm = new ScriptedLlm((req) => ({ content: [toolUse("m365_reset_password", { user: JSON.parse(lastToolResults(req)[0].content).id })] }));
+    const lookup = new ScriptedLlm(turn(toolUse("m365_get_user", { user: ALEX })), (req) => llm.create(req).then((r) => ({ content: r.parts })));
+    const h = await setup(lookup, { channel: "slack", assurance: "directory" });
+    h.store.updateOrg(h.org.id, { settings: { ...h.org.settings, protectedAccounts: [ALEX] } });
+    await h.work();
+    const [card] = await h.get("/api/approvals");
+    expect(card.input.user).not.toContain("@");
+    const words = card.facts.map((f: any) => f.text).join(" ");
+    expect(words).toContain(`This changes ${ALEX}`);
+    expect(words).toContain(`${ALEX} is a protected account`);
+
+    const unknown = await setup(new ScriptedLlm(turn(toolUse("m365_reset_password", { user: "00000000-dead" }))), { channel: "slack", assurance: "directory" });
+    await unknown.work();
+    expect((await unknown.get("/api/approvals"))[0].facts[0]).toMatchObject({ level: "warn", text: expect.stringContaining("couldn't confirm whose account") });
   });
 
   it("stays calm for a verified person's own account", async () => {

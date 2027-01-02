@@ -190,7 +190,7 @@ function leftForPerson(store: Store, ticketId: string): string {
   const secrets = store.listUndeliveredSecrets(ticketId);
   return [
     store.getTicket(ticketId)?.untold_since ? "your reply hasn't reached the requester." : "",
-    secrets.length ? `the credentials from "${secrets.map((a) => a.description).join('", "')}" haven't been handed over.` : "",
+    secrets.length ? `the credentials from "${secrets.map((a) => a.description).join('", "')}" haven't reached their owner yet.` : "",
   ]
     .filter(Boolean)
     .join(" Also, ");
@@ -222,7 +222,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       run: async (input) => {
         if (input.status === "resolved" || input.status === "waiting_on_customer") {
           const left = leftForPerson(store, ticketId);
-          if (left) throw new Error(`Status not changed: ${left} A technician has to do that, so leave the ticket in_progress and say so in your summary.`);
+          if (left) throw new Error(`Status not changed: ${left} That comes first, and it isn't something you can do. Leave the ticket in_progress and say so in your summary.`);
         }
         if (input.status === "resolved") {
           const pending = store.listFixChecks({ ticketId }).filter((c) => c.state === "pending");
@@ -321,6 +321,8 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       run: async ({ evidence }) => {
         const ticket = store.getTicket(ticketId)!;
         if (ticket.resolution_confirmed_at) return { ok: true, status: ticket.status, note: "Already confirmed." };
+        const left = leftForPerson(store, ticketId);
+        if (left) throw new Error(`Not closed: ${left} That comes first. Leave the ticket as it is and say so in your summary.`);
         const events = store.listTicketEvents(ticketId);
         // The latest resolution must be Haley's (an automatic close after no reply still counts as hers);
         // if a technician resolved or closed it since, there's nothing of hers to confirm.
