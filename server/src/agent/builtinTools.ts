@@ -182,6 +182,20 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
   ];
 }
 
+/** "Mon, Jan 4, 2027, 2:00 PM UTC": models get weekdays wrong, so the server writes them. */
+const readable = (at: number) => `${new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`;
+
+/** What a technician still has to pass on before the ticket can be done, as part of a sentence. Empty when nothing is. */
+function leftForPerson(store: Store, ticketId: string): string {
+  const secrets = store.listUndeliveredSecrets(ticketId);
+  return [
+    store.getTicket(ticketId)?.untold_since ? "your reply hasn't reached the requester." : "",
+    secrets.length ? `the credentials from "${secrets.map((a) => a.description).join('", "')}" haven't been handed over.` : "",
+  ]
+    .filter(Boolean)
+    .join(" Also, ");
+}
+
 function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyDelivery | null): HaleyTool[] {
   return [
     defineTool({
@@ -206,6 +220,10 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       risk: "internal",
       describe: (i) => `Update ticket ${Object.entries(i).map(([k, v]) => `${k}=${v}`).join(", ")}`,
       run: async (input) => {
+        if (input.status === "resolved" || input.status === "waiting_on_customer") {
+          const left = leftForPerson(store, ticketId);
+          if (left) throw new Error(`Status not changed: ${left} A technician has to do that, so leave the ticket in_progress and say so in your summary.`);
+        }
         if (input.status === "resolved") {
           const pending = store.listFixChecks({ ticketId }).filter((c) => c.state === "pending");
           // Someone who wrote after the change can say whether it worked, whatever the device reports.
@@ -251,7 +269,15 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
         const ticket = store.getTicket(ticketId)!;
         const delivery = delivery_ ? await delivery_.deliverReply(ticket, message) : { delivered: false, detail: "Posted on the ticket." };
         store.addTicketEvent(ticketId, "reply", AGENT, message, { runId: run.id, delivery });
-        return { ok: true, delivered: delivery.delivered, detail: delivery.detail };
+        if (delivery.delivered || ticket.channel === "monitoring") return { ok: true, delivered: delivery.delivered, detail: delivery.detail };
+        const now = store.getTicket(ticketId)!;
+        if (now.status === "resolved" || now.status === "waiting_on_customer") store.updateTicket(ticketId, { status: "in_progress" }, AGENT);
+        return {
+          ok: false,
+          delivered: false,
+          detail: delivery.detail,
+          note: "The requester hasn't seen this and can't answer it. A technician has to tell them, so don't send it again or wait for a reply. Leave the ticket in_progress, and say in your summary what to tell or ask the requester.",
+        };
       },
     }),
     defineTool({
@@ -278,11 +304,11 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
           nextRunAt: new Date(at).toISOString(),
           createdBy: AGENT,
         });
-        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${new Date(at).toISOString()}: ${instruction}`, {
+        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${readable(at)}: ${instruction}`, {
           runId: run.id,
           scheduleId: schedule.id,
         });
-        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at };
+        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at, when: readable(at) };
       },
     }),
     defineTool({

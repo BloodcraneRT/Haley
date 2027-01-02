@@ -258,7 +258,10 @@ export interface Ticket {
   /** A requester message arrived while Haley was busy; start another pass when the current one ends. */
   needs_followup: boolean;
   /** First human-visible response (auto-acknowledgements don't count). */
+  /** When a reply first reached the requester. One that couldn't be sent doesn't count. */
   first_response_at: string | null;
+  /** Since when a reply has been waiting for a person to pass it on, because it couldn't be sent. */
+  untold_since: string | null;
   resolved_at: string | null;
   /** Already escalated for an SLA breach, so the sweep doesn't repeat it. */
   sla_escalated: boolean;
@@ -329,6 +332,8 @@ export interface Action {
   status: ActionStatus;
   result: unknown;
   has_secrets: boolean;
+  /** When its credentials reached the requester: sent by Haley, or passed on by a technician. */
+  handed_over_at: string | null;
   decided_by: string | null;
   decision_note: string | null;
   decided_at: string | null;

@@ -281,6 +281,9 @@ export interface Action {
   decision_note: string | null;
   decided_at: string | null;
   executed_at: string | null;
+  started_at?: string | null;
+  /** What the record says about a change that waits for approval, whatever Haley's explanation claims. */
+  facts?: ApprovalFact[];
   created_at: string;
   /** What became of a change that finishes later (a script, a restart); null for everything else. */
   check?: { state: FixState; detail: string; output: string; settled_at: string | null } | null;
@@ -288,6 +291,27 @@ export interface Action {
 
 /** "finished" means the change completed, which doesn't prove the user's problem is gone. */
 export type FixState = "pending" | "fixed" | "finished" | "failed" | "unclear";
+
+export interface ApprovalFact {
+  level: "warn" | "info";
+  text: string;
+}
+
+/** What a person still has to pass on, because Haley couldn't deliver it. */
+interface HandoverParts {
+  /** Since when a reply has been waiting. */
+  replySince: string | null;
+  credentials: Array<{ actionId: string; description: string }>;
+}
+
+export interface TicketHandover extends HandoverParts {
+  ticketId: string;
+}
+
+export interface HandoverItem extends HandoverParts {
+  ticket: { id: string; number: number; title: string; org_name: string } | null;
+  run: { id: string; title: string; org_name: string } | null;
+}
 
 export interface Approval extends Action {
   org_name: string;
@@ -1111,6 +1135,7 @@ export interface TicketDetail {
   events: TicketEvent[];
   runs: Run[];
   actions: Action[];
+  handover?: TicketHandover;
 }
 
 export interface RunDetail {
@@ -1482,6 +1507,9 @@ export const api = {
   simulate: (input: SimulateInput) => post<SimulateResult>("/api/simulate", input),
 
   approvals: () => get<Approval[]>("/api/approvals"),
+  handovers: () => get<HandoverItem[]>("/api/handovers"),
+  markTold: (ticketId: string) => post<{ ok: true }>(`/api/tickets/${enc(ticketId)}/told`),
+  markHandedOver: (actionId: string) => post<{ ok: true }>(`/api/actions/${enc(actionId)}/handed-over`),
   approve: (id: string, note = "") => post<Action>(`/api/actions/${enc(id)}/approve`, { note }),
   reject: (id: string, note = "") => post<Action>(`/api/actions/${enc(id)}/reject`, { note }),
   requestChanges: (id: string, note: string) => post<Action>(`/api/actions/${enc(id)}/request-changes`, { note }),

@@ -57,7 +57,11 @@ export function approvalCard(card: ApprovalCard): Json {
       ],
     },
   ];
-  if (a.rationale) body.push({ type: "TextBlock", text: `Haley's reasoning: ${plain(clip(a.rationale, 600))}`, wrap: true });
+  if (card.facts.length) {
+    body.push({ type: "TextBlock", text: "On record", weight: "Bolder", spacing: "Medium" });
+    body.push({ type: "TextBlock", text: card.facts.map((f) => `- ${f.level === "warn" ? "⚠️ " : ""}${plain(clip(f.text, 300))}`).join("\n"), wrap: true });
+  }
+  if (a.rationale) body.push({ type: "TextBlock", text: `Haley's explanation (not checked): ${plain(clip(a.rationale, 600))}`, wrap: true });
   if (card.evidence.length) {
     body.push({ type: "TextBlock", text: "She checked", weight: "Bolder", spacing: "Medium" });
     body.push({ type: "TextBlock", text: card.evidence.map((e) => `- ${plain(clip(e, 160))}`).join("\n"), wrap: true });

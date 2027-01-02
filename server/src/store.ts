@@ -281,6 +281,7 @@ export class Store {
         verification: input.verification ?? "",
         needs_followup: false,
         first_response_at: null,
+        untold_since: null,
         resolved_at: null,
         sla_escalated: false,
         mfa_verified_at: null,
@@ -701,8 +702,9 @@ export class Store {
       .prepare("INSERT INTO ticket_events (id, ticket_id, kind, author, body, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(event.id, ticketId, kind, author, body, json(meta), event.created_at);
     this.db.prepare("UPDATE tickets SET updated_at = ? WHERE id = ?").run(event.created_at, ticketId);
-    if (kind === "reply" && !meta.auto) {
-      this.db.prepare("UPDATE tickets SET first_response_at = ? WHERE id = ? AND first_response_at IS NULL").run(event.created_at, ticketId);
+    // Null: it's being sent now, and recordReply follows.
+    if (kind === "reply" && !meta.auto && meta.delivery !== null) {
+      this.recordReply(ticketId, (meta.delivery as { delivered?: boolean } | undefined)?.delivered !== false, event.created_at);
     }
     for (const listener of this.eventListeners) {
       try {
@@ -712,6 +714,40 @@ export class Store {
       }
     }
     return event;
+  }
+
+  /** A reply only counts once it reached the requester. Until then someone has to pass it on. */
+  recordReply(ticketId: string, delivered: boolean, at: string = now()): void {
+    this.db
+      .prepare(
+        delivered
+          ? "UPDATE tickets SET first_response_at = COALESCE(first_response_at, ?), untold_since = NULL WHERE id = ?"
+          : "UPDATE tickets SET untold_since = COALESCE(untold_since, ?) WHERE id = ? AND channel != 'monitoring'",
+      )
+      .run(at, ticketId);
+  }
+
+  /** Returns false when its credentials were already handed over, or it has none. */
+  markHandedOver(actionId: string): boolean {
+    return this.db.prepare("UPDATE actions SET handed_over_at = ? WHERE id = ? AND secrets_sealed IS NOT NULL AND handed_over_at IS NULL").run(now(), actionId).changes > 0;
+  }
+
+  /** Changes whose credentials nobody has given to their owner yet, oldest first. */
+  listUndeliveredSecrets(ticketId?: string): Action[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT a.* FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN tickets t ON t.id = r.ticket_id
+             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL AND COALESCE(t.status, '') != 'closed'
+               ${ticketId ? "AND r.ticket_id = ?" : ""} ORDER BY a.created_at, a.rowid`,
+        )
+        .all(...(ticketId ? [ticketId] : [])) as Row[]
+    ).map((r) => this.toAction(r));
+  }
+
+  /** Tickets with a reply that reached nobody, longest waiting first. */
+  listUntoldTickets(): Ticket[] {
+    return (this.db.prepare("SELECT * FROM tickets WHERE untold_since IS NOT NULL AND status != 'closed' ORDER BY untold_since").all() as Row[]).map((r) => this.toTicket(r));
   }
 
   mergeEventMeta(eventId: string, meta: Record<string, unknown>): Record<string, unknown> {
@@ -1634,6 +1670,7 @@ export class Store {
       decided_at: (row.decided_at as string) ?? null,
       executed_at: (row.executed_at as string) ?? null,
       started_at: (row.started_at as string) ?? null,
+      handed_over_at: (row.handed_over_at as string) ?? null,
       created_at: row.created_at as string,
       check: this.actionCheck(row.id as string),
     };
@@ -2274,6 +2311,12 @@ export class Store {
       ),
       actionsExecutedThisWeek: one(
         "SELECT COUNT(*) AS n FROM actions WHERE status = 'executed' AND risk IN ('write', 'destructive') AND executed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')",
+      ),
+      handovers: one(
+        `SELECT COUNT(*) AS n FROM (
+           SELECT COALESCE(r.ticket_id, r.id) AS owner FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN tickets t ON t.id = r.ticket_id
+             WHERE a.secrets_sealed IS NOT NULL AND a.handed_over_at IS NULL AND COALESCE(t.status, '') != 'closed'
+           UNION SELECT id FROM tickets WHERE untold_since IS NOT NULL AND status != 'closed')`,
       ),
       kbArticles: one("SELECT COUNT(*) AS n FROM kb_articles"),
       kbDrafts: one("SELECT COUNT(*) AS n FROM kb_drafts"),

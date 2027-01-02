@@ -86,6 +86,8 @@ export class Scheduler {
     if (!days) return;
     for (const ticket of this.store.listResolvedAwaitingClose(new Date(nowMs - days * 86_400_000).toISOString())) {
       if (this.agent.activeRun(ticket.id)) continue;
+      // Nobody can reply to an answer that never reached them.
+      if (ticket.untold_since || this.store.listUndeliveredSecrets(ticket.id).length) continue;
       this.store.updateTicket(ticket.id, { status: "closed" }, "system");
       this.store.addTicketEvent(ticket.id, "agent_note", "system", `Closed automatically: no reply from the requester ${days} day${days === 1 ? "" : "s"} after Haley resolved it.`, {
         autoClosed: true,

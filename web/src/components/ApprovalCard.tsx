@@ -1,8 +1,8 @@
-import { Building, Check, MessageSquareText, ShieldQuestion, Sparkles, Ticket as TicketIcon, Undo2, UserCheck, Wrench, X, Zap } from "lucide-react";
+import { Building, Check, Info, MessageSquareText, ShieldQuestion, Sparkles, Ticket as TicketIcon, TriangleAlert, Undo2, UserCheck, Wrench, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { can } from "./Access";
-import { api, ApiError, errorMessage, type Action, type Approval } from "../api";
+import { api, ApiError, errorMessage, type Action, type Approval, type ApprovalFact } from "../api";
 import { useApp } from "../lib/app-context";
 import { JsonDisclosure } from "./Disclosure";
 import { Spinner } from "./Feedback";
@@ -122,6 +122,7 @@ export function ApprovalCard({
   if (minimal) {
     return (
       <div className={`approval-inline ${leaving ? "leaving" : ""}`} aria-label={`Approval: ${action.description}`} role="group">
+        <Facts facts={action.facts} />
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
         {controls}
       </div>
@@ -171,12 +172,13 @@ export function ApprovalCard({
       </div>
 
       <div className="approval-body">
+        <Facts facts={action.facts} />
         {action.policy_reason?.trim() && <PolicyReason reason={action.policy_reason} />}
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
         {action.rationale.trim() && (
           <div className="rationale">
             <div className="rationale-label">
-              <Sparkles className="icon-sm" aria-hidden="true" /> Haley's reasoning
+              <Sparkles className="icon-sm" aria-hidden="true" /> Haley's explanation <span className="muted">· her words, not checked</span>
             </div>
             <Markdown source={action.rationale} />
           </div>
@@ -196,6 +198,21 @@ export function ApprovalCard({
 
       {controls}
     </article>
+  );
+}
+
+/** What the record says: shown above Haley's explanation, which can be wrong about it. */
+function Facts({ facts = [] }: { facts?: ApprovalFact[] }) {
+  if (!facts.length) return null;
+  return (
+    <ul className="approval-facts" aria-label="On record">
+      {facts.map((f) => (
+        <li key={f.text} className={f.level}>
+          {f.level === "warn" ? <TriangleAlert className="icon-sm" aria-label="Check" /> : <Info className="icon-sm" aria-hidden="true" />}
+          <span>{f.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

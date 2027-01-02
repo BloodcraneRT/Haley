@@ -1,0 +1,58 @@
+import { targetsOf } from "../agent/policy.js";
+import type { Store } from "../store.js";
+import { effectiveAssurance, type Action, type Assurance } from "../types.js";
+
+export interface ApprovalFact {
+  /** "warn": something the technician should settle before approving. */
+  level: "warn" | "info";
+  text: string;
+}
+
+const IDENTITY: Record<Exclude<Assurance, "none">, string> = {
+  email: "checked by email only",
+  chat: "verified by their chat account",
+  directory: "verified in the client's directory",
+  mfa: "verified with MFA",
+  technician: "confirmed by a technician",
+};
+
+/** Words that mean the change may rest on someone else's say-so. Haley's "needs technician approval" isn't that. */
+const SECOND_HAND = /\b(approv(?:ed|al|es)|sign(?:ed)?[- ]?off|authori[sz]ed by|gave (?:the|their|his|her) ok)\b/i;
+const OWN_APPROVAL = /\b(technician|technician's|your|needs?|requires?|waits? for|awaiting|pending) approval\b/gi;
+
+/**
+ * What the record says about a change that waits for approval. Shown above Haley's own explanation, because a model
+ * can call a requester verified or an approval settled when neither is. Built from stored facts only.
+ */
+export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
+  const run = store.getRun(action.run_id);
+  const org = store.getOrg(action.org_id);
+  const ticket = run?.ticket_id ? store.getTicket(run.ticket_id) : null;
+  if (!run || !org) return [];
+  const facts: ApprovalFact[] = [];
+  const warn = (text: string) => facts.push({ level: "warn", text });
+  // Only addresses: an id or a device name doesn't say whose it is.
+  const targets = targetsOf(action.input).filter((t) => t.includes("@"));
+
+  if (ticket && ticket.channel !== "monitoring") {
+    const who = ticket.requester_name || ticket.requester_email || "the requester";
+    const assurance = effectiveAssurance(ticket);
+    if (assurance === "none") warn(`Nobody has verified that ${who} sent this request.`);
+    else facts.push({ level: "info", text: `Requester: ${who}, ${IDENTITY[assurance]}.` });
+
+    const self = ticket.requester_email.toLowerCase();
+    const others = targets.filter((t) => t !== self);
+    if (others.length) {
+      const authorized = Boolean(self) && org.settings.authorizedRequesters.some((a) => a.toLowerCase() === self);
+      const text = `This changes ${others.join(", ")}, not the requester's own account.`;
+      if (authorized) facts.push({ level: "info", text: `${text} They're on this client's list of approvers.` });
+      else warn(`${text} The requester isn't on this client's list of approvers.`);
+    }
+    const words = [ticket.title, ticket.description, action.rationale.replace(OWN_APPROVAL, "")].join("\n");
+    if (SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
+  }
+  const guarded = targets.filter((t) => org.settings.protectedAccounts.some((p) => p.toLowerCase() === t));
+  if (guarded.length) warn(`${guarded.join(", ")} is a protected account.`);
+  // What decides matters most, so warnings come first.
+  return facts.sort((a, b) => Number(a.level === "info") - Number(b.level === "info"));
+}

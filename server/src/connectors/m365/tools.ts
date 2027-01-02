@@ -399,7 +399,12 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       },
       run: async ({ user, group }) => {
         const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
-        await api.addGroupMember(g.id, u.id);
+        try {
+          await api.addGroupMember(g.id, u.id);
+        } catch (err) {
+          if (!(err instanceof ConnectorError && err.status === 400 && /already exist/i.test(err.message))) throw err;
+          return { ok: true, user: u.userPrincipalName, group: g.displayName, note: "They were already a member, so nothing changed." };
+        }
         return { ok: true, user: u.userPrincipalName, group: g.displayName };
       },
     }),

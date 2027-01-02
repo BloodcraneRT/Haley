@@ -38,7 +38,9 @@ export function qaChecks(ticket: Ticket, events: TicketEvent[], fixes: FixCheck[
   const after = visible.filter((e) => e.created_at >= since && e !== lastCustomer);
 
   const answerable = ticket.channel !== "monitoring" && Boolean(ticket.requester_email);
-  if (answerable && !after.some(isRealReply)) {
+  if (answerable && ticket.untold_since) {
+    issues.push({ code: "no_reply", level: "warning", text: `The last reply didn't reach ${ticket.requester_name || "the requester"}. Pass it on another way.` });
+  } else if (answerable && !after.some(isRealReply)) {
     issues.push({
       code: "no_reply",
       level: "warning",

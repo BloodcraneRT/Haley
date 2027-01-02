@@ -41,6 +41,8 @@ function truncate(text: string): string {
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+const weekday = (at: Date) => at.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+
 /** A run interrupted this often may be what stops the server, so a person takes it. */
 const MAX_RESTARTS = 3;
 /** After this long, what a run had found out may no longer be true. */
@@ -268,7 +270,7 @@ export class AgentService {
     this.store.audit({ orgId: run.org_id, actor: AGENT, action: "run.recovered", target: run.id, detail: { ticketId: run.ticket_id } });
     if (waiting) {
       // The server stopped partway through the turn, before anyone was told about these.
-      void this.waitForApproval(run, pending, waiting, textOf(last.parts), messages, this.toolsFor(run)).catch((err) => this.fail(run.id, errorMessage(err)));
+      void this.waitForApproval(run, pending, waiting, messages, this.toolsFor(run)).catch((err) => this.fail(run.id, errorMessage(err)));
     } else if (calls.length) {
       this.store.saveRunProgress(run.id, { pending, status: "queued" });
       this.kick(run.id, () => this.resume(run.id));
@@ -374,7 +376,7 @@ export class AgentService {
 
   private header(org: Org): string {
     const integrations = this.store.listIntegrations(org.id);
-    return `Today is ${new Date().toISOString().slice(0, 10)}.\n\n${orgContext(org, integrations, this.store.listMemories(org.id, "active"))}`;
+    return `Today is ${weekday(new Date())} ${new Date().toISOString().slice(0, 10)} (UTC).\n\n${orgContext(org, integrations, this.store.listMemories(org.id, "active"))}`;
   }
 
   private requireOrg(orgId: string): Org {
@@ -636,7 +638,7 @@ export class AgentService {
     }
 
     if (awaiting > 0) {
-      await this.waitForApproval(run, pending, awaiting, rationale, messages, tools);
+      await this.waitForApproval(run, pending, awaiting, messages, tools);
       return true;
     }
 
@@ -654,7 +656,7 @@ export class AgentService {
   }
 
   /** Pauses a run until its held steps are decided, and tells the technicians and the requester. */
-  private async waitForApproval(run: Run, pending: PendingState, awaiting: number, rationale: string, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
+  private async waitForApproval(run: Run, pending: PendingState, awaiting: number, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
     this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
     const waiting = this.store.listActions({ runId: run.id, status: "pending_approval" });
     this.emit((e) => e.pending({ run, actions: waiting, evidence: this.evidence(messages, tools) }));
@@ -666,7 +668,8 @@ export class AgentService {
         run.ticket_id,
         "agent_note",
         AGENT,
-        `Waiting for technician approval on ${awaiting} action${awaiting > 1 ? "s" : ""}.${rationale ? `\n\n${rationale}` : ""}`,
+        // Without her explanation: it's on the approval, next to what the record says.
+        `Waiting for technician approval on ${awaiting} action${awaiting > 1 ? "s" : ""}: ${waiting.map((a) => a.description).join("; ")}.`,
         { runId: run.id },
       );
       // Chat users would otherwise wait in silence while a technician reviews.
@@ -744,11 +747,12 @@ export class AgentService {
       this.store.markActionStarted(action.id);
       let output = await tool.run(input, ctx);
       let secrets: Record<string, string> | null = null;
+      let handedOver = false;
       if (output instanceof SensitiveResult) {
         secrets = output.secrets;
         const owners = output.owners;
         output = output.visible;
-        const note = await this.deliverSecretToRequester(run, action, secrets, owners);
+        const note = await this.deliverSecretToRequester(run, action, secrets, owners, (delivered) => (handedOver = delivered));
         if (output && typeof output === "object") {
           const visible = { ...(output as Record<string, unknown>) };
           for (const key of Object.keys(secrets)) if (key in visible) visible[key] = note;
@@ -756,6 +760,7 @@ export class AgentService {
         }
       }
       this.store.finishAction(action.id, { status: "executed", result: output ?? { ok: true }, secrets });
+      if (handedOver) this.store.markHandedOver(action.id);
       if (changesCustomer) {
         this.store.audit({ orgId: run.org_id, actor: AGENT, action: "action.executed", target: action.id, detail: { tool: tool.name, input } });
         if (run.ticket_id) {
@@ -811,7 +816,7 @@ export class AgentService {
    * Self-service: when a verified requester changed their own account, send the credential to them
    * privately on their channel. Otherwise it waits for a technician to reveal and deliver it.
    */
-  private async deliverSecretToRequester(run: Run, action: Action, secrets: Record<string, string>, owners?: string[]): Promise<string> {
+  private async deliverSecretToRequester(run: Run, action: Action, secrets: Record<string, string>, owners: string[] | undefined, sent: (delivered: boolean) => void): Promise<string> {
     const fallback = "[held for a technician to deliver securely]";
     const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
     if (!ticket || !this.delivery || ASSURANCE_RANK[effectiveAssurance(ticket)] < ASSURANCE_RANK.chat) return fallback;
@@ -822,6 +827,7 @@ export class AgentService {
       ? `Here's the BitLocker recovery key for your device ${secrets.device ?? ""}. Type it at the recovery screen, matching the key ID shown there:`
       : `Here are your sign-in details for ${self}:`;
     const result = await this.delivery.deliverSecret(ticket, heading, secrets, action.id);
+    sent(result.delivered);
     this.store.addTicketEvent(
       ticket.id,
       "action",

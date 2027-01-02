@@ -1,3 +1,4 @@
+import { approvalFacts, type ApprovalFact } from "./facts.js";
 import type { ApprovalEvents } from "../agent/runner.js";
 import type { Store } from "../store.js";
 import type { Action, Assurance, Org, Run, Technician, Ticket, TicketStatus } from "../types.js";
@@ -10,6 +11,8 @@ export interface ApprovalCard {
   ticket: { id: string; number: number; title: string; requester: string; identity: string } | null;
   /** Haley's read steps before asking ("Checked Megan's account"), newest last. */
   evidence: string[];
+  /** What the record says, whatever Haley's explanation claims. */
+  facts: ApprovalFact[];
   /** Link to the ticket (or the approvals queue) in the dashboard, when the public URL is known. */
   url: string | null;
   /** False when the change is riskier than the workspace allows deciding from chat. */
@@ -121,6 +124,7 @@ export class ApprovalNotifier implements ApprovalEvents {
           }
         : null,
       evidence,
+      facts: approvalFacts(this.store, action),
       url: this.link(ticket ? `/tickets/${ticket.id}` : "/approvals"),
       decidableInChat: RISK_ORDER.indexOf(action.risk) <= RISK_ORDER.indexOf(max),
     };

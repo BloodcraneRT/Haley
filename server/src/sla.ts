@@ -23,8 +23,8 @@ function state(startMs: number, minutes: number, doneAt: string | null, nowMs: n
 export function slaFor(ticket: Ticket, targets: Record<Ticket["priority"], SlaTarget>, nowMs = Date.now()): SlaStatus {
   const target = targets[ticket.priority];
   const start = Date.parse(ticket.created_at);
-  // A ticket resolved without a separate reply still got its answer.
-  const respondedAt = ticket.first_response_at ?? ticket.resolved_at;
+  // A ticket resolved without a separate reply still got its answer, unless there was one and it reached nobody.
+  const respondedAt = ticket.first_response_at ?? (ticket.untold_since ? null : ticket.resolved_at);
   return {
     responseDue: new Date(start + target.responseMinutes * 60_000).toISOString(),
     resolutionDue: new Date(start + target.resolutionMinutes * 60_000).toISOString(),
