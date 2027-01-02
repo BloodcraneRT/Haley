@@ -44,6 +44,9 @@ const usable = ({ stopReason, parts }: ModelResponse): boolean =>
 
 const departmentIn = (input: unknown): string => String((input as { department?: string } | null)?.department ?? "").trim().toLowerCase();
 
+/** Addresses of accounts a call is meant to make, also when its input is otherwise wrong. */
+const newAccounts = (tool: HaleyTool | undefined, input: unknown): string[] => (tool?.creates ? targetsOf(input) : []);
+
 const userText = (text: string): ChatMessage => ({ role: "user", parts: [{ type: "text", text }] });
 
 function truncate(text: string): string {
@@ -670,8 +673,7 @@ export class AgentService {
     // Accounts this turn tried to make and didn't. Later calls in it were meant for the new account, not for whoever has the address.
     const notMade = new Set<string>();
     const noteUnmade = (tool: HaleyTool, input: unknown) => {
-      const address = tool.creates?.(input).toLowerCase();
-      if (address && !this.accountsToMake(run, tools).has(address)) notMade.add(address);
+      for (const address of newAccounts(tool, input)) if (!this.accountsToMake(run, tools).has(address)) notMade.add(address);
     };
 
     for (const call of calls) {
@@ -684,6 +686,7 @@ export class AgentService {
       }
       const parsed = tool.input.safeParse(call.input);
       if (!parsed.success) {
+        noteUnmade(tool, call.input);
         pending.results[call.id] = { content: guard.count() ?? `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
         continue;
       }
@@ -700,6 +703,12 @@ export class AgentService {
       const missing = tool.risk === "write" || tool.risk === "destructive" ? targetsOf(parsed.data).filter((t) => notMade.has(t)) : [];
       if (missing.length) {
         pending.results[call.id] = { content: `Not run: ${missing.join(", ")} wasn't created, so this could change someone else's account. Look at why first.`, is_error: true };
+        continue;
+      }
+      const later = tool.creates || !(tool.risk === "write" || tool.risk === "destructive") ? [] : calls.slice(calls.indexOf(call) + 1).flatMap((c) => newAccounts(tools.get(c.name), c.input));
+      const early = targetsOf(parsed.data).filter((t) => later.includes(t));
+      if (early.length) {
+        pending.results[call.id] = { content: `Not run: you're creating ${early.join(", ")} later in the same response, so this could change someone else's account. Create it first, then call this again.`, is_error: true };
         continue;
       }
       const until = tool.timed && (parsed.data as { until?: string }).until;
