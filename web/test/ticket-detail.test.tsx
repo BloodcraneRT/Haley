@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type TicketDetail } from "../src/api";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
+import { ApprovalGroup } from "../src/components/ApprovalGroup";
 import { TicketDetailPage } from "../src/pages/TicketDetail";
 import { deferred, renderView } from "./renderHook";
 
@@ -89,6 +90,27 @@ describe("ticket page", () => {
   const change = (id: string, facts: string[]) => ({ id, run_id: "r1", tool: "m365_add_to_group", description: `Add to ${id}`, status: "pending_approval", risk: "write", rationale: "", input: {}, policy_reason: "Supervised.", approvers: [], created_at: at, facts: facts.map((text) => ({ level: "warn", text })) });
   const press = (node: HTMLElement, label: string) => act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent?.includes(label))!.click());
 
+  it("stays locked while the list refreshes, then says why the one that's left was refused", async () => {
+    let waiting = ["Sales", "Finance"].map((g) => ({ ...change(g, []), rationale: "New starter." }));
+    const second = deferred<never>();
+    vi.spyOn(api, "approve").mockImplementation(async (id) => {
+      if (id === "Finance") return second.promise;
+      waiting = waiting.filter((a) => a.id !== id);
+      return {} as never;
+    });
+    const view = await renderView(() => <MemoryRouter><ApprovalGroup actions={waiting as never} onDecided={() => {}} /></MemoryRouter>);
+    expect(view.node.textContent!.split("New starter.").length).toBe(2);
+    expect(view.node.textContent).toContain("not checked");
+    await press(view.node, "Approve all 2");
+    await view.rerender();
+    expect(view.node.textContent).toContain("2 related changes");
+    expect([...view.node.querySelectorAll<HTMLButtonElement>(".approval-actions button")].every((b) => b.disabled)).toBe(true);
+    await act(async () => second.reject(new ApiError(403, "Only Lee can decide this.")));
+    await view.rerender();
+    expect(view.node.textContent).not.toContain("related changes");
+    expect(view.node.textContent).toContain("Only Lee can decide this.");
+  });
+
   it("decides related changes together, and says which one was refused", async () => {
     const node = await show({ actions: [change("Sales", ["Not verified."]), change("Finance", ["Not verified.", "Protected."])] });
     expect(node.textContent!.split("Not verified.").length).toBe(2);
@@ -99,7 +121,7 @@ describe("ticket page", () => {
     });
     await press(node, "Approve all 2");
     expect(approve.mock.calls.map((c) => c[0])).toEqual(["Sales", "Finance"]);
-    expect(node.textContent).toContain("Add to Sales: Only Lee can decide this.");
+    expect(node.textContent).toContain("Only Lee can decide this.");
   });
 
   it("lets a technician take related changes one by one", async () => {

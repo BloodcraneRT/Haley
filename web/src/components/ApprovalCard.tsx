@@ -17,6 +17,7 @@ export function ApprovalCard({
   compact,
   hideContext,
   minimal,
+  problem,
   onDecided,
 }: {
   action: Action | Approval;
@@ -25,6 +26,8 @@ export function ApprovalCard({
   minimal?: boolean;
   /** Hide org / ticket / run context (e.g. when already on that ticket or run). */
   hideContext?: boolean;
+  /** Why an earlier try to decide it, together with others, was refused. */
+  problem?: string;
   onDecided?: (action: Action, decision: Decision) => void;
 }) {
   const { toast, refreshStats, user, role } = useApp();
@@ -79,9 +82,9 @@ export function ApprovalCard({
     <p className="muted" style={{ margin: 0 }}>A technician decides this.</p>
   ) : (
     <>
-      {denied && (
+      {(denied ?? problem) && (
         <p className="error-text approval-denied" role="alert">
-          {denied}
+          {denied ?? problem}
         </p>
       )}
     <div className="approval-actions">
@@ -175,14 +178,7 @@ export function ApprovalCard({
         <Facts facts={action.facts} />
         {action.policy_reason?.trim() && <PolicyReason reason={action.policy_reason} />}
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
-        {action.rationale.trim() && (
-          <div className="rationale">
-            <div className="rationale-label">
-              <Sparkles className="icon-sm" aria-hidden="true" /> Haley's explanation <span className="muted">· her words, not checked</span>
-            </div>
-            <Markdown source={action.rationale} />
-          </div>
-        )}
+        <Rationale text={action.rationale} />
         <div className="row row-wrap" style={{ gap: 12 }}>
           <span className="row muted" style={{ gap: 5, fontSize: "var(--text-sm)" }}>
             <Wrench className="icon-sm" aria-hidden="true" /> Tool <code>{action.tool}</code>
@@ -198,6 +194,18 @@ export function ApprovalCard({
 
       {controls}
     </article>
+  );
+}
+
+export function Rationale({ text }: { text: string }) {
+  if (!text.trim()) return null;
+  return (
+    <div className="rationale">
+      <div className="rationale-label">
+        <Sparkles className="icon-sm" aria-hidden="true" /> Haley's explanation <span className="muted">· her words, not checked</span>
+      </div>
+      <Markdown source={text} />
+    </div>
   );
 }
 

@@ -4,8 +4,8 @@ import { Link } from "react-router-dom";
 import { api, ApiError, errorMessage, type Action, type Approval } from "../api";
 import { useApp } from "../lib/app-context";
 import { can } from "./Access";
-import { ApprovalCard, ApproversLine, Facts, PolicyReason } from "./ApprovalCard";
-import { JsonDisclosure } from "./Disclosure";
+import { ApprovalCard, ApproversLine, Facts, PolicyReason, Rationale } from "./ApprovalCard";
+import { Disclosure, JsonDisclosure } from "./Disclosure";
 import { Spinner } from "./Feedback";
 import { RiskPill } from "./Pill";
 
@@ -20,18 +20,21 @@ export function byRun<T extends Action>(actions: T[]): T[][] {
  * Changes Haley asked for together, decided with one click. What the record says about all of them is shown once;
  * what differs stays beside its change. Each is still decided and audited on its own.
  */
-export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Array<Action | Approval>; hideContext?: boolean; onDecided: (ids: string[]) => void }) {
+export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { actions: Array<Action | Approval>; hideContext?: boolean; onDecided: (ids: string[]) => void }) {
   const { toast, refreshStats, user, role } = useApp();
   const [apart, setApart] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  // The page refreshes while they're being decided. The card keeps what was clicked until that's finished.
+  const [deciding, setDeciding] = useState<typeof waiting | null>(null);
+  const actions = deciding ?? waiting;
 
   if (actions.length === 1 || apart) {
     return (
       <>
         {actions.map((a) => (
-          <ApprovalCard key={a.id} action={a} hideContext={hideContext} onDecided={() => onDecided([a.id])} />
+          <ApprovalCard key={a.id} action={a} hideContext={hideContext} problem={problems[a.id]} onDecided={() => onDecided([a.id])} />
         ))}
       </>
     );
@@ -40,14 +43,16 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
   const [first] = actions;
   const shared = (first.facts ?? []).filter((f) => actions.every((a) => a.facts?.some((x) => x.text === f.text)));
   const sameReason = actions.every((a) => a.policy_reason === first.policy_reason);
+  const sameWords = actions.every((a) => a.rationale === first.rationale);
   const ctx = "org_name" in first ? first : null;
   const n = actions.length;
 
   const decideAll = async (decision: "approve" | "reject") => {
     setBusy(decision);
-    setProblem(null);
+    setDeciding(actions);
+    setProblems({});
     const decided: string[] = [];
-    const problems: string[] = [];
+    const refused: Record<string, string> = {};
     // One at a time, in her order. One that's refused doesn't stop the others, and stays on the list.
     for (const a of actions) {
       try {
@@ -56,18 +61,20 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
       } catch (err) {
         // Someone else decided it first, so it's no longer waiting.
         if (err instanceof ApiError && err.status === 409) decided.push(a.id);
-        problems.push(`${a.description}: ${errorMessage(err)}`);
+        refused[a.id] = errorMessage(err);
       }
     }
-    setBusy(null);
-    if (problems.length) {
-      setProblem(problems.join(" "));
-      toast(`${n - problems.length} of ${n} ${decision === "approve" ? "approved" : "rejected"}. ${problems.join(" ")}`, "error");
+    setProblems(refused);
+    const left = actions.filter((a) => a.id in refused);
+    if (left.length) {
+      toast(`${n - left.length} of ${n} ${decision === "approve" ? "approved" : "rejected"}. ${left.map((a) => `${a.description}: ${refused[a.id]}`).join(" ")}`, "error");
     } else {
       toast(decision === "approve" ? `Approved ${n} changes. Haley will continue.` : `Rejected ${n} changes.`);
     }
     refreshStats();
     onDecided(decided);
+    setBusy(null);
+    setDeciding(null);
   };
 
   return (
@@ -92,6 +99,7 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
       <div className="approval-body">
         <Facts facts={shared} />
         {sameReason && first.policy_reason?.trim() && <PolicyReason reason={first.policy_reason} />}
+        {sameWords && <Rationale text={first.rationale} />}
         <ol className="approval-group">
           {actions.map((a) => (
             <li key={a.id}>
@@ -102,6 +110,12 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
               <Facts facts={(a.facts ?? []).filter((f) => !shared.includes(f) && !shared.some((s) => s.text === f.text))} />
               {!sameReason && a.policy_reason?.trim() && <PolicyReason reason={a.policy_reason} compact />}
               {a.approvers?.length > 0 && <ApproversLine approvers={a.approvers} user={user} />}
+              {problems[a.id] && <p className="error-text approval-denied" role="alert">{problems[a.id]}</p>}
+              {!sameWords && a.rationale.trim() && (
+                <Disclosure summary="Haley's explanation">
+                  <Rationale text={a.rationale} />
+                </Disclosure>
+              )}
               <JsonDisclosure label="Input" value={a.input} />
             </li>
           ))}
@@ -111,7 +125,6 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
         <p className="muted" style={{ margin: 0 }}>A technician decides this.</p>
       ) : (
         <>
-          {problem && <p className="error-text approval-denied" role="alert">{problem}</p>}
           <div className="approval-actions">
             <button className="btn btn-approve" onClick={() => void decideAll("approve")} disabled={busy !== null}>
               {busy === "approve" ? <Spinner /> : <Check className="icon-sm" aria-hidden="true" />} Approve all {n}
@@ -119,7 +132,7 @@ export function ApprovalGroup({ actions, hideContext, onDecided }: { actions: Ar
             <button className="btn" onClick={() => void decideAll("reject")} disabled={busy !== null}>
               {busy === "reject" ? <Spinner /> : <X className="icon-sm" aria-hidden="true" />} Reject all
             </button>
-            <button className="btn" onClick={() => setApart(true)} disabled={busy !== null} title="See Haley's explanation for each, and approve, reject or ask for changes one at a time">
+            <button className="btn" onClick={() => setApart(true)} disabled={busy !== null} title="Approve, reject or ask for changes one at a time">
               <ListChecks className="icon-sm" aria-hidden="true" /> Decide one by one
             </button>
             <input className="input" aria-label="Note for all of them" placeholder="Note for the audit log and Haley" value={note} onChange={(e) => setNote(e.target.value)} />
