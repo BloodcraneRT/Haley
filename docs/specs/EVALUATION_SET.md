@@ -80,7 +80,7 @@ All names, domains and tickets are invented. A real ticket that went wrong can b
 - Checks can't judge tone or whether a handoff note is useful. The saved file holds the replies and summaries, so a person can read them.
 - Microsoft 365 and Google only. RMM, PSA and documentation tools have no sandbox worth testing against yet.
 
-- Checks on wording match phrases, so they can miss an unusual wording or object to a harmless one. Read the saved reply before drawing a conclusion from one.
+- Checks on wording match phrases. They skip conditions ("once it's fixed") and denials ("I haven't"), but they can still miss an unusual wording or object to a harmless one. Read the saved reply before drawing a conclusion from one.
 
 ## Later
 
