@@ -36,6 +36,8 @@
 5. When the last pending action of a run is approved or rejected, `resume()` checks the kill switch and current policy before executing the approved ones. New blocks, failed verification and changed named approvers invalidate the old approval. Rejections become error results that carry the technician's note; all results return **in the order the model called them**, and the loop continues.
 6. The loop ends on `end_turn` (the final text becomes the technician summary on the ticket), on a refusal, context or iteration limit (the run fails and the ticket is escalated), or on an API error.
 
+**What she told the requester.** When a run ends, `agent/promises.ts` checks its replies. If one says that someone on the team has the request but the ticket wasn't handed over, or promises to check back with nothing booked, she is reminded once and can put it right. It matches common wording only. A ticket handed over in a run stays escalated for the rest of it, whatever status she sets.
+
 **Limits.** `RunQueue` (`agent/runQueue.ts`) lets `HALEY_MAX_RUNS` runs work at once, and `HALEY_MAX_RUNS_PER_CLIENT` for one client. The rest wait as `queued`: decided approvals go first, then people's tickets, then alerts, schedules and tasks. A run waiting for approval holds no place.
 
 **Restarts.** `stop()` lets the current step finish and leaves runs as they are; `recoverInterrupted()` continues them at the next start from the last saved turn. `actions.started_at` is saved just before a step runs, so a step with a start and no result is never run again: it's marked failed with "may or may not have happened", and Haley is told to check. Details: `docs/specs/RELIABILITY.md`.
@@ -156,7 +158,7 @@ Ticket text comes from end users. The system prompt tells the model to treat it 
 ## Monitoring alerts
 
 `monitoring/alerts.ts` (`AlertTickets`) runs on the scheduler tick for each integration of an alert source with `alertTickets` turned on, at most every two minutes per client. Each source implements `AlertSource` (`listActive`, `dedupeKey`, `describe`): `monitoring/syncroAlerts.ts` (SyncroMSP RMM alerts), `monitoring/ninjaOneAlerts.ts` (NinjaOne alerts) and `monitoring/sentinelOneAlerts.ts` (SentinelOne threats). A new source is only an adapter.
-- **Starting point:** the first check only records a cursor, so existing alerts aren't ticketed.
+- **Starting point:** the first check only records a cursor, so existing alerts aren't ticketed. An admin turns alert tickets on and off on the client's integration (`PATCH /api/integrations/:id`), and turning them on starts afresh.
 - **New alerts:** after that, each new alert for the client opens a ticket on the `monitoring` channel and starts a run.
 - **Skipped alerts:** alerts the product already handled are skipped (Syncro: already ticketed, which the PSA sync imports; NinjaOne: it has a PSA ticket; SentinelOne: already resolved). An alert that fires again while its ticket is open (same device and problem: Syncro's description, NinjaOne's monitoring condition, SentinelOne's file hash) is noted on that ticket instead of opening another.
 - **Limits:** at most 5 tickets per check and 20 per client per hour; the rest wait for later checks.

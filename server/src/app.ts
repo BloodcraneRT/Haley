@@ -77,7 +77,7 @@ import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
 import { slaFor } from "./sla.js";
 import { buildTranscript } from "./transcript.js";
-import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Action, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
+import { ALERT_PROVIDERS, AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Action, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
 import { inputError } from "./inputError.js";
 
 export interface AppDeps {
@@ -542,6 +542,20 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const integration = store.getIntegration(req.params.id);
     if (!integration) throw notFound("Integration");
     return testIntegration(integration);
+  });
+
+  /** The one setting that can change without connecting again. */
+  app.patch<{ Params: { id: string } }>("/api/integrations/:id", async (req) => {
+    const integration = store.getIntegration(req.params.id);
+    if (!integration) throw notFound("Integration");
+    const { alertTickets } = body(z.object({ alertTickets: z.boolean() }).strict(), req);
+    if (!ALERT_PROVIDERS.includes(integration.provider)) throw new HttpError(400, `${integration.label} has no alerts to open tickets for.`);
+    // The switch is kept with the credentials.
+    if (integration.alert_tickets === undefined) throw new HttpError(409, `Haley can't read this connection's saved credentials. Remove ${integration.label} and connect it again.`);
+    if (store.setAlertTickets(integration.id, alertTickets)) {
+      store.audit({ orgId: integration.org_id, actor: actor(req), action: alertTickets ? "integration.alert_tickets_on" : "integration.alert_tickets_off", target: integration.id, detail: { provider: integration.provider } });
+    }
+    return store.getIntegration(integration.id)!;
   });
 
   app.delete<{ Params: { id: string } }>("/api/integrations/:id", async (req) => {

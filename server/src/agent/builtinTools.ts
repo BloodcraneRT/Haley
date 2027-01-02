@@ -1,3 +1,4 @@
+import { readableTime } from "../readableTime.js";
 import { z } from "zod";
 import { defineTool, type HaleyTool, type Verifier } from "../connectors/types.js";
 import type { ReplyDelivery } from "../channels/types.js";
@@ -32,7 +33,7 @@ function verificationTools(store: Store, run: Run, ticketId: string, verifier: V
     }
     if (outcome === "denied") {
       // Someone asked for changes to this account and its owner said no (or kept guessing): treat as impersonation.
-      store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, AGENT);
+      store.escalateTicket(ticketId, AGENT);
       store.addTicketEvent(ticketId, "escalation", AGENT, `Verification failed (${verifier.method}): ${detail} Possible impersonation; no changes were made.`, {
         runId: run.id,
       });
@@ -183,8 +184,6 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
   ];
 }
 
-/** "Mon, Jan 4, 2027, 2:00 PM UTC": models get weekdays wrong, so the server writes them. */
-const readable = (at: number) => `${new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 /** What a technician still has to pass on before the ticket can be done, as part of a sentence. Empty when nothing is. */
 function leftForPerson(store: Store, ticketId: string): string {
@@ -195,6 +194,12 @@ function leftForPerson(store: Store, ticketId: string): string {
   ]
     .filter(Boolean)
     .join(" Also, ");
+}
+
+/** Whether this run handed the ticket to a person who still has it. A later run may have been given it back. */
+function escalatedBy(store: Store, run: Run, ticketId: string): boolean {
+  if (store.getTicket(ticketId)?.status !== "escalated") return false;
+  return store.listTicketEvents(ticketId).some((e) => e.author === AGENT && e.created_at >= run.created_at && (e.kind === "escalation" || (e.kind === "status_change" && e.meta.to === "escalated")));
 }
 
 function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyDelivery | null): HaleyTool[] {
@@ -234,18 +239,26 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
             throw new Error(`Not resolved: the outcome of "${waiting.map((c) => c.description).join('", "')}" isn't known yet. You'll be brought back to this ticket when it is. Tell the requester you're checking, and finish this pass.`);
           }
         }
-        const changes = { ...input };
+        const changes: typeof input & { assignee?: string } = { ...input };
         const kept: string[] = [];
+        const notes: string[] = [];
+        // A handed-over ticket would drop off the escalated list with nobody on it.
+        if (input.status && input.status !== "escalated" && escalatedBy(store, run, ticketId)) {
+          delete changes.status;
+          notes.push("The status stayed escalated, because you handed this ticket to a technician.");
+        }
+        if (input.status === "escalated" && store.getTicket(ticketId)?.assignee === AGENT) changes.assignee = "unassigned";
         // Viewers see titles and categories in every list and report, so they can't carry what a private lookup showed.
         if (store.privateSince(ticketId)) {
           if (changes.title !== undefined) kept.push("title");
           if (changes.category !== undefined && !TICKET_CATEGORIES.includes(changes.category)) kept.push("category");
           for (const field of kept) delete changes[field as "title" | "category"];
         }
+        if (kept.length) notes.push(`The ${kept.join(" and ")} stayed as before: you've looked up private details on this ticket, and everyone can see those fields. The category can still be one of ${TICKET_CATEGORIES.join(", ")}.`);
         const t = store.updateTicket(ticketId, changes as never, AGENT);
         return {
           ok: true, status: t?.status, priority: t?.priority, category: t?.category,
-          ...(kept.length ? { note: `The ${kept.join(" and ")} stayed as before: you've looked up private details on this ticket, and everyone can see those fields. The category can still be one of ${TICKET_CATEGORIES.join(", ")}.` } : {}),
+          ...(notes.length ? { note: notes.join(" ") } : {}),
         };
       },
     }),
@@ -321,11 +334,11 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
           nextRunAt: new Date(at).toISOString(),
           createdBy: AGENT,
         });
-        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${readable(at)}: ${instruction}`, {
+        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${readableTime(at)}: ${instruction}`, {
           runId: run.id,
           scheduleId: schedule.id,
         });
-        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at, when: readable(at) };
+        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at, when: readableTime(at) };
       },
     }),
     defineTool({
@@ -374,7 +387,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       input: z.object({ reason: z.string().min(1), handoffNote: z.string().min(1) }),
       risk: "internal",
       run: async ({ reason, handoffNote }) => {
-        store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, AGENT);
+        store.escalateTicket(ticketId, AGENT);
         store.addTicketEvent(ticketId, "escalation", AGENT, `${reason}\n\n${handoffNote}`, { runId: run.id });
         store.audit({ orgId: run.org_id, actor: AGENT, action: "ticket.escalated", target: ticketId, detail: { reason } });
         return { ok: true, status: "escalated" };

@@ -10,6 +10,7 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
+import { isReminder, summaryAfterReminder, unkeptPromise } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
@@ -534,8 +535,15 @@ export class AgentService {
           if (paused) return;
           continue;
         }
-        default:
-          return this.complete(runId, text);
+        default: {
+          const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
+            ? unkeptPromise(this.store, runId, run.ticket_id)
+            : null;
+          if (!owed) return this.complete(runId, summaryAfterReminder(messages, text));
+          messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
+          this.store.saveRunProgress(runId, { messages });
+          continue;
+        }
       }
     }
   }
@@ -688,7 +696,7 @@ export class AgentService {
       );
       // Chat users would otherwise wait in silence while a technician reviews.
       const ticket = this.store.getTicket(run.ticket_id);
-      if (ticket && this.delivery && !["portal", "api"].includes(ticket.channel)) {
+      if (ticket && this.delivery && !["portal", "api", "monitoring"].includes(ticket.channel)) {
         const text = "This needs a quick sign-off from the IT team before I can finish. I'll pick it back up as soon as it's approved.";
         const delivery = await this.delivery.deliverReply(ticket, text);
         this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });
@@ -1019,8 +1027,8 @@ export class AgentService {
       this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, `Haley stopped: ${error}`, { runId, error: true });
       const ticket = this.store.getTicket(run.ticket_id);
       if (escalate || ticket?.status === "awaiting_approval" || ticket?.status === "in_progress") {
-        this.store.updateTicket(run.ticket_id, { status: "escalated", assignee: "unassigned" }, AGENT);
-        if (ticket && this.delivery && ticket.channel !== "portal" && ticket.channel !== "api") {
+        this.store.escalateTicket(run.ticket_id, AGENT);
+        if (ticket && this.delivery && !["portal", "api", "monitoring"].includes(ticket.channel)) {
           const text = "I've passed this to our IT team so a person can take it from here. They'll follow up with you on this ticket.";
           void this.delivery.deliverReply(ticket, text).then((delivery) => {
             this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });

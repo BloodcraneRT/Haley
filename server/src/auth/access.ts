@@ -117,6 +117,7 @@ const ACCESS: Record<Access, string[]> = {
     "POST /api/orgs/:id/m365/consent",
     "POST /api/integrations/:id/discover",
     "POST /api/integrations/:id/test",
+    "PATCH /api/integrations/:id",
     "DELETE /api/integrations/:id",
     "POST /api/rule-suggestions/:id/accept",
     "POST /api/demo",

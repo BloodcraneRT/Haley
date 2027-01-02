@@ -1,5 +1,7 @@
 import { clip } from "../connectors/http.js";
 import { SyncroRmmApi, type SyncroAlert } from "../connectors/syncro/api.js";
+import { readableTime } from "../readableTime.js";
+import { alertTicketsOn } from "../types.js";
 import type { AlertSource } from "./alerts.js";
 
 export { ALERT_POLL_INTERVAL_MS, MAX_ALERT_TICKETS_PER_HOUR, MAX_ALERT_TICKETS_PER_POLL, type AlertPollResult } from "./alerts.js";
@@ -12,7 +14,7 @@ export function syncroAlertSource(fetchImpl: typeof fetch = fetch): AlertSource 
   return {
     provider: "syncro_rmm",
     label: "Syncro RMM",
-    enabled: (config) => (config.alertTickets ?? "").trim().toLowerCase() === "true",
+    enabled: alertTicketsOn,
     async listActive(_integration, config, since) {
       const customerId = Number(config.customerId);
       const api = new SyncroRmmApi({ subdomain: config.subdomain, apiKey: config.apiKey }, fetchImpl);
@@ -32,7 +34,7 @@ export function syncroAlertSource(fetchImpl: typeof fetch = fetch): AlertSource 
       return {
         title: `${device}: ${what}`,
         body: [
-          `SyncroMSP RMM alert #${alert.id} on ${device}${alert.asset_id ? ` (Syncro asset id ${alert.asset_id})` : ""}, raised ${alert.created_at}.`,
+          `SyncroMSP RMM alert #${alert.id} on ${device}${alert.asset_id ? ` (Syncro asset id ${alert.asset_id})` : ""}, raised ${readableTime(alert.created_at)}.`,
           what,
           alert.formatted_output ? clip(alert.formatted_output, 3000) : "",
         ]

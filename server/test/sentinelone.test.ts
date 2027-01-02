@@ -65,7 +65,7 @@ describe("SentinelOne connector", () => {
     const org = store.createOrg({ name: "Contoso", domain: "contoso.example" });
     const integration = store.createIntegration({ orgId: org.id, provider: "sentinelone", label: "S1", mode: "live", config: { consoleUrl: CONSOLE, apiToken: "s1-token", siteId: SITE } });
     const connector = buildConnector(store, integration, net.impl);
-    expect(await connector.test()).toBe('Connected to usea1-msp.sentinelone.net; site "Contoso" has 1 devices and 1 unresolved threat.');
+    expect(await connector.test()).toBe('Connected to usea1-msp.sentinelone.net; site "Contoso" has 1 device and 1 unresolved threat.');
     for (const c of net.calls) {
       expect(c.headers.authorization).toBe("ApiToken s1-token");
       expect(new URL(c.url).searchParams.get("siteIds")).toBe(SITE);

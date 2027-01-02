@@ -192,7 +192,13 @@ export interface Integration {
   status: "unknown" | "connected" | "error";
   status_detail: string;
   created_at: string;
+  /** Whether new alerts open tickets. Left out for products that have no alerts. */
+  alert_tickets?: boolean;
 }
+
+/** Products whose alerts can open tickets (config key alertTickets). */
+export const ALERT_PROVIDERS: readonly ProviderId[] = ["syncro_rmm", "sentinelone", "ninjaone"];
+export const alertTicketsOn = (config: Record<string, string>): boolean => (config.alertTickets ?? "").trim().toLowerCase() === "true";
 
 /**
  * A file that came with a ticket message. Images, PDFs and text files are kept and read (images by models

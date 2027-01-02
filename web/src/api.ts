@@ -136,6 +136,8 @@ export interface Integration {
   status: IntegrationStatus;
   status_detail: string;
   created_at: string;
+  /** Whether new alerts open tickets. Left out for products that have no alerts. */
+  alert_tickets?: boolean;
 }
 
 export interface OrgSummary extends Org {
@@ -420,6 +422,8 @@ export interface ProviderField {
   help?: string;
   secret?: boolean;
   multiline?: boolean;
+  /** On or off, sent as "true" or left out. */
+  toggle?: boolean;
   placeholder?: string;
   optional?: boolean;
 }
@@ -1472,6 +1476,7 @@ export const api = {
   connectIntegration: (orgId: string, input: { provider: ProviderId; mode: IntegrationMode; label?: string; config: Record<string, string> }) =>
     post<Integration>(`/api/orgs/${enc(orgId)}/integrations`, input),
   testIntegration: (id: string) => post<Integration>(`/api/integrations/${enc(id)}/test`),
+  setAlertTickets: (id: string, alertTickets: boolean) => patch<Integration>(`/api/integrations/${enc(id)}`, { alertTickets }),
   removeIntegration: (id: string) => del<{ ok: true }>(`/api/integrations/${enc(id)}`),
   integrationTools: (id: string) => get<ToolInfo[]>(`/api/integrations/${enc(id)}/tools`),
 

@@ -164,6 +164,8 @@ export interface ProviderField {
   help?: string;
   secret?: boolean;
   multiline?: boolean;
+  /** On or off, stored as "true" or left out. */
+  toggle?: boolean;
   placeholder?: string;
   optional?: boolean;
 }

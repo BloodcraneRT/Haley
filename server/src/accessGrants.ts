@@ -109,8 +109,7 @@ export class AccessGrants {
   /** It was promised, so even a resolved ticket goes back to a person. One a person already has stays theirs. */
   private handOver(grant: AccessGrant, text: string): string {
     const ticket = (grant.ticket_id && this.store.getTicket(grant.ticket_id)) || this.ownTicket(grant);
-    const withPerson = ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
-    this.store.updateTicket(ticket.id, { status: "escalated", ...(withPerson ? {} : { assignee: "unassigned" }) }, "scheduler");
+    this.store.escalateTicket(ticket.id, "scheduler");
     this.store.addTicketEvent(ticket.id, "escalation", "scheduler", text, { accessGrant: grant.id, error: true });
     return ticket.id;
   }

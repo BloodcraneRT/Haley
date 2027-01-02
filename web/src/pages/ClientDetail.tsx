@@ -24,6 +24,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Allow, Locked, can } from "../components/Access";
+import { Switch } from "../components/Switch";
 import {
   api,
   ApiError,
@@ -445,7 +446,7 @@ function OrgDetailsForm({ org, onSaved }: { org: OrgDetail; onSaved: () => void 
   );
 }
 
-function IntegrationCard({
+export function IntegrationCard({
   integration: i,
   kind,
   onChanged,
@@ -457,9 +458,10 @@ function IntegrationCard({
   /** Microsoft 365 only: run a tenant discovery. */
   discover?: { run: () => Promise<void>; running: boolean; done: boolean };
 }) {
-  const { toast } = useApp();
+  const { toast, role } = useApp();
   const [testing, setTesting] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   // Slack is how end users reach Haley, and verifiers check who's asking; neither is a set of tools she acts with.
@@ -476,6 +478,19 @@ function IntegrationCard({
       toast(errorMessage(err), "error");
     } finally {
       setTesting(false);
+      onChanged();
+    }
+  };
+
+  const setAlerts = async (on: boolean) => {
+    setSwitching(true);
+    try {
+      await api.setAlertTickets(i.id, on);
+      toast(on ? "New alerts will open tickets from now on." : "Alerts won't open tickets any more. Tickets already open stay.");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setSwitching(false);
       onChanged();
     }
   };
@@ -527,6 +542,12 @@ function IntegrationCard({
         )}
       </div>
       {i.status_detail && <p className={`status-detail ${i.status === "error" ? "error" : ""}`}>{i.status_detail}</p>}
+      {i.alert_tickets !== undefined && (
+        <div className="row" style={{ gap: 8 }}>
+          <Switch checked={i.alert_tickets} onChange={(on) => void setAlerts(on)} label={`Open a ticket for each new ${i.label} alert`} disabled={switching || !can(role, "admin")} />
+          <span className="secondary" style={{ fontSize: "var(--text-sm)" }}>Open a ticket for each new alert</span>
+        </div>
+      )}
       <div className="integration-actions">
         <Allow role="admin"><button className="btn btn-sm" onClick={test} disabled={testing}>
           {testing ? <Spinner /> : <RefreshCw className="icon-sm" aria-hidden="true" />} Test
@@ -884,7 +905,9 @@ function ConnectModal({
                         <label htmlFor={`cf-${f.key}`}>
                           {f.label} {f.optional && <span className="muted">(optional)</span>}
                         </label>
-                        {f.multiline ? (
+                        {f.toggle ? (
+                          <Switch id={`cf-${f.key}`} checked={config[f.key] === "true"} onChange={(on) => setConfig((c) => ({ ...c, [f.key]: on ? "true" : "" }))} label={f.label} />
+                        ) : f.multiline ? (
                           <textarea
                             id={`cf-${f.key}`}
                             className={`textarea mono ${f.secret ? "masked" : ""}`}
