@@ -39,6 +39,7 @@ export class CallGuard {
     const same = before.length + sameTurn;
     // One that failed, say because of a link in the question, may be put right.
     if (tool.name === "ask_approver" && sameTurn + before.filter((a) => a.status !== "failed").length >= 2) return `${NOT_REPEATED} you already put two questions to this person. Don't ask again: say in your summary what a technician has to confirm.`;
+    if (before.some((a) => a.status === "pending_approval")) return `${NOT_REPEATED} this same call already waits for a technician.`;
     if (before.some((a) => a.status === "rejected")) return `${NOT_REPEATED} a technician turned this same call down. Don't propose it again: adjust the plan or hand the ticket to a technician.`;
     if (same >= (tool.risk === "read" ? MAX_SAME.read : MAX_SAME.other)) return `${NOT_REPEATED} you've made this same call ${same} times. Go on with what you know, or hand the ticket to a technician.`;
     if (tool.risk === "internal") {

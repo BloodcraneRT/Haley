@@ -20,6 +20,7 @@ Some requests need the OK of a manager or the client's IT contact. Haley had no 
 - **Only the client's authorized approvers, and people a client rule names, can be asked**, and never the requester about their own request. Haley can't add anyone to that list.
 - **The link proves only that someone could read that mailbox.** The card says so: "from a link sent to their email".
 - **Opening the link answers nothing**, because mail scanners open links. The first answer counts. The database keeps only a hash of the link's token.
+- **Not on read-only clients:** nothing would be changed whatever they answer. Haley recommends the change and says who should confirm it.
 - **No links in the question**, and the requester's own title is left out of the email, so nobody can use Haley to send a manager a phishing link.
 - **Limits:** three questions per ticket, and five per approver per client per day. A requester can push Haley to send these, so they can't be used to flood someone.
 - A question that couldn't be sent isn't recorded as asked. Haley is told a technician has to ask.

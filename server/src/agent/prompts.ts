@@ -60,7 +60,7 @@ function policyRulesText(org: Org): string {
     ]
       .filter(Boolean)
       .join(" ");
-    const confirm = r.effect === "approve" && r.confirmBy?.length ? `; blocked until ${r.confirmBy.join(" or ")} says yes, so ask them with ask_approver before you propose it` : "";
+    const confirm = r.effect === "approve" && r.confirmBy?.length ? org.autonomy === "read_only" ? `; ${r.confirmBy.join(" or ")} must agree, so say that in your recommendation` : `; blocked until ${r.confirmBy.join(" or ")} says yes, so ask them with ask_approver before you propose it` : "";
     return `- ${r.name}: ${scope || "any change"} ${effect[r.effect]}${confirm}`;
   });
   return `Client policy rules (enforced by Haley's policy engine; don't try to work around them):\n${lines.join("\n")}\n`;

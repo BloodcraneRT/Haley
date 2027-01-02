@@ -51,6 +51,16 @@ describe("a client rule that names who must agree", () => {
     expect((await h.app.inject({ url: `/api/tickets/${h.ticket.id}` })).json().questions).toEqual([expect.objectContaining({ approver: LYNNE, answer: "yes" })]);
   });
 
+  it("asks nobody on a read-only client, where a yes changes nothing", async () => {
+    const llm = new ScriptedLlm(turn(ask()), turn(text("Recommended.")));
+    const h = await ruled(llm);
+    h.store.updateOrg(h.org.id, { autonomy: "read_only" });
+    await h.work();
+    expect(lastToolResults(llm.requests[1])[0]).toMatchObject({ is_error: true, content: expect.stringContaining("read-only") });
+    expect(firstUserText(llm.requests[0])).not.toContain("ask_approver");
+    expect(h.sent).toEqual([]);
+  });
+
   it("keeps blocking after a no, also by the group's id or address", async () => {
     const byName = new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(add("finance@contoso.example")), turn(text("She said no.")));
     const h = await ruled(byName);
