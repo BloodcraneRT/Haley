@@ -9,8 +9,9 @@ import type { PendingState, Store } from "../store.js";
 import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
-import { textOf, toolCallsOf, type ChatMessage, type LlmClient, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
+import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
 import { applyRails, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
+import { RunQueue, type Priority } from "./runQueue.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
 
 /** Starts the instruction of a run that Haley scheduled for herself. */
@@ -40,6 +41,11 @@ function truncate(text: string): string {
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** A run interrupted this often may be what stops the server, so a person takes it. */
+const MAX_RESTARTS = 3;
+/** After this long, what a run had found out may no longer be true. */
+const MAX_INTERRUPTED_MS = 24 * 3_600_000;
+
 /** At most this many earlier read steps are listed as evidence on an approval request. */
 const MAX_EVIDENCE = 6;
 
@@ -61,15 +67,21 @@ export interface ApprovalEvents {
 export class AgentService {
   private readonly inflight = new Map<string, Promise<void>>();
   private readonly events: ApprovalEvents[] = [];
+  private readonly queue: RunQueue;
+  /** Steps being carried out now, which a shutdown waits for. */
+  private readonly steps = new Set<Promise<unknown>>();
+  private stopping = false;
 
   constructor(
     private readonly store: Store,
     /** The model (or fallback chain) serving a client; resolved per run so model changes apply immediately. */
     private readonly llmFor: (orgId: string) => LlmClient,
-    private readonly config: Pick<HaleyConfig, "maxAgentIterations">,
+    private readonly config: Pick<HaleyConfig, "maxAgentIterations"> & Partial<Pick<HaleyConfig, "maxRuns" | "maxRunsPerClient" | "modelRetryMs">>,
     private readonly connectorsFor: (orgId: string) => Connector[],
     private readonly delivery: ReplyDelivery | null = null,
-  ) {}
+  ) {
+    this.queue = new RunQueue(config.maxRuns ?? 10, config.maxRunsPerClient ?? 3);
+  }
 
   // --------------------------------------------------------------- start
 
@@ -190,7 +202,8 @@ export class AgentService {
       this.store.addTicketEvent(run.ticket_id, "action", decidedBy, `${verb}: ${action.description}${note ? ` — ${note}` : ""}`, { actionId, decision: status });
     }
     if (this.store.listActions({ runId: run.id, status: "pending_approval" }).length === 0) {
-      this.kick(run.id, () => this.resume(run.id));
+      this.store.saveRunProgress(run.id, { status: "queued" });
+      this.kick(run.id, () => this.resume(run.id), 0);
     }
     // After the resume is queued, so listeners that wait for the run to settle wait for it.
     const decided = this.store.getAction(actionId)!;
@@ -203,24 +216,160 @@ export class AgentService {
     while (this.inflight.has(runId)) await this.inflight.get(runId);
   }
 
-  /** Fail runs that were mid-flight when the process stopped; they can be restarted from the UI. */
-  recoverInterrupted(): void {
+  /**
+   * For shutdown: starts nothing new and gives the steps being carried out a moment to finish and be saved. Runs
+   * keep their status, so `recoverInterrupted` picks them up at the next start.
+   */
+  async stop(graceMs = 8_000): Promise<void> {
+    this.stopping = true;
+    this.queue.close();
+    if (!this.steps.size) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(this.steps), new Promise((resolve) => (timer = setTimeout(resolve, graceMs)))]);
+    clearTimeout(timer);
+  }
+
+  /** Continues the runs that were going when the process stopped. Call once, before anything else starts runs. */
+  recoverInterrupted(nowMs = Date.now()): void {
     for (const run of this.store.listInterruptedRuns()) {
-      this.store.saveRunProgress(run.id, { status: "failed", error: "Interrupted by a server restart. Start Haley again to continue." });
+      try {
+        this.recover(run, nowMs);
+      } catch (err) {
+        this.fail(run.id, `Couldn't continue after a server restart: ${errorMessage(err)}`, true);
+      }
+    }
+  }
+
+  private recover(run: Run, nowMs: number): void {
+    // A run that was only waiting for a place can't be what stopped the server.
+    const restarts = run.restarts + (run.status === "running" ? 1 : 0);
+    if (restarts > run.restarts) this.store.countRestart(run.id);
+    const messages = this.store.getRunMessages<ChatMessage>(run.id);
+    const last = messages.at(-1);
+    const calls = last?.role === "assistant" ? toolCallsOf(last.parts) : [];
+    // Some providers reuse call ids from one turn to the next, so only this turn's actions count.
+    const turnAt = this.store.runModelCallTimes(run.id).at(-1) ?? "";
+    const actions = this.store.listActions({ runId: run.id }).filter((a) => calls.some((c) => c.id === a.tool_use_id) && a.created_at >= turnAt);
+    const pending: PendingState = { order: calls.map((c) => c.id), results: this.store.getRunPending(run.id)?.results ?? {} };
+    for (const call of calls) {
+      if (pending.results[call.id]) continue;
+      const result = this.resultAfterRestart(run, actions.find((a) => a.tool_use_id === call.id));
+      if (result) pending.results[call.id] = result;
+    }
+
+    const lastActive = Math.max(...[run.updated_at, ...actions.map((a) => a.decided_at ?? "")].map((at) => Date.parse(at) || 0));
+    const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
+    const open = ticket !== null && !["resolved", "closed", "escalated"].includes(ticket.status);
+    const waiting = actions.filter((a) => a.status === "pending_approval").length;
+    if (!last) return this.fail(run.id, "The server stopped before Haley started.", open);
+    if (!waiting && nowMs - lastActive > MAX_INTERRUPTED_MS) return this.fail(run.id, "The server was down for more than a day, so what Haley knew may be out of date. A technician should review.", open);
+    if (!waiting && restarts >= MAX_RESTARTS) return this.fail(run.id, `The server stopped ${MAX_RESTARTS} times while Haley was working on this. A technician should review.`, open);
+
+    this.store.audit({ orgId: run.org_id, actor: AGENT, action: "run.recovered", target: run.id, detail: { ticketId: run.ticket_id } });
+    if (waiting) {
+      // The server stopped partway through the turn, before anyone was told about these.
+      void this.waitForApproval(run, pending, waiting, textOf(last.parts), messages, this.toolsFor(run)).catch((err) => this.fail(run.id, errorMessage(err)));
+    } else if (calls.length) {
+      this.store.saveRunProgress(run.id, { pending, status: "queued" });
+      this.kick(run.id, () => this.resume(run.id));
+    } else {
+      // The model still owes an answer, or was partway through one it paused.
+      this.store.saveRunProgress(run.id, { pending: null, status: "queued" });
+      this.kick(run.id, () => this.loop(run.id));
+    }
+  }
+
+  /** What a step interrupted by a restart gives the model, or null when it still has to run or be decided. */
+  private resultAfterRestart(run: Run, action: Action | undefined): ToolResult | null {
+    if (!action) return { content: "Not run: Haley's server restarted before this step. Call it again if it's still needed.", is_error: true };
+    switch (action.status) {
+      case "executed": {
+        const outcome = action.check
+          ? action.check.state === "pending"
+            ? `\n\nThe outcome isn't known yet. It's being checked, so don't say it's fixed or resolve the ticket until you have the result.`
+            : `\n\nOutcome: ${action.check.state}. ${action.check.detail}`
+          : "";
+        return { content: truncate(JSON.stringify(action.result ?? { ok: true })) + outcome, is_error: false };
+      }
+      case "failed":
+        return { content: `Error: ${(action.result as { error?: string } | null)?.error ?? "unknown"}`, is_error: true };
+      case "blocked":
+        return { content: `Blocked by policy: ${action.policy_reason} Recommend this step to a technician instead.`, is_error: true };
+      case "planned":
+        return { content: "Plan mode: not executed. Assume it succeeds and continue planning.", is_error: false };
+      case "approved": {
+        if (!action.started_at) return null;
+        // It may have run. Only someone who looks at the system now can tell, so the server never repeats it.
+        const error = "The server stopped while this was running, so it may or may not have happened.";
+        this.store.finishAction(action.id, { status: "failed", result: { error } });
+        if (action.risk === "write" || action.risk === "destructive") {
+          this.store.audit({ orgId: run.org_id, actor: AGENT, action: "action.failed", target: action.id, detail: { tool: action.tool, error } });
+        }
+        if (run.ticket_id && action.risk !== "read") {
+          this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, `Unknown outcome: ${action.description}. ${error}`, { runId: run.id, actionId: action.id, error: true });
+        }
+        return { content: `${error} ${action.risk === "read" ? "Call it again if you still need it." : "Look at the current state before you do it again or tell anyone it's done. If you can't tell, escalate."}`, is_error: true };
+      }
+      default:
+        return null;
     }
   }
 
   // ---------------------------------------------------------------- loop
 
-  private kick(runId: string, work: () => Promise<void>) {
+  /** Queues work on a run. It holds one of the limited places until it finishes or waits for approval. */
+  private kick(runId: string, work: () => Promise<void>, priority: Priority = this.priorityOf(runId)) {
     const previous = this.inflight.get(runId) ?? Promise.resolve();
+    const orgId = this.store.getRun(runId)!.org_id;
     const next = previous
-      .then(work)
-      .catch((err) => this.fail(runId, errorMessage(err)))
+      .then(() => this.queue.take(orgId, priority))
+      .then(async (release) => {
+        if (!release) return;
+        try {
+          await work();
+        } finally {
+          release();
+        }
+      })
+      .catch((err) => {
+        // The database may be closed by now, and the run continues at the next start.
+        if (!this.stopping) this.fail(runId, errorMessage(err));
+      })
       .finally(() => {
         if (this.inflight.get(runId) === next) this.inflight.delete(runId);
       });
     this.inflight.set(runId, next);
+  }
+
+  private priorityOf(runId: string): Priority {
+    const run = this.store.getRun(runId)!;
+    const alert = run.ticket_id !== null && this.store.getTicket(run.ticket_id)?.channel === "monitoring";
+    return run.kind === "task" || alert || run.created_by.startsWith("schedule:") ? 2 : 1;
+  }
+
+  /** Carries out part of a turn that a shutdown should let finish. */
+  private async step<T>(work: () => Promise<T>): Promise<T> {
+    const going = work();
+    this.steps.add(going);
+    try {
+      return await going;
+    } finally {
+      this.steps.delete(going);
+    }
+  }
+
+  /** Asks the model, and again after a wait when the provider is busy or unreachable. Asking changes nothing, so it's safe to repeat. */
+  private async ask(llm: LlmClient, request: LlmRequest): Promise<ModelResponse> {
+    const waits = this.config.modelRetryMs ?? [];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await llm.create(request);
+      } catch (err) {
+        if (this.stopping || !(err instanceof LlmError && err.retryable) || attempt >= waits.length) throw err;
+        await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+        if (this.stopping) throw err;
+      }
+    }
   }
 
   private header(org: Org): string {
@@ -262,10 +411,21 @@ export class AgentService {
     if (!pending) return;
     const run = this.store.getRun(runId)!;
     this.assertNotPaused(this.requireOrg(run.org_id));
+    this.store.saveRunProgress(runId, { status: "running" });
+    const messages = this.store.getRunMessages<ChatMessage>(runId);
+    messages.push({ role: "user", parts: await this.step(() => this.finishTurn(run, pending)) });
+    this.store.saveRunProgress(runId, { messages, pending: null });
+    await this.loop(runId);
+  }
+
+  /** The results of a turn whose remaining steps were decided, running the approved ones now. */
+  private async finishTurn(run: Run, pending: PendingState): Promise<Part[]> {
+    const runId = run.id;
     const tools = this.toolsFor(run);
     const actions = new Map(this.store.listActions({ runId }).map((a) => [a.tool_use_id, a]));
     const blocks: Part[] = [];
     for (const toolUseId of pending.order) {
+      this.assertGoing();
       let result = pending.results[toolUseId];
       if (!result) {
         const action = actions.get(toolUseId);
@@ -280,6 +440,10 @@ export class AgentService {
             this.store.finishAction(action.id, { status: "blocked", result: { error: reason } });
             this.store.audit({ orgId: run.org_id, actor: AGENT, action: "action.blocked", target: action.id, detail: { tool: tool.name, reason } });
             result = { content: `Blocked by current policy: ${reason}`, is_error: true };
+          } else if (decision.outcome === "approve" && !action.decided_by) {
+            // Allowed when the server stopped, but not any more, and nobody has approved it.
+            this.store.finishAction(action.id, { status: "blocked", result: { error: decision.reason } });
+            result = { content: `Not run: it now needs a technician's approval (${decision.reason}). Call it again if it's still needed.`, is_error: true };
           } else {
             result = await this.execute(run, action, tool, action.input);
           }
@@ -297,10 +461,11 @@ export class AgentService {
       }
       blocks.push({ type: "tool_result", toolCallId: toolUseId, content: result.content, isError: result.is_error });
     }
-    const messages = this.store.getRunMessages<ChatMessage>(runId);
-    messages.push({ role: "user", parts: blocks });
-    this.store.saveRunProgress(runId, { messages, pending: null, status: "running" });
-    await this.loop(runId);
+    return blocks;
+  }
+
+  private assertGoing() {
+    if (this.stopping) throw new Error("The server is stopping.");
   }
 
   private async loop(runId: string): Promise<void> {
@@ -319,6 +484,7 @@ export class AgentService {
     }
 
     for (;;) {
+      if (this.stopping) return;
       run = this.store.getRun(runId)!;
       if (this.requireOrg(run.org_id).settings.paused) {
         return this.fail(runId, "Haley was paused for this client, so she stopped before doing anything else.");
@@ -328,7 +494,9 @@ export class AgentService {
       }
 
       // Screenshots are stored by reference; the most recent few are loaded for this call only.
-      const response: ModelResponse = await llm.create({ system: SYSTEM_PROMPT, messages: withImageData(this.store, messages), tools: toolSpecs });
+      const response: ModelResponse = await this.ask(llm, { system: SYSTEM_PROMPT, messages: withImageData(this.store, messages), tools: toolSpecs });
+      // Dropped unsaved: the same question is asked again after the restart.
+      if (this.stopping) return;
       messages.push({ role: "assistant", parts: response.parts, ...(response.native ? { native: response.native } : {}) });
       this.store.saveRunProgress(runId, {
         messages,
@@ -356,7 +524,7 @@ export class AgentService {
         case "context_exceeded":
           return this.fail(runId, `The model ran out of room (${response.stopReason}). A technician should review.`, true);
         case "tool_use": {
-          const paused = await this.handleToolUse(run, tools, response, text, messages);
+          const paused = await this.step(() => this.handleToolUse(run, tools, response, text, messages));
           if (paused) return;
           continue;
         }
@@ -395,6 +563,7 @@ export class AgentService {
     let awaiting = 0;
 
     for (const call of calls) {
+      this.assertGoing();
       this.assertNotPaused(this.requireOrg(run.org_id));
       const tool = tools.get(call.name);
       if (!tool) {
@@ -467,28 +636,7 @@ export class AgentService {
     }
 
     if (awaiting > 0) {
-      this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
-      const waiting = this.store.listActions({ runId: run.id, status: "pending_approval" });
-      this.emit((e) => e.pending({ run, actions: waiting, evidence: this.evidence(messages, tools) }));
-      const current = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
-      // An escalated ticket stays with its technician; don't dress it up as a routine approval.
-      if (run.ticket_id && current?.status !== "escalated") {
-        this.store.setTicketStatus(run.ticket_id, "awaiting_approval", AGENT);
-        this.store.addTicketEvent(
-          run.ticket_id,
-          "agent_note",
-          AGENT,
-          `Waiting for technician approval on ${awaiting} action${awaiting > 1 ? "s" : ""}.${rationale ? `\n\n${rationale}` : ""}`,
-          { runId: run.id },
-        );
-        // Chat users would otherwise wait in silence while a technician reviews.
-        const ticket = this.store.getTicket(run.ticket_id);
-        if (ticket && this.delivery && !["portal", "api"].includes(ticket.channel)) {
-          const text = "This needs a quick sign-off from the IT team before I can finish. I'll pick it back up as soon as it's approved.";
-          const delivery = await this.delivery.deliverReply(ticket, text);
-          this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });
-        }
-      }
+      await this.waitForApproval(run, pending, awaiting, rationale, messages, tools);
       return true;
     }
 
@@ -503,6 +651,32 @@ export class AgentService {
     });
     this.store.saveRunProgress(run.id, { messages });
     return false;
+  }
+
+  /** Pauses a run until its held steps are decided, and tells the technicians and the requester. */
+  private async waitForApproval(run: Run, pending: PendingState, awaiting: number, rationale: string, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
+    this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
+    const waiting = this.store.listActions({ runId: run.id, status: "pending_approval" });
+    this.emit((e) => e.pending({ run, actions: waiting, evidence: this.evidence(messages, tools) }));
+    const current = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
+    // An escalated ticket stays with its technician; don't dress it up as a routine approval.
+    if (run.ticket_id && current?.status !== "escalated") {
+      this.store.setTicketStatus(run.ticket_id, "awaiting_approval", AGENT);
+      this.store.addTicketEvent(
+        run.ticket_id,
+        "agent_note",
+        AGENT,
+        `Waiting for technician approval on ${awaiting} action${awaiting > 1 ? "s" : ""}.${rationale ? `\n\n${rationale}` : ""}`,
+        { runId: run.id },
+      );
+      // Chat users would otherwise wait in silence while a technician reviews.
+      const ticket = this.store.getTicket(run.ticket_id);
+      if (ticket && this.delivery && !["portal", "api"].includes(ticket.channel)) {
+        const text = "This needs a quick sign-off from the IT team before I can finish. I'll pick it back up as soon as it's approved.";
+        const delivery = await this.delivery.deliverReply(ticket, text);
+        this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });
+      }
+    }
   }
 
   /** Rechecks current client policy after every asynchronous safety lookup, including approval resumes. */
@@ -567,6 +741,7 @@ export class AgentService {
         });
         this.assertNotPaused(this.requireOrg(run.org_id));
       }
+      this.store.markActionStarted(action.id);
       let output = await tool.run(input, ctx);
       let secrets: Record<string, string> | null = null;
       if (output instanceof SensitiveResult) {

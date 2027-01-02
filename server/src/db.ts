@@ -451,6 +451,9 @@ const MIGRATIONS: string[] = [
   // 25: actions whose results show someone's private details, which viewers don't see
   `ALTER TABLE actions ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
    UPDATE actions SET private = 1 WHERE tool IN ('m365_list_inbox_rules', 'm365_disable_inbox_rule', 'm365_delete_inbox_rule');`,
+  // 26: what a run was doing when the server stopped, and how often that happened to it
+  `ALTER TABLE actions ADD COLUMN started_at TEXT;
+   ALTER TABLE runs ADD COLUMN restarts INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path: string): Db {

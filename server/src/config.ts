@@ -16,6 +16,11 @@ export interface HaleyConfig {
   fallbacks: boolean;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
   maxAgentIterations: number;
+  /** Runs that may work at the same time, in all and per client. The rest wait as "queued". */
+  maxRuns: number;
+  maxRunsPerClient: number;
+  /** Waits before asking the AI provider again after a rate limit, server error or dropped connection. */
+  modelRetryMs: number[];
   webDist: string | null;
   production: boolean;
   channels: ChannelConfig;
@@ -85,6 +90,13 @@ function loadSso(env: NodeJS.ProcessEnv): SsoConfig | null {
   return { tenantId: tenantId.toLowerCase(), clientId, clientSecret };
 }
 
+/** A limit of zero, or one that isn't a number, would stop every run without saying why. */
+function atLeastOne(name: string, raw: string | undefined, fallback: number): number {
+  const value = raw?.trim() ? Number(raw) : fallback;
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number of 1 or more.`);
+  return value;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HaleyConfig {
   const production = env.NODE_ENV === "production";
   const apiToken = env.HALEY_API_TOKEN ?? "";
@@ -103,6 +115,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HaleyConfig {
     fallbacks: (env.HALEY_FALLBACKS ?? "on") !== "off",
     effort,
     maxAgentIterations: Number(env.HALEY_MAX_ITERATIONS ?? 30),
+    maxRuns: atLeastOne("HALEY_MAX_RUNS", env.HALEY_MAX_RUNS, 10),
+    maxRunsPerClient: atLeastOne("HALEY_MAX_RUNS_PER_CLIENT", env.HALEY_MAX_RUNS_PER_CLIENT, 3),
+    modelRetryMs: [5_000, 20_000, 60_000],
     // Built dashboard; from src/ or dist/ this resolves to <repo>/web/dist.
     webDist: env.HALEY_WEB_DIST ?? join(import.meta.dirname, "../../web/dist"),
     production,

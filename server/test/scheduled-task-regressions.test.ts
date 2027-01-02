@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_ONCE_TRIES } from "../src/scheduler.js";
 import { makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -109,8 +109,7 @@ describe("scheduled task overlap", () => {
       const first = scheduler.runNow(schedule.id, now).started[0];
       expect(store.getRun(first.runId)!.status).toBe("queued");
       expect(scheduler.runNow(schedule.id, now).started).toHaveLength(0);
-      await Promise.resolve();
-      expect(store.getRun(first.runId)!.status).toBe("running");
+      await vi.waitFor(() => expect(store.getRun(first.runId)!.status).toBe("running"));
       expect(scheduler.runNow(schedule.id, now).started).toHaveLength(0);
       expect((await scheduler.tick(now)).started).toHaveLength(0);
       finish();

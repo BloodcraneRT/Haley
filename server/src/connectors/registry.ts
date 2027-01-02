@@ -11,6 +11,7 @@ import { ConnectorError, type Connector, type ProviderInfo, type StateStore } fr
 import { DuoVerifier } from "./verification/duo.js";
 import { OktaVerifier } from "./verification/okta.js";
 import { SmsCodeVerifier, type PhoneLookup } from "./verification/sms.js";
+import { withRetries } from "./http.js";
 import { ninjaHost, NinjaOneApi } from "./ninjaone/api.js";
 import { SyncroRmmApi, syncroSubdomain } from "./syncro/api.js";
 import { parseAllowedScripts, syncroRmmTools } from "./syncro/tools.js";
@@ -382,12 +383,13 @@ export interface MspM365App {
 export function buildConnector(
   store: Store,
   integration: Integration,
-  fetchImpl: typeof fetch = fetch,
+  rawFetch: typeof fetch = fetch,
   siblings: SiblingConnectors = () => [],
   mspApp: MspM365App | null = null,
 ): Connector {
   const config = store.getIntegrationConfig(integration.id);
   const sandbox = integration.mode === "sandbox";
+  const fetchImpl = withRetries(rawFetch);
 
   if (integration.provider === "m365") {
     let api;

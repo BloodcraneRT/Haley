@@ -186,6 +186,12 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 - **Script output is untrusted and may contain secrets.** It's cut to 400 characters, and lines that look like credentials are dropped before it's stored or Haley sees it. That filter is best effort, so scripts shouldn't print secrets.
 - **No endless retries.** After three failed changes on a ticket, it goes to a person. The same happens when Haley has gone back to it five times over the results of her changes, even if they worked.
 
+## Changes interrupted by a restart or a lost connection
+
+- **Never repeated on a guess.** If the server stops, or the connection drops, while a change is being made, nobody knows whether it happened. The server doesn't run it again. Haley is told to look at the current state first, and after a restart the ticket says so.
+- **An approval survives a restart,** but policy is checked again before the change runs, as with any approval. A change that was allowed without approval is not run if it would need one now.
+- **Three interruptions, or a day offline,** and the ticket goes to a person.
+
 ## Accountability
 
 - Every tool call is recorded with its input, risk, Haley's stated rationale, the policy's reason and the outcome.

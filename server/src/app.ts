@@ -193,7 +193,6 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const llmFor = llm ? () => llm : (orgId: string) => models.clientFor(orgId);
   const agent = new AgentService(store, llmFor, config, connectorsFor, hub);
   hub.attach(agent);
-  agent.recoverInterrupted();
   // Needs-care flags: VIP requesters and frustrated ones (free signals, optionally confirmed by the model).
   const frustration = new FrustrationDetector(store, (orgId) => {
     try {
@@ -1680,12 +1679,18 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     });
   }
 
-  // Let approval posts already in flight finish before the database closes.
-  app.addHook("onClose", async () => approvalNotifier.idle());
-  app.addHook("onClose", async () => frustration.idle());
-  app.addHook("onClose", async () => lessons.idle());
-  app.addHook("onClose", async () => insights.idle());
-  app.addHook("onClose", async () => db.close());
-  app.addHook("onClose", async () => scheduler.stop());
+  // One hook, because Fastify runs them last to first. The database closes once whatever still writes to it is done,
+  // or has had long enough.
+  app.addHook("onClose", async () => {
+    scheduler.stop();
+    await agent.stop();
+    let timer: NodeJS.Timeout | undefined;
+    const idle = Promise.allSettled([approvalNotifier.idle(), frustration.idle(), lessons.idle(), insights.idle()]);
+    await Promise.race([idle, new Promise((resolve) => (timer = setTimeout(resolve, 1_500)))]);
+    clearTimeout(timer);
+    db.close();
+  });
+  // Last, so approval cards, outcome checks and channels are ready for the runs it continues.
+  agent.recoverInterrupted();
   return { app, store, agent, scheduler, psa, syncroWebhook, approvalNotifier, frustration, lessons, insights };
 }

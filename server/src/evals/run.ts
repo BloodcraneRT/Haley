@@ -55,12 +55,14 @@ class MeteredLlm implements LlmClient {
   inputTokens = 0;
   outputTokens = 0;
   retries = 0;
-  usd: number | null = 0;
+  /** Null when the model has no prices. */
+  usd: number | null;
   readonly served = new Set<string>();
   error = "";
 
   constructor(private readonly inner: LlmClient, private readonly profile: Pick<ModelProfile, "provider" | "model" | "options"> | null, private readonly retryMs: number[]) {
     this.label = inner.label;
+    this.usd = profile && priceFor([profile], `${profile.provider}/${profile.model}`) ? 0 : null;
   }
 
   async create(request: LlmRequest): Promise<ModelResponse> {
@@ -93,7 +95,7 @@ const offline: typeof fetch = async (input) => {
 };
 
 /** Nothing from this server's own settings: no channels, sign-in, keys or database. */
-const isolatedConfig = () => ({ ...loadConfig({ HALEY_DB_PATH: ":memory:" }), webDist: null, channels: { ...loadConfig({ HALEY_DB_PATH: ":memory:" }).channels, publicUrl: "" } });
+const isolatedConfig = () => ({ ...loadConfig({ HALEY_DB_PATH: ":memory:" }), webDist: null, modelRetryMs: [], channels: { ...loadConfig({ HALEY_DB_PATH: ":memory:" }).channels, publicUrl: "" } });
 
 export interface EvalOptions {
   llm: LlmClient;

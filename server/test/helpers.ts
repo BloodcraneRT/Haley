@@ -55,6 +55,8 @@ export function testConfig(overrides: Partial<HaleyConfig> = {}): HaleyConfig {
   return {
     ...loadConfig({ HALEY_SECRET_KEY: randomBytes(32).toString("hex") }),
     dbPath: ":memory:",
+    // A test that fails a model call on purpose shouldn't wait for the retries.
+    modelRetryMs: [],
     ...overrides,
   };
 }
