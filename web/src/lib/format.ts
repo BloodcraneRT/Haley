@@ -298,9 +298,9 @@ export function runStarter(createdBy: string): string {
 
 export const ROLE_NAMES = { viewer: "Viewer", technician: "Technician", admin: "Admin" } as const;
 
-/** m365_reset_password -> "Reset password (M365)" */
+/** m365_reset_password -> "Reset password (Microsoft 365)" */
 export function humanizeTool(name: string) {
   const m = /^(m365|gws|google)_(.+)$/.exec(name);
   if (!m) return humanize(name);
-  return `${humanize(m[2])} (${m[1] === "m365" ? "M365" : "Google"})`;
+  return `${humanize(m[2])} (${m[1] === "m365" ? "Microsoft 365" : "Google"})`;
 }

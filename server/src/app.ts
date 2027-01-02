@@ -71,6 +71,7 @@ import { InsightService, insightsCsv, type InsightResult } from "./insights.js";
 import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
 import { AccessGrants } from "./accessGrants.js";
+import { undoAction, UndoError } from "./undo.js";
 import { registerAccessGrants } from "./routes/accessGrants.js";
 import { noLongerClean } from "./trackRecord.js";
 import { registerReviews } from "./routes/reviews.js";
@@ -739,6 +740,17 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       if (hidden?.hides(a.run_id)) return { ...hidden.action(a), message: message === null ? null : HIDDEN };
       return { ...(hidden ? hidden.action(a) : a), facts: approvalFacts(store, a), message };
     });
+
+  /** Puts a simple change back. Only a technician can: Haley has no tool for it. */
+  app.post<{ Params: { id: string } }>("/api/actions/:id/undo", async (req) => {
+    const action = store.getAction(req.params.id);
+    if (!action) throw notFound("Action");
+    const options = body(z.object({ agreed: z.boolean().default(false), check: z.boolean().default(false) }), req);
+    await undoAction(store, agent, connectorsFor, action, actor(req), options).catch((err) => {
+      throw err instanceof UndoError ? new HttpError(err.status, err.message) : err;
+    });
+    return { ok: true };
+  });
 
   registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
   registerReviews(app, {

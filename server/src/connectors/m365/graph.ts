@@ -382,6 +382,15 @@ export class GraphM365Api implements M365Api {
     return String((await this.call("GET", `/users/${encodeURIComponent(userId)}/mailboxSettings/userPurpose`)).value ?? "unknown");
   }
 
+  async getAutoReply(userId: string) {
+    const { "@odata.context": _, ...setting } = await this.call("GET", `/users/${encodeURIComponent(userId)}/mailboxSettings/automaticRepliesSetting`);
+    return setting as Record<string, unknown>;
+  }
+
+  async restoreAutoReply(userId: string, setting: Record<string, unknown>) {
+    await this.call("PATCH", `/users/${encodeURIComponent(userId)}/mailboxSettings`, { automaticRepliesSetting: setting });
+  }
+
   async setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }) {
     await this.call("PATCH", `/users/${encodeURIComponent(userId)}/mailboxSettings`, {
       automaticRepliesSetting: {

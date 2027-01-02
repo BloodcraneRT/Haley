@@ -27,6 +27,7 @@ function whyNot(org: Org, record: ToolRecord | undefined, tool: HaleyTool | unde
   if (!record || record.approved < MIN_APPROVED || record.approvedRuns < MIN_RUNS) return `It needs at least ${MIN_APPROVED} approvals over ${MIN_RUNS} runs in ${RECORD_DAYS} days.`;
   if (record.turnedDown) return "A technician turned one down.";
   if (record.failed || record.didNotHold) return "One failed or didn't hold.";
+  if (record.undone) return "A technician undid one.";
   if (record.inBadReview) return "A technician found a ticket with this change not right.";
   // Rules are checked in order, so a narrower one still wins. One that names this change, or every change of its risk, already settles it.
   const settled = org.settings.policyRules.some((r) => r.enabled && (r.tools.length ? r.tools.some((p) => toolMatches(p, tool.name)) : (!r.risks.length || r.risks.includes(tool.risk as "write")) && !(r.targets.length || r.departments.length || r.requesters.length || r.groups?.length)));

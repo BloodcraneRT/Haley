@@ -295,6 +295,8 @@ export interface Action {
   created_at: string;
   /** What became of a change that finishes later (a script, a restart); null for everything else. */
   check?: { state: FixState; detail: string; output: string; settled_at: string | null } | null;
+  /** How a technician can put it back, or who did; null for everything that can't be. */
+  undo?: { text: string; limit: string; available: boolean; undone_by: string | null; undone_at: string | null } | null;
 }
 
 /** "finished" means the change completed, which doesn't prove the user's problem is gone. */
@@ -1476,6 +1478,7 @@ export interface TrackRecord {
     automatic: number;
     failed: number;
     didNotHold: number;
+    undone: number;
     /** Its record is clean enough to propose letting it run without approval. */
     suggest: boolean;
   }>;
@@ -1581,6 +1584,8 @@ export const api = {
 
   approvals: () => get<Approval[]>("/api/approvals"),
   handovers: () => get<HandoverItem[]>("/api/handovers"),
+  /** 428 when someone at the client has to agree first: `agreed` says that they did. `check` changes nothing. */
+  undoAction: (id: string, options: { agreed?: boolean; check?: boolean } = {}) => post<{ ok: true }>(`/api/actions/${enc(id)}/undo`, options),
   accessGrants: (q: { orgId?: string; ticketId?: string } = {}) => get<AccessGrant[]>("/api/access-grants", q),
   moveAccessGrant: (id: string, endsAt: string) => patch<{ ok: true }>(`/api/access-grants/${enc(id)}`, { endsAt }),
   keepAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/keep`),

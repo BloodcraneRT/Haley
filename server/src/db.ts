@@ -519,6 +519,20 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX idx_ticket_reviews_open ON ticket_reviews(verdict, created_at);
    ALTER TABLE rule_suggestions ADD COLUMN record_tool TEXT;`,
+  // 31: how to put a simple change back
+  `CREATE TABLE action_undos (
+     action_id TEXT PRIMARY KEY REFERENCES actions(id) ON DELETE CASCADE,
+     integration_id TEXT NOT NULL,
+     data_sealed TEXT NOT NULL,
+     text TEXT NOT NULL,
+     limits TEXT NOT NULL DEFAULT '',
+     account TEXT NOT NULL,
+     groups TEXT NOT NULL DEFAULT '[]',
+     claimed_at TEXT,
+     undone_by TEXT,
+     undone_at TEXT,
+     created_at TEXT NOT NULL
+   );`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

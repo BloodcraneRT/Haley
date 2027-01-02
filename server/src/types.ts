@@ -356,7 +356,12 @@ export interface Action {
   created_at: string;
   /** What became of a change that finishes after its API call returned; null for everything else. */
   check: Pick<FixCheck, "state" | "detail" | "output" | "settled_at"> | null;
+  /** How a technician can put it back, or who did; null for everything that can't be. */
+  undo: { text: string; limit: string; available: boolean; undone_by: string | null; undone_at: string | null } | null;
 }
+
+/** How long a change can be undone. After that, too much may have been built on it. */
+export const UNDO_DAYS = 30;
 
 /**
  * fixed: the system itself reports the problem gone. finished: the change completed, which doesn't prove the
@@ -413,6 +418,8 @@ export interface ToolRecord {
   failed: number;
   /** Ran, but the outcome check said it didn't work. */
   didNotHold: number;
+  /** Put back by a technician. */
+  undone: number;
   /** Runs with an approved one. */
   approvedRuns: number;
   /** Was part of a sampled ticket that wasn't right. */

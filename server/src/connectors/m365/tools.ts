@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
-import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool, UndoRefused, type Undo } from "../types.js";
 import { inboxRuleTools } from "./inboxRules.js";
 import type { M365Api, M365Device, M365Group, M365Sku } from "./api.js";
 
@@ -126,6 +127,11 @@ function syncVerify(api: M365Api): FixVerify<{ device: string }> {
 /** Groups that hand out admin rights: Entra role-assignable groups, or ones clearly named for admins. */
 const ADMIN_GROUP = /admin|privileged|break[- ]?glass/i;
 
+/** Exchange may fill in dates of its own when no schedule is set, so they only count when one is. */
+function withoutIdleDates({ scheduledStartDateTime, scheduledEndDateTime, ...setting }: Record<string, unknown>): Record<string, unknown> {
+  return String(setting.status).toLowerCase() === "scheduled" ? { ...setting, scheduledStartDateTime, scheduledEndDateTime } : setting;
+}
+
 export function m365Tools(api: M365Api): HaleyTool[] {
   // IDs and aliases must be checked against the actual account used by protected/self-service policy.
   const accountOf = async ({ user: reference }: { user: string }) => [(await api.getUser(reference)).userPrincipalName.toLowerCase()];
@@ -139,6 +145,60 @@ export function m365Tools(api: M365Api): HaleyTool[] {
     if (!ids.length) return [];
     const skus = await api.listSkus();
     return ids.map((id) => skus.find((s) => s.skuId === id)?.skuPartNumber ?? id);
+  };
+
+  /** `has`: whether they have it after the change, so the undo does the opposite. */
+  const licenseUndo = (has: boolean): Undo<{ user: string; sku: string }> => ({
+    plan: async ({ user, sku }) => {
+      const [u, s] = await Promise.all([api.getUser(user), resolveSku(api, sku)]);
+      if (u.licenses.includes(s.skuId) === has) return null;
+      return {
+        data: { user: u.id, sku: s.skuId },
+        account: u.userPrincipalName.toLowerCase(),
+        text: has ? `Remove license ${s.skuPartNumber} from ${u.userPrincipalName}.` : `Assign license ${s.skuPartNumber} to ${u.userPrincipalName} again.`,
+        ...(has ? {} : { limit: "All its apps are turned on, even if some were off before." }),
+      };
+    },
+    run: async ({ user, sku }: { user: string; sku: string }) => {
+      if ((await api.getUser(user)).licenses.includes(sku) !== has) throw new UndoRefused(has ? "They no longer have this license." : "They already have this license again.");
+      await (has ? api.removeLicense(user, sku) : api.assignLicense(user, sku));
+    },
+    gives: !has,
+    tool: has ? "m365_remove_license" : "m365_assign_license",
+  });
+  const memberUndo = (member: boolean): Undo<{ user: string; group: string }> => {
+    const isMember = async (user: string, group: string) => (await api.getUserGroups(user)).some((g) => g.id === group);
+    return {
+      plan: async ({ user, group }) => {
+        const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
+        if ((await isMember(u.id, g.id)) === member) return null;
+        return {
+          data: { user: u.id, group: g.id },
+          account: u.userPrincipalName.toLowerCase(),
+          groups: groupNames(g),
+          text: member ? `Remove ${u.userPrincipalName} from "${g.displayName}".` : `Add ${u.userPrincipalName} to "${g.displayName}" again.`,
+        };
+      },
+      run: async ({ user, group }: { user: string; group: string }) => {
+        if ((await isMember(user, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
+        await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, user));
+      },
+      gives: !member,
+      tool: member ? "m365_remove_group_member" : "m365_add_group_member",
+    };
+  };
+  const autoReplyUndo: Undo<{ user: string }> = {
+    plan: async ({ user }) => {
+      const u = await api.getUser(user);
+      return { data: { user: u.id, before: await api.getAutoReply(u.id) }, account: u.userPrincipalName.toLowerCase(), text: `Put back the automatic replies ${u.userPrincipalName} had before.` };
+    },
+    after: async (data: { user: string }) => ({ ...data, after: await api.getAutoReply(data.user) }),
+    run: async ({ user, before, after }: { user: string; before: Record<string, unknown>; after: Record<string, unknown> }) => {
+      if (!isDeepStrictEqual(withoutIdleDates(await api.getAutoReply(user)), withoutIdleDates(after))) throw new UndoRefused("The automatic replies were changed since.");
+      await api.restoreAutoReply(user, before);
+    },
+    gives: false,
+    tool: "m365_set_auto_reply",
   };
 
   return [
@@ -364,6 +424,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "write",
       resolveTargets: accountOf,
       describe: (i) => `Assign license ${i.sku} to ${i.user}`,
+      undo: licenseUndo(true),
       run: async ({ user, sku }) => {
         const match = await resolveSku(api, sku);
         if (match.enabled - match.consumed <= 0) {
@@ -381,6 +442,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "write",
       resolveTargets: accountOf,
       describe: (i) => `Remove license ${i.sku} from ${i.user}`,
+      undo: licenseUndo(false),
       run: async ({ user, sku }) => {
         const match = await resolveSku(api, sku);
         const u = await api.getUser(user);
@@ -412,6 +474,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         }
         return null;
       },
+      undo: memberUndo(true),
       run: async ({ user, group }) => {
         const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
         try {
@@ -431,6 +494,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       resolveTargets: accountOf,
       groupNames: async ({ group }) => groupNames(await resolveGroup(api, group)),
       describe: (i) => `Remove ${i.user} from group "${i.group}"`,
+      undo: memberUndo(false),
       run: async ({ user, group }) => {
         const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
         await api.removeGroupMember(g.id, u.id);
@@ -449,6 +513,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "write",
       resolveTargets: accountOf,
       describe: (i) => `${i.enabled ? "Enable" : "Disable"} automatic replies for ${i.user}`,
+      undo: autoReplyUndo,
       run: async ({ user, ...reply }) => {
         const u = await api.getUser(user);
         await api.setAutoReply(u.id, reply);

@@ -701,6 +701,15 @@ Used by `fixChecks.ts`. Built from documentation, **not yet tried on a live tena
 
 To check one live, run a harmless script or a sync from a task, then open the run after a few minutes. The step shows the outcome.
 
+## Automatic replies through Graph (added 2027-01-02)
+
+To undo a change, Haley reads `GET /users/{id}/mailboxSettings/automaticRepliesSetting` before and after it, and sends the earlier setting back with `PATCH /users/{id}/mailboxSettings`. Source: Microsoft's Graph v1.0 reference for [reading](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/user-get-mailboxsettings.md) and [updating](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/user-update-mailboxsettings.md) mailbox settings. `MailboxSettings.ReadWrite`, which Haley already has, covers both.
+
+Check on a test tenant:
+- that Exchange returns the same message text twice in a row, since undo compares them;
+- that a scheduled reply comes back with its dates;
+- that a mailbox shows the new setting straight away when it's read after the change.
+
 ## Exchange inbox rules through Graph (added 2027-01-02)
 
 Sources: Microsoft's Graph v1.0 reference for [listing](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/mailfolder-list-messagerules.md), [updating](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/messagerule-update.md) and [deleting](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/messagerule-delete.md) rules, and for [mailbox settings](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/user-get-mailboxsettings.md). Built from the docs, not tried on a live tenant.

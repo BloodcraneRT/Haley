@@ -51,7 +51,7 @@ it("shows a ticket only its own check, and viewers no buttons", async () => {
 });
 
 it("offers a rule only where the record supports it", async () => {
-  const row = { approved: 12, turnedDown: 0, automatic: 0, failed: 0, didNotHold: 0 };
+  const row = { approved: 12, turnedDown: 0, automatic: 0, failed: 0, didNotHold: 0, undone: 0 };
   const record: TrackRecord = { days: 90, reviews: { checked: 4, right: 3 }, tools: [{ tool: "m365_a", ...row, suggest: true }, { tool: "m365_b", ...row, suggest: false }] };
   vi.spyOn(api, "trackRecord").mockResolvedValue(record);
   const suggest = vi.spyOn(api, "suggestFromRecord").mockResolvedValue({} as RuleSuggestion);

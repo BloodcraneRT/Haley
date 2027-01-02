@@ -471,6 +471,15 @@ export class SandboxM365Api implements M365Api {
     return "user";
   }
 
+  async getAutoReply(userId: string) {
+    return { ...this.find(userId).autoReply };
+  }
+
+  async restoreAutoReply(userId: string, setting: Record<string, unknown>) {
+    this.find(userId).autoReply = setting as { enabled: boolean; internalMessage: string; externalMessage: string };
+    this.commit();
+  }
+
   async setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }) {
     this.find(userId).autoReply = reply;
     this.commit();

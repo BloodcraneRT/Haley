@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
-import { ConnectorError, defineTool, SensitiveResult, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, SensitiveResult, type HaleyTool, UndoRefused, type Undo } from "../types.js";
 import type { GoogleApi, GwsGroup } from "./api.js";
 
 const email = z.string().email().describe("The user's primary email address");
@@ -19,6 +19,29 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
   const namesOf = (g: GwsGroup) => [g.email, g.name, ...(g.aliases ?? [])];
   const groupNames = async (email: string) => namesOf(await findGroup(email));
   const accountOf = async (input: { email?: string; userEmail?: string }) => [(await api.getUser((input.email ?? input.userEmail)!)).primaryEmail.toLowerCase()];
+  const memberUndo = (member: boolean): Undo<{ groupEmail: string; userEmail: string }> => {
+    const isMember = async (email: string, group: string) => (await api.listGroups(email)).some((g) => g.id === group);
+    return {
+      plan: async ({ groupEmail, userEmail }) => {
+        const [u, g] = await Promise.all([api.getUser(userEmail), findGroup(groupEmail)]);
+        if ((await isMember(u.primaryEmail, g.id)) === member) return null;
+        return {
+          data: { user: u.id, group: g.id },
+          account: u.primaryEmail.toLowerCase(),
+          groups: namesOf(g),
+          text: member ? `Remove ${u.primaryEmail} from ${g.email}.` : `Add ${u.primaryEmail} to ${g.email} again.`,
+          ...(member ? {} : { limit: "They come back as a member. If they were a manager or owner, set that in the admin console." }),
+        };
+      },
+      run: async ({ user, group }: { user: string; group: string }) => {
+        const { primaryEmail } = await api.getUser(user);
+        if ((await isMember(primaryEmail, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
+        await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, primaryEmail, "MEMBER"));
+      },
+      gives: !member,
+      tool: member ? "gws_remove_group_member" : "gws_add_group_member",
+    };
+  };
   return [
     defineTool({
       name: "gws_list_users",
@@ -96,6 +119,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
         end: (ids) => api.removeGroupMember(ids.group, ids.user),
         endTool: "gws_remove_group_member",
       },
+      undo: memberUndo(true),
       run: async ({ groupEmail, userEmail, role }) => {
         try {
           await api.addGroupMember(groupEmail, userEmail, role);
@@ -114,6 +138,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       resolveTargets: accountOf,
       groupNames: async ({ groupEmail }) => groupNames(groupEmail),
       describe: (i) => `Remove ${i.userEmail} from ${i.groupEmail}`,
+      undo: memberUndo(false),
       run: async ({ groupEmail, userEmail }) => {
         await api.removeGroupMember(groupEmail, userEmail);
         return { ok: true, group: groupEmail, user: userEmail };

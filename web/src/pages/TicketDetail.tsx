@@ -63,6 +63,7 @@ import { FixStatePill, ChannelBadge, IdentityBadge, Pill, psaRef, RunModeBadge, 
 import { SimilarTicketsCard, TicketIncidentBanner } from "../components/Incidents";
 import { RequesterSnapshotCard } from "../components/RequesterSnapshot";
 import { RelativeTime } from "../components/RelativeTime";
+import { UndoChange } from "../components/UndoChange";
 import { RevealSecretButton } from "../components/RevealSecret";
 import { HandoverBox, hasHandover } from "../components/Handover";
 import { Reviews } from "../components/Reviews";
@@ -293,6 +294,7 @@ export function TicketDetailPage() {
                   <TimelineItem
                     key={e.id}
                     event={e}
+                    onChanged={() => void detail.reload()}
                     action={typeof e.meta.actionId === "string" ? actionsById.get(e.meta.actionId) : undefined}
                     attachments={(detail.data?.attachments ?? []).filter((a) => (e.kind === "created" ? a.event_id === null : a.event_id === e.id))}
                   />
@@ -704,7 +706,7 @@ function FoldedUpdates({ events, children }: { events: TicketEvent[]; children: 
   );
 }
 
-function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEvent; action: Action | undefined; attachments?: Attachment[] }) {
+function TimelineItem({ event: e, action, attachments = [], onChanged }: { event: TicketEvent; action: Action | undefined; attachments?: Attachment[]; onChanged: () => void }) {
   const who = displayName(e.author);
   const time = <RelativeTime iso={e.created_at} />;
   const runLink = typeof e.meta.runId === "string" ? <Link to={`/runs/${e.meta.runId}`}>View run</Link> : null;
@@ -760,10 +762,10 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
     const decision = typeof e.meta.decision === "string" ? e.meta.decision : null;
     const failed = e.body.startsWith("Failed:");
     // "Done" only means the change was sent: a green tick waits for the outcome.
-    const outcome = !decision && !failed ? action?.check?.state : undefined;
+    const outcome = !decision && !failed && !e.meta.undone ? action?.check?.state : undefined;
     const saidNo = e.meta.answer === "no";
     const tone = saidNo || decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
-    const Icon = saidNo || decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
+    const Icon = saidNo || decision === "rejected" ? X : decision === "changes_requested" || e.meta.undone ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
     const hasSecrets = Boolean(e.meta.hasSecrets) || Boolean(action?.has_secrets);
     return (
       <li className="tl-item">
@@ -790,6 +792,7 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
               <RevealSecretButton actionId={action.id} />
             </div>
           )}
+          {action?.undo && e.body.startsWith("Done: ") && <div><UndoChange action={action} onDone={onChanged} /></div>}
         </div>
       </li>
     );

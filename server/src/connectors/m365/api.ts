@@ -159,6 +159,9 @@ export interface M365Api {
   /** Members of privileged Entra roles (Global Administrator, User Administrator, ...). */
   listPrivilegedUsers(): Promise<M365RoleHolder[]>;
   serviceHealth(): Promise<M365ServiceHealth[]>;
+  /** The mailbox's automatic replies exactly as the platform has them, to put back later. */
+  getAutoReply(userId: string): Promise<Record<string, unknown>>;
+  restoreAutoReply(userId: string, setting: Record<string, unknown>): Promise<void>;
   setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }): Promise<void>;
   listInboxRules(userId: string): Promise<M365InboxRule[]>;
   disableInboxRule(userId: string, ruleId: string): Promise<void>;

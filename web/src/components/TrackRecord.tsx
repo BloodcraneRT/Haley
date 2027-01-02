@@ -8,7 +8,7 @@ import { ErrorBanner } from "./Feedback";
 
 /** Only what happened, so a clean record reads as one. */
 const counts = (t: TrackRecord["tools"][number]) =>
-  ([[t.approved, "approved"], [t.turnedDown, "turned down"], [t.automatic, "ran without asking"], [t.failed, "failed"], [t.didNotHold, "didn't hold"]] as const)
+  ([[t.approved, "approved"], [t.turnedDown, "turned down"], [t.automatic, "ran without asking"], [t.failed, "failed"], [t.didNotHold, "didn't hold"], [t.undone, "undone"]] as const)
     .filter(([n]) => n > 0)
     .map(([n, what]) => `${n} ${what}`)
     .join(" · ");
