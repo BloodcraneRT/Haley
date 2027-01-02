@@ -1539,6 +1539,7 @@ export const api = {
   accessGrants: (q: { orgId?: string; ticketId?: string } = {}) => get<AccessGrant[]>("/api/access-grants", q),
   moveAccessGrant: (id: string, endsAt: string) => patch<{ ok: true }>(`/api/access-grants/${enc(id)}`, { endsAt }),
   keepAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/keep`),
+  confirmAccessGone: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/gone`),
   removeAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/remove`),
   markTold: (ticketId: string) => post<{ ok: true }>(`/api/tickets/${enc(ticketId)}/told`),
   markHandedOver: (actionId: string) => post<{ ok: true }>(`/api/actions/${enc(actionId)}/handed-over`),

@@ -720,7 +720,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a), message: outgoingMessage(a.tool, a.input) } : {}),
     }));
 
-  registerAccessGrants(app, { store, grants: accessGrants, actor, fail: (status, message) => new HttpError(status, message) });
+  registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });
 
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */

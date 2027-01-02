@@ -248,7 +248,7 @@ export function TicketDetailPage() {
           {hasHandover(detail.data.handover) && (
             <HandoverBox handover={detail.data.handover} requester={ticket.requester_name || ticket.requester_email} onChanged={() => void detail.reload()} />
           )}
-          <AccessGrants ticketId={ticket.id} version={ticket.updated_at} />
+          <AccessGrants ticketId={ticket.id} version={ticket.updated_at} onChanged={() => void detail.reload()} />
           {!["resolved", "closed"].includes(ticket.status) && <QuestionBanner questions={detail.data.questions ?? []} />}
           {latest && <RunBanner run={latest} actions={actions} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
           {ticket.needs_followup && (

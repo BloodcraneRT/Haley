@@ -92,6 +92,7 @@ const ACCESS: Record<Access, string[]> = {
     "POST /api/tickets/:id/told",
     "PATCH /api/access-grants/:id",
     "POST /api/access-grants/:id/keep",
+    "POST /api/access-grants/:id/gone",
     "POST /api/access-grants/:id/remove",
     "POST /api/kb",
     "PUT /api/kb/:id",

@@ -10,9 +10,9 @@ vi.mock("../src/lib/app-context", () => ({ useApp: () => ({ toast: vi.fn(), refr
 
 const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const grant = (id: string, more: Partial<AccessGrant>) => ({ id, org_id: "o1", org_name: "Fabrikam", paused: false, ticket: null, account: `${id}@fabrikam.example`, resource: "VPN", state: "active", ends_at: at(1), approved_by: null, last_error: null, ended_at: null, ended_by: null, end_reason: null, ...more }) as AccessGrant;
-const show = async (grants: AccessGrant[], soonOnly = false) => {
+const show = async (grants: AccessGrant[], soonOnly = false, onChanged?: () => void) => {
   vi.spyOn(api, "accessGrants").mockResolvedValue(grants);
-  return (await renderView(() => <MemoryRouter><AccessGrants soonOnly={soonOnly} /></MemoryRouter>)).node;
+  return (await renderView(() => <MemoryRouter><AccessGrants soonOnly={soonOnly} onChanged={onChanged} /></MemoryRouter>)).node;
 };
 
 beforeEach(() => {
@@ -34,13 +34,15 @@ it("says what's overdue and why, and leaves far-off dates off the dashboard", as
 
 it("removes only after a confirmation", async () => {
   const remove = vi.spyOn(api, "removeAccessGrant").mockResolvedValue({ ok: true });
-  const node = await show([grant("ann", {})]);
+  const changed = vi.fn();
+  const node = await show([grant("ann", {})], false, changed);
   const click = (words: string) => act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === words)!.click());
   await click("Remove now");
   expect(remove).not.toHaveBeenCalled();
   expect(node.textContent).toContain("ann@fabrikam.example loses access to VPN.");
   await click("Remove access");
   expect(remove).toHaveBeenCalledWith("ann");
+  expect(changed).toHaveBeenCalled();
 });
 
 it("gives viewers no buttons, and shows nothing when there is nothing", async () => {

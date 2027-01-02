@@ -119,13 +119,15 @@ export interface AccessGrant {
   ticket_id: string | null;
   /** The step that gave it, or last moved its date. */
   action_id: string;
+  /** Another integration may reach another tenant, so only this one may take the access back. */
+  integration_id: string;
   tool: string;
   ids: Record<string, string>;
   names: string[];
   account: string;
   resource: string;
-  /** "granting" while the change runs; "check" when nobody knows whether it happened. */
-  state: "granting" | "active" | "check" | "ended";
+  /** "granting" and "ending" while the change runs; "check" when nobody knows whether it happened. */
+  state: "granting" | "active" | "ending" | "check" | "ended";
   ends_at: string;
   /** The technician who approved it; null when policy let it run. */
   approved_by: string | null;
@@ -689,11 +691,11 @@ export class Store {
   }
 
   /** Written before the change runs, so a crash halfway leaves a trace. */
-  createAccessGrant(input: Pick<AccessGrant, "org_id" | "ticket_id" | "action_id" | "tool" | "ids" | "names" | "account" | "resource" | "ends_at" | "approved_by">): string {
+  createAccessGrant(input: Pick<AccessGrant, "org_id" | "ticket_id" | "action_id" | "integration_id" | "tool" | "ids" | "names" | "account" | "resource" | "ends_at" | "approved_by">): string {
     const id = newId("acc");
     this.db
-      .prepare("INSERT INTO access_grants (id, org_id, ticket_id, action_id, tool, ids, names, account, resource, state, ends_at, approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'granting', ?, ?, ?)")
-      .run(id, input.org_id, input.ticket_id, input.action_id, input.tool, JSON.stringify(input.ids), JSON.stringify(input.names), input.account, input.resource, input.ends_at, input.approved_by, now());
+      .prepare("INSERT INTO access_grants (id, org_id, ticket_id, action_id, integration_id, tool, ids, names, account, resource, state, ends_at, approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'granting', ?, ?, ?)")
+      .run(id, input.org_id, input.ticket_id, input.action_id, input.integration_id, input.tool, JSON.stringify(input.ids), JSON.stringify(input.names), input.account, input.resource, input.ends_at, input.approved_by, now());
     return id;
   }
 
@@ -704,7 +706,7 @@ export class Store {
 
   /** What hasn't ended yet, soonest first. With a ticket, also what has. */
   listAccessGrants(filter: { orgId?: string; ticketId?: string } = {}): AccessGrant[] {
-    const where = filter.ticketId ? ["ticket_id = ?", "state != 'granting'"] : ["state IN ('active', 'check')"];
+    const where = filter.ticketId ? ["ticket_id = ?", "state != 'granting'"] : ["state IN ('active', 'ending', 'check')"];
     const args: string[] = filter.ticketId ? [filter.ticketId] : [];
     if (filter.orgId) {
       where.push("org_id = ?");
@@ -718,12 +720,34 @@ export class Store {
   }
 
   /** The current record of the same person's access to the same thing. */
-  findAccessGrant(orgId: string, tool: string, ids: Record<string, string>): AccessGrant | null {
-    return this.listAccessGrants({ orgId }).find((g) => g.tool === tool && Object.keys(ids).every((k) => g.ids[k] === ids[k])) ?? null;
+  findAccessGrant(orgId: string, integrationId: string, tool: string, ids: Record<string, string>): AccessGrant | null {
+    return this.listAccessGrants({ orgId }).find((g) => g.integration_id === integrationId && g.tool === tool && Object.keys(ids).every((k) => g.ids[k] === ids[k])) ?? null;
   }
 
-  setAccessGrantState(id: string, state: "active" | "check"): void {
-    this.db.prepare("UPDATE access_grants SET state = ? WHERE id = ? AND state = 'granting'").run(state, id);
+  activateAccessGrant(id: string): void {
+    this.db.prepare("UPDATE access_grants SET state = 'active' WHERE id = ? AND state = 'granting'").run(id);
+  }
+
+  /** A person has to look: `why` is a sentence. */
+  checkAccessGrant(id: string, why: string): void {
+    this.db.prepare("UPDATE access_grants SET state = 'check', last_error = ? WHERE id = ? AND state != 'ended'").run(why.slice(0, 500), id);
+  }
+
+  /**
+   * Claims the removal, so nobody keeps or moves it meanwhile; null if that's no longer possible. With `dueAt`, only if
+   * it's still due then: a technician may have moved or kept it since the list was read.
+   */
+  claimAccessGrant(id: string, dueAt: string | null = null): AccessGrant | null {
+    const before = this.getAccessGrant(id);
+    const changed = dueAt
+      ? this.db.prepare("UPDATE access_grants SET state = 'ending' WHERE id = ? AND state = 'active' AND ends_at <= ?").run(id, dueAt).changes
+      : this.db.prepare("UPDATE access_grants SET state = 'ending' WHERE id = ? AND state IN ('active', 'check')").run(id).changes;
+    return changed ? before : null;
+  }
+
+  /** The removal didn't happen: back to how it was. */
+  releaseAccessGrant(claimed: AccessGrant): void {
+    this.db.prepare("UPDATE access_grants SET state = ? WHERE id = ? AND state = 'ending'").run(claimed.state, claimed.id);
   }
 
   /** The change didn't happen. */
@@ -734,16 +758,19 @@ export class Store {
   /** After a restart: nobody knows whether these changes happened. */
   checkInterruptedGrants(): void {
     this.db.prepare("UPDATE access_grants SET state = 'check', last_error = ? WHERE state = 'granting'").run("Haley's server stopped while she was giving this access.");
+    // Removing twice does no harm, so these are simply tried again.
+    this.db.prepare("UPDATE access_grants SET state = 'active' WHERE state = 'ending'").run();
   }
 
-  moveAccessGrant(id: string, endsAt: string, by: { actionId: string; approvedBy: string | null } | null = null): void {
-    this.db.prepare("UPDATE access_grants SET ends_at = ?, tries = 0, next_try_at = NULL, last_error = NULL WHERE id = ? AND state = 'active'").run(endsAt, id);
-    if (by) this.db.prepare("UPDATE access_grants SET action_id = ?, approved_by = ? WHERE id = ?").run(by.actionId, by.approvedBy, id);
+  moveAccessGrant(id: string, endsAt: string, by: { actionId: string; approvedBy: string | null } | null = null): boolean {
+    const moved = this.db.prepare("UPDATE access_grants SET ends_at = ?, tries = 0, next_try_at = NULL, last_error = NULL WHERE id = ? AND state = 'active'").run(endsAt, id).changes > 0;
+    if (by && moved) this.db.prepare("UPDATE access_grants SET action_id = ?, approved_by = ? WHERE id = ?").run(by.actionId, by.approvedBy, id);
+    return moved;
   }
 
-  /** False if it had already ended. */
-  endAccessGrant(id: string, by: string, reason: NonNullable<AccessGrant["end_reason"]>): boolean {
-    return this.db.prepare("UPDATE access_grants SET state = 'ended', ended_at = ?, ended_by = ?, end_reason = ?, last_error = NULL WHERE id = ? AND state IN ('active', 'check')").run(now(), by, reason, id).changes > 0;
+  /** False if it had already ended, or is being removed. `claimed`: by whoever is removing it. */
+  endAccessGrant(id: string, by: string, reason: NonNullable<AccessGrant["end_reason"]>, claimed = false): boolean {
+    return this.db.prepare(`UPDATE access_grants SET state = 'ended', ended_at = ?, ended_by = ?, end_reason = ?, last_error = NULL WHERE id = ? AND state IN (${claimed ? "'ending'" : "'active', 'check'"})`).run(now(), by, reason, id).changes > 0;
   }
 
   /** Returns how often it has failed. */

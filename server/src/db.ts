@@ -484,6 +484,7 @@ const MIGRATIONS: string[] = [
      org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
      ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
      action_id TEXT NOT NULL,
+     integration_id TEXT NOT NULL,
      tool TEXT NOT NULL,
      ids TEXT NOT NULL,
      names TEXT NOT NULL,

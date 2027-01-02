@@ -834,19 +834,22 @@ export class AgentService {
     if (problem) throw new Error(`Not done: ${problem}`);
     // The removal tools name the person and the group the same way as the ones that add.
     const { ids, ...who } = await granting.timed.key(input);
-    const current = this.store.findAccessGrant(run.org_id, granting.name, ids);
+    const integrationId = this.connectorsFor(run.org_id).findLast((c) => c.tools.some((t) => t.name === granting.name))!.integrationId;
+    const current = this.store.findAccessGrant(run.org_id, integrationId, granting.name, ids);
+    if (current?.state === "ending") throw new Error("Not done: this access is being removed right now, because it ended. Try again in a minute.");
     const end = (reason: "removed" | "replaced") => current && this.store.endAccessGrant(current.id, AGENT, reason);
     const approvedBy = action.decided_by || null;
     const endsAt = until ? new Date(until).toISOString() : "";
     const id = timed && until
-      ? this.store.createAccessGrant({ org_id: run.org_id, ticket_id: run.ticket_id, action_id: action.id, tool: tool.name, ids, ...who, ends_at: endsAt, approved_by: approvedBy })
+      ? this.store.createAccessGrant({ org_id: run.org_id, ticket_id: run.ticket_id, action_id: action.id, integration_id: integrationId, tool: tool.name, ids, ...who, ends_at: endsAt, approved_by: approvedBy })
       : null;
     return {
       failed: (err: unknown) => {
         // A refusal means nothing happened. After a timeout or a server error nobody knows, so a person looks.
         const refused = err instanceof ConnectorError && err.status !== undefined && err.status < 500;
-        if (id && refused) this.store.deleteAccessGrant(id);
-        else if (id) this.store.setAccessGrantState(id, "check");
+        // With a record already there, they had the access before this call, and that record still says until when.
+        if (id && (refused || current)) this.store.deleteAccessGrant(id);
+        else if (id) this.store.checkAccessGrant(id, `The platform didn't say whether it worked (${errorMessage(err)}).`);
       },
       done: (output: unknown): unknown => {
         if (!timed) {
@@ -856,17 +859,26 @@ export class AgentService {
         const result = output as Record<string, unknown>;
         if (result.changed !== false) {
           end("replaced");
-          if (id) this.store.setAccessGrantState(id, "active");
+          if (id) this.store.activateAccessGrant(id);
           return id ? { ...result, accessEnds: endDateText(endsAt), note: "The access is removed automatically then, so don't schedule a follow-up for it." } : output;
         }
         if (id) this.store.deleteAccessGrant(id);
-        if (id && current?.state === "active") {
-          this.store.moveAccessGrant(current.id, endsAt, { actionId: action.id, approvedBy });
+        // Throwing keeps the ticket from saying "Done" about something that isn't so.
+        if (!current) {
+          if (id) throw new Error("They were already a member, and not through temporary access. So no end date was set, and nothing will be removed. Tell the technician.");
+          return output;
+        }
+        if (!id && approvedBy) {
+          // The approval card said that this makes it permanent.
+          if (!this.store.endAccessGrant(current.id, approvedBy, "kept")) throw new Error("Their temporary access ended while this ran. Look at the group again.");
+          return { ...result, note: "They already had this access until a date. A technician approved it without one, so now it's permanent." };
+        }
+        if (current.state === "check") throw new Error("They're in the group, but nobody knows whether Haley added them or they already were. A technician has to check it under Temporary access, so leave it to them.");
+        if (!id) throw new Error(`They already have this access, but only until ${endDateText(current.ends_at)}. Only a technician can make it permanent.`);
+        if (this.store.moveAccessGrant(current.id, endsAt, { actionId: action.id, approvedBy })) {
           return { ...result, accessEnds: endDateText(endsAt), note: "They already had this access until another date, which is now moved. It's removed automatically then." };
         }
-        if (id) return { ...result, note: "They were already a member, and not through temporary access, so nothing changed and nothing will be removed. Tell the technician that no end date is set." };
-        if (current) return { ...result, note: `They already have this access, but only until ${endDateText(current.ends_at)}. Only a technician can make it permanent.` };
-        return output;
+        throw new Error("Their temporary access ended while this ran. Look at the group again.");
       },
     };
   }

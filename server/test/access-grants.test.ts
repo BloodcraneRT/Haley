@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_REMOVAL_TRIES } from "../src/accessGrants.js";
 import { ConnectorError } from "../src/connectors/types.js";
 import { SandboxM365Api } from "../src/connectors/sandbox/m365.js";
+import { ViewerPrivacy } from "../src/viewerPrivacy.js";
 import type { OrgSettings } from "../src/types.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -39,7 +40,7 @@ describe("access with an end date", () => {
     const h = await setup(llm, "supervised");
     const run = await h.work();
     const [held] = h.store.listActions({ status: "pending_approval" });
-    expect(held.description).toMatch(/^Add alex.wilber@contoso.example to group "VPN Users" until \d+ \w+ \d{4}, \d\d:\d\d UTC, then remove them$/);
+    expect(held.description).toMatch(/^Add alex.wilber@contoso.example to group "VPN Users" until \w{3}, \d+ \w+ \d{4}, \d\d:\d\d UTC, then remove them$/);
     expect(await h.grants()).toEqual([]);
     await h.agent.decideAction(held.id, "approve", "Dana");
     await h.agent.settled(run.id);
@@ -108,7 +109,7 @@ describe("access with an end date", () => {
 
   it("marks a grant the server was stopped in the middle of", async () => {
     const h = await setup(new ScriptedLlm());
-    const id = h.store.createAccessGrant({ org_id: h.org.id, ticket_id: h.ticket.id, action_id: "a", tool: "m365_add_group_member", ids: {}, names: [], account: ALEX, resource: "VPN Users", ends_at: at(1), approved_by: null });
+    const id = h.store.createAccessGrant({ org_id: h.org.id, ticket_id: h.ticket.id, action_id: "a", integration_id: "i", tool: "m365_add_group_member", ids: {}, names: [], account: ALEX, resource: "VPN Users", ends_at: at(1), approved_by: null });
     h.agent.recoverInterrupted();
     expect(h.store.getAccessGrant(id)).toMatchObject({ state: "check", last_error: expect.stringContaining("stopped") });
   });
@@ -163,6 +164,77 @@ describe("access with an end date", () => {
     expect(await h.inGroup()).toBe(true);
     expect((await h.call("POST", `${id}/remove`)).statusCode).toBe(409);
     expect(await h.grants(`orgId=${h.org.id}`)).toEqual([]);
+  });
+
+  it("leaves access alone that was kept or moved while another removal ran", async () => {
+    const megan = toolUse("m365_add_group_member", { user: "grady.archie@contoso.example", group: "VPN Users", until: at(1) });
+    const h = await setup(new ScriptedLlm(turn(add(at(0.9)), megan), turn(text("Done."))));
+    await h.work();
+    const [first, second] = await h.grants();
+    const real = SandboxM365Api.prototype.removeGroupMember;
+    const removed = vi.spyOn(SandboxM365Api.prototype, "removeGroupMember").mockImplementation(async function (this: SandboxM365Api, ...args) {
+      expect((await h.call("POST", `${first.id}/keep`)).statusCode).toBe(409);
+      expect((await h.call("PATCH", first.id, { endsAt: at(9) })).statusCode).toBe(409);
+      expect((await h.call("POST", `${second.id}/keep`)).statusCode).toBe(200);
+      return real.apply(this, args);
+    });
+    await h.tick(2);
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect((await h.grants()).map((g: any) => g.end_reason)).toEqual(["removed", "kept"]);
+  });
+
+  it("leaves it to a technician when a retry finds the access there", async () => {
+    const llm = new ScriptedLlm(turn(add(at(2))), turn(add(at(2))), turn(text("Done.")));
+    const h = await setup(llm);
+    const real = SandboxM365Api.prototype.addGroupMember;
+    vi.spyOn(SandboxM365Api.prototype, "addGroupMember").mockImplementationOnce(async function (this: SandboxM365Api, ...args) {
+      await real.apply(this, args);
+      throw new ConnectorError("gateway timeout", 504);
+    });
+    await h.work();
+    expect(lastToolResults(llm.requests[2])[0]).toMatchObject({ is_error: true, content: expect.stringContaining("A technician has to check") });
+    const all = await h.grants();
+    expect(all).toMatchObject([{ state: "check", last_error: expect.stringContaining("gateway timeout") }]);
+    expect((await h.call("POST", `${all[0].id}/gone`)).statusCode).toBe(200);
+    expect((await h.grants())[0]).toMatchObject({ state: "ended", end_reason: "already_gone", ended_by: "Dana" });
+  });
+
+  it("becomes permanent when a technician approves that, and the card says so", async () => {
+    const h = await setup(new ScriptedLlm(turn(add(at(2))), turn(add()), turn(text("Done."))), "supervised");
+    const run = await h.work();
+    const approve = async () => {
+      const [held] = (await h.app.inject({ url: "/api/approvals" })).json();
+      await h.agent.decideAction(held.id, "approve", "Dana");
+      await h.agent.settled(run.id);
+      return JSON.stringify(held.facts);
+    };
+    expect(await approve()).not.toContain("permanent");
+    expect(await approve()).toContain("Approving this makes it permanent");
+    expect(await h.grants()).toMatchObject([{ state: "ended", end_reason: "kept", ended_by: "Dana" }]);
+    await h.tick(3);
+    expect(await h.inGroup()).toBe(true);
+  });
+
+  it("doesn't look in another tenant after the integration was replaced", async () => {
+    const h = await setup(new ScriptedLlm(turn(add(at(1))), turn(text("Done."))));
+    await h.work();
+    for (const i of h.store.listIntegrations(h.org.id).filter((x) => x.provider === "m365")) await h.app.inject({ method: "DELETE", url: `/api/integrations/${i.id}` });
+    h.store.createIntegration({ orgId: h.org.id, provider: "m365", label: "New", mode: "sandbox", config: { domain: "contoso.example" } });
+    const removed = vi.spyOn(SandboxM365Api.prototype, "removeGroupMember");
+    await h.tick(2);
+    expect(removed).not.toHaveBeenCalled();
+    expect((await h.grants())[0]).toMatchObject({ state: "check", last_error: expect.stringContaining("integration") });
+    expect(h.now().status).toBe("escalated");
+  });
+
+  it("hides from viewers who got what after a private lookup", async () => {
+    const h = await setup(new ScriptedLlm(turn(toolUse("m365_list_inbox_rules", { user: "megan.bowen@contoso.example" })), turn(add(at(1))), turn(text("Done."))));
+    await h.work();
+    const [grant] = h.store.listAccessGrants({ ticketId: h.ticket.id });
+    expect(grant.account).toBe(ALEX);
+    await h.tick(2);
+    const privacy = new ViewerPrivacy(h.store);
+    expect(JSON.stringify([privacy.accessGrant(grant).account, privacy.accessGrant(grant).resource, privacy.events(h.ticket.id, h.store.listTicketEvents(h.ticket.id).filter((e) => e.meta.accessGrant))])).not.toMatch(/alex|vpn/i);
   });
 
   it("works for Google groups too", async () => {

@@ -1,4 +1,5 @@
 import { targetsOf } from "../agent/policy.js";
+import { endDateText } from "../accessGrants.js";
 import type { Store } from "../store.js";
 import { effectiveAssurance, type Action, type Assurance } from "../types.js";
 
@@ -59,6 +60,10 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
     }
     if (!asked.some((c) => c.answer === "yes") && SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
   }
+  const until = (action.input as { until?: string } | null)?.until;
+  const words = Object.values((action.input ?? {}) as Record<string, unknown>).map((v) => String(v).toLowerCase());
+  const current = store.listAccessGrants({ orgId: org.id }).find((g) => g.tool === action.tool && named.includes(g.account) && g.names.some((n) => words.includes(n.toLowerCase())));
+  if (current) warn(`They have this access until ${endDateText(current.ends_at)}. Approving this ${until ? "moves that date" : "makes it permanent"}.`);
   const guarded = targets.filter((t) => org.settings.protectedAccounts.some((p) => p.toLowerCase() === t));
   if (guarded.length) warn(`${guarded.join(", ")} is a protected account.`);
   // What decides matters most, so warnings come first.

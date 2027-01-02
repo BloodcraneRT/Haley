@@ -22,10 +22,10 @@ const ENDED: Record<NonNullable<AccessGrant["end_reason"]>, string> = {
   replaced: "Given again without this end date",
 };
 
-type Ask = { grant: AccessGrant; what: "remove" | "keep" | "move" };
+type Ask = { grant: AccessGrant; what: "remove" | "keep" | "move" | "gone" };
 
 /** Access that ends on a date: what's overdue or uncertain first. Shows nothing when there is none. */
-export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { orgId?: string; ticketId?: string; soonOnly?: boolean; version?: string }) {
+export function AccessGrants({ orgId, ticketId, soonOnly = false, version, onChanged }: { orgId?: string; ticketId?: string; soonOnly?: boolean; version?: string; onChanged?: () => void }) {
   const { toast } = useApp();
   const grants = usePoll(() => api.accessGrants({ orgId, ticketId }), [orgId, ticketId, version], 30_000);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -44,14 +44,17 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { o
     setBusy(true);
     try {
       if (ask.what === "remove") await api.removeAccessGrant(ask.grant.id);
+      else if (ask.what === "gone") await api.confirmAccessGone(ask.grant.id);
       else if (ask.what === "keep") await api.keepAccessGrant(ask.grant.id);
       else await api.moveAccessGrant(ask.grant.id, end!);
+      toast({ remove: "Access removed.", keep: "Access kept for good.", gone: "Noted that they don't have it.", move: "End date changed." }[ask.what]);
       setAsk(null);
     } catch (err) {
       toast(errorMessage(err), "error");
     } finally {
       setBusy(false);
       void grants.reload();
+      onChanged?.();
     }
   };
 
@@ -73,7 +76,7 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { o
         {shown.map((g) => (
           <li key={g.id} className="list-row handover-row">
             <span className="handover-text">
-              <strong>{g.account}</strong> in {g.resource}
+              <strong>{g.account}</strong>{g.resource && ` in ${g.resource}`}
               <span className="meta" style={{ display: "block" }}>
                 {g.state === "ended" ? (
                   <>{ENDED[g.end_reason ?? "removed"]}{g.ended_by ? ` by ${g.ended_by === "haley" ? "Haley" : g.ended_by}` : ""} {g.ended_at && <RelativeTime iso={g.ended_at} />}</>
@@ -93,6 +96,7 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { o
                 <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <button className="btn btn-sm" onClick={() => open(g, "remove")}>Remove now</button>
                   {g.state === "active" && <button className="btn btn-sm btn-ghost" onClick={() => open(g, "move")}>Change date</button>}
+                  {g.state === "check" && <button className="btn btn-sm btn-ghost" onClick={() => open(g, "gone")}>They don't have it</button>}
                   <button className="btn btn-sm btn-ghost" onClick={() => open(g, "keep")}>Keep</button>
                 </span>
               </Allow>
@@ -102,9 +106,9 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { o
       </ul>
       <ConfirmModal
         open={ask !== null}
-        title={ask?.what === "remove" ? "Remove this access now?" : ask?.what === "keep" ? "Keep this access for good?" : "Change when this access ends"}
-        confirmLabel={ask?.what === "remove" ? "Remove access" : ask?.what === "keep" ? "Keep access" : "Save date"}
-        safe={ask?.what === "move"}
+        title={ask?.what === "remove" ? "Remove this access now?" : ask?.what === "keep" ? "Keep this access for good?" : ask?.what === "gone" ? "They don't have this access?" : "Change when this access ends"}
+        confirmLabel={ask?.what === "remove" ? "Remove access" : ask?.what === "keep" ? "Keep access" : ask?.what === "gone" ? "I checked" : "Save date"}
+        safe={ask?.what === "move" || ask?.what === "gone"}
         busy={busy}
         onConfirm={() => void act()}
         onClose={() => setAsk(null)}
@@ -113,6 +117,7 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version }: { o
           <>
             {ask.what === "remove" && `${ask.grant.account} loses access to ${ask.grant.resource}.`}
             {ask.what === "keep" && `${ask.grant.account} keeps ${ask.grant.resource} and nobody is reminded again. Check that whoever agreed to it still does.`}
+            {ask.what === "gone" && `You looked in the admin center, and ${ask.grant.account} isn't in ${ask.grant.resource}.`}
             {ask.what === "move" && (
               <label className="field">
                 <span>{ask.grant.account} has {ask.grant.resource} until</span>
