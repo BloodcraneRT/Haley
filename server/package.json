@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
+    "eval": "tsx --env-file-if-exists=../.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/eval.ts",
     "probe:psa": "tsx --env-file-if-exists=../.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/probe.ts"
   },
   "dependencies": {
