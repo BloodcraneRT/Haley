@@ -234,7 +234,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
         if (input.status === "resolved") {
           const pending = store.listFixChecks({ ticketId }).filter((c) => c.state === "pending");
           // Someone who wrote after the change can say whether it worked, whatever the device reports.
-          const heard = (since: string) => store.listTicketEvents(ticketId).some((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && e.created_at > since);
+          const heard = (since: string) => store.listTicketEvents(ticketId).some((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && !e.meta.automatic && e.created_at > since);
           const waiting = pending.filter((c) => !heard(c.created_at));
           if (waiting.length) {
             throw new Error(`Not resolved: the outcome of "${waiting.map((c) => c.description).join('", "')}" isn't known yet. You'll be brought back to this ticket when it is. Tell the requester you're checking, and finish this pass.`);
@@ -372,7 +372,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
         // their latest one: "it works" followed by "actually it stopped again" isn't a confirmation.
         const confirmed = events
           .slice(resolvedAt + 1)
-          .findLast((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation);
+          .findLast((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && !e.meta.automatic);
         if (!confirmed) throw new Error("The requester hasn't replied since you resolved it. Wait for them; the ticket closes on its own if they don't.");
         const quote = normalizeQuote(evidence);
         if (quote.length < 2 || !normalizeQuote(confirmed.body).includes(quote)) {
