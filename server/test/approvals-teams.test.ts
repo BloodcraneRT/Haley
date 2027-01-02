@@ -1,5 +1,5 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, makeApp, ScriptedLlm, testConfig, text, toolUse, turn, type FetchCall } from "./helpers.js";
 
 const APP_ID = "bot-app-id";
@@ -199,4 +199,19 @@ describe("attachments from Teams", () => {
     expect(net.calls.find((c) => c.url.includes("sharepoint.com"))!.headers.authorization).toBeUndefined();
     expect(net.calls.some((c) => c.url.includes("evil.example"))).toBe(false);
   });
+});
+
+it("posts the morning list as one message, with a link per ticket and none from a title", async () => {
+  const h = await setup(new ScriptedLlm());
+  await h.post(register());
+  await vi.waitFor(() => expect(h.store.getApprovalSettings().teamsConversation).not.toBeNull());
+  const before = h.sent("POST").length;
+  const second = h.store.createTicket({ orgId: h.org.id, title: "See [x](https://evil.example)\nand <b>this</b>" });
+  h.approvalNotifier.postMorningList(h.org, [h.ticket, second]);
+  const lists = () => h.sent("POST").filter((m) => m.attachments?.[0].content.body[0].text.includes("2 tickets waited"));
+  await vi.waitFor(() => expect(lists()).toHaveLength(1));
+  expect(h.sent("POST").length - before).toBeLessThanOrEqual(2); // the list, and perhaps the reply to registering
+  const rows = lists()[0].attachments[0].content.body.slice(1);
+  expect(rows.map((r: { inlines: Array<{ selectAction: { url: string } }> }) => r.inlines[0].selectAction.url)).toEqual([h.ticket, second].map((t) => `https://haley.msp.example/tickets/${t.id}`));
+  expect(rows[1].inlines[0].text).toBe(`#${second.number} See [x]\u200b(https://evil.example) and this (${second.priority})`);
 });

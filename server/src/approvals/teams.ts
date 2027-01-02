@@ -2,7 +2,7 @@ import { dashboardOnly } from "./message.js";
 import type { TeamsChannel } from "../channels/teams.js";
 import type { Store } from "../store.js";
 import type { ApprovalDecision, Org, Technician } from "../types.js";
-import { DirectMessageUnavailable, type ApprovalCard, type ApprovalChannel, type EscalationNotice } from "./notify.js";
+import { DirectMessageUnavailable, type ApprovalCard, type ApprovalChannel, type EscalationNotice, type TicketList } from "./notify.js";
 import type { DecideFn } from "./slack.js";
 
 type Json = Record<string, any>;
@@ -201,6 +201,27 @@ export class TeamsApprovals implements ApprovalChannel {
     };
     const res = await this.teams.botRequest("POST", this.activityUrl(to.serviceUrl, to.conversationId), { type: "message", attachments: [{ contentType: CARD, content }] });
     return { serviceUrl: to.serviceUrl, conversationId: to.conversationId, activityId: String(res.id ?? "") };
+  }
+
+  async postList(list: TicketList, _org: Org): Promise<void> {
+    const to = this.store.getApprovalSettings().teamsConversation;
+    if (!to) return;
+    const content = {
+      type: "AdaptiveCard",
+      $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+      version: "1.4",
+      body: [
+        { type: "TextBlock", text: `🌅 ${plain(list.title)}`, weight: "Bolder", wrap: true },
+        ...list.tickets.map((t) => {
+          const name = `#${t.number} ${plain(clip(t.title, 80))} (${t.priority})`;
+          return t.url
+            ? { type: "RichTextBlock", inlines: [{ type: "TextRun", text: name, selectAction: { type: "Action.OpenUrl", url: t.url } }] }
+            : { type: "TextBlock", text: name, wrap: true };
+        }),
+        ...(list.more ? [{ type: "TextBlock", text: `and ${list.more} more`, isSubtle: true }] : []),
+      ],
+    };
+    await this.teams.botRequest("POST", this.activityUrl(to.serviceUrl, to.conversationId), { type: "message", attachments: [{ contentType: CARD, content }] });
   }
 
   /** The directory technician who sent this activity, by linked Entra id or, without Microsoft sign-in, by the email Teams reports (then linked). */

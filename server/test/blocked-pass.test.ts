@@ -37,3 +37,19 @@ it("lets the policy decide when the account can't be looked up", async () => {
   expect(store.listActions({ runId: run.id }).map((a) => a.status)).toEqual(["pending_approval"]);
   await app.close();
 });
+
+it("doesn't issue a pass that was approved together with the block", async () => {
+  const user = "isaiah.langer@contoso.example";
+  const llm = new ScriptedLlm(turn(toolUse("m365_set_account_enabled", { user, enabled: false }), toolUse("m365_issue_temporary_access_pass", { user })), turn(text("Blocked.")));
+  const { app, store, agent } = await makeApp(llm);
+  await app.inject({ method: "POST", url: "/api/demo" });
+  const org = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+  store.updateOrg(org.id, { autonomy: "supervised" });
+  const run = agent.startTaskRun(org.id, "Compromised", "Lock it down", "Dana");
+  await agent.settled(run.id);
+  for (const a of store.listActions({ runId: run.id, status: "pending_approval" })) await agent.decideAction(a.id, true, "Dana");
+  await agent.settled(run.id);
+  expect(store.listActions({ runId: run.id }).map((a) => a.status)).toEqual(["executed", "blocked"]);
+  expect(lastToolResults(llm.requests.at(-1)!)[1]).toMatchObject({ is_error: true });
+  await app.close();
+});

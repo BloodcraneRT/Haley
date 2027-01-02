@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { onEscalated } from "../src/dispatch.js";
 import type { AfterHoursPlan } from "../src/types.js";
+import { onCallOrder } from "../src/pages.js";
 import { supportState } from "../src/workingHours.js";
 import { makeApp, ScriptedLlm } from "./helpers.js";
 
@@ -51,6 +52,60 @@ describe("support hours", () => {
     for (const t of ["2031-03-08T02:00:00Z", "2031-03-09T04:30:00Z", "2031-03-09T20:00:00Z"]) expect(state(t)).toMatchObject({ night: "2031-03-10 08:00" });
     expect(state("2031-01-07T15:00:00Z", ["2031-01-07"])).toMatchObject({ open: false, night: "2031-01-08 08:00" });
     expect(supportState({ hours: { ...WEEK, days: {} }, holidays: [] })).toMatchObject({ open: false, night: "none" });
+  });
+});
+
+describe("weekly turns", () => {
+  const plan = (rota: AfterHoursPlan["rota"], onCall = ["a", "b", "c"]) => ({ hours: WEEK, holidays: [], onCall, rota }) as unknown as AfterHoursPlan;
+  const order = (p: AfterHoursPlan, iso: string) => onCallOrder(p, Date.parse(iso)).join("");
+
+  it("moves on each week, and never in the middle of a night or weekend", () => {
+    const p = plan({ from: "2031-01-06", cover: {} }); // a Monday
+    expect(order(plan(null), "2031-01-20T04:00:00Z")).toBe("abc");
+    for (const [when, who] of [
+      ["2030-12-20T04:00:00Z", "abc"], // before the first week
+      ["2031-01-07T04:00:00Z", "abc"], // Monday night
+      ["2031-01-11T04:00:00Z", "abc"], // Friday night
+      ["2031-01-13T12:30:00Z", "abc"], // Monday 07:30, still the weekend's person
+      ["2031-01-13T15:00:00Z", "bca"], // support is open again
+      ["2031-01-14T04:00:00Z", "bca"],
+      ["2031-01-21T04:00:00Z", "cab"],
+      ["2031-01-28T04:00:00Z", "abc"],
+      ["2031-03-10T04:00:00Z", "cab"], // the clocks changed the day before
+    ]) expect([when, order(p, when)]).toEqual([when, who]);
+    // Starting on a Friday, a weekend is the new person's from the first evening.
+    const friday = plan({ from: "2031-01-10", cover: {} });
+    expect([order(friday, "2031-01-17T04:00:00Z"), order(friday, "2031-01-18T04:00:00Z"), order(friday, "2031-01-20T04:00:00Z")]).toEqual(["abc", "bca", "bca"]);
+  });
+
+  it("gives a gap within one day to that day's person", () => {
+    const rota = { from: "2031-01-06", cover: {} };
+    const split: AfterHoursPlan["hours"] = { ...WEEK, days: Object.fromEntries(Object.keys(WEEK.days).map((d) => [d, [["08:00", "12:00"], ["13:00", "18:00"]]])) };
+    const nights: AfterHoursPlan["hours"] = { ...WEEK, days: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, [["18:00", "08:00"]]])) };
+    // Monday the 13th, New York time: 07:30, 10:00, 12:30, 19:00.
+    const at = ["12:30", "15:00", "17:30"].map((t) => `2031-01-13T${t}:00Z`).concat("2031-01-14T00:00:00Z");
+    expect(at.map((t) => order({ ...plan(rota), hours: split }, t))).toEqual(["abc", "bca", "bca", "bca"]);
+    // Support works nights: Sunday 12:00 is last week's, Monday 12:00 is this week's.
+    expect(["2031-01-12T17:00:00Z", "2031-01-13T17:00:00Z"].map((t) => order({ ...plan(rota), hours: nights }, t))).toEqual(["abc", "bca"]);
+    // After a holiday on Sunday the gap began before Monday.
+    const sunday: AfterHoursPlan["hours"] = { ...WEEK, days: { sun: [["08:00", "23:59"]], mon: [["08:00", "18:00"]] } };
+    expect(order({ ...plan(rota), hours: sunday, holidays: ["2031-01-12"] }, "2031-01-13T12:30:00Z")).toBe("abc");
+  });
+
+  it("lets someone cover a week, and keeps the others behind them", () => {
+    const p = plan({ from: "2031-01-06", cover: { "2031-01-13": "x", "2031-01-20": "a", "2031-01-14": "y" } });
+    expect(["2031-01-07", "2031-01-14", "2031-01-21"].map((d) => order(p, `${d}T04:00:00Z`))).toEqual(["abc", "xbca", "acb"]);
+  });
+
+  it("wakes whoever's week it is, and skips them while they're away", async () => {
+    const h = await setup({ rota: { from: "2030-12-30", cover: {} } });
+    h.ticket();
+    await h.poll();
+    expect(h.woken()).toEqual(["lee"]);
+    h.store.updateTechnician(h.lee.id, { workingHours: { ...WEEK, awayUntil: "2031-01-10" } });
+    h.ticket("grady");
+    await h.poll(NIGHT + MIN);
+    expect(h.woken()).toEqual(["lee", "dana"]);
   });
 });
 
@@ -214,6 +269,23 @@ describe("waking the person on call", () => {
     expect([seen, h.woken(), h.page(t.id)!.state]).toEqual([[t.id], ["dana"], "ended"]);
   });
 
+  it("lists once what waited, if the client wants that", async () => {
+    for (const morningList of [true, false]) {
+      const h = await setup({ morningList });
+      const [woke, low, gone] = [h.ticket(), h.ticket("grady", "low"), h.ticket("lynne", "normal")];
+      await h.poll();
+      h.store.updateTicket(gone.id, { status: "resolved" }, "Dana");
+      const [single, lists]: [string[], string[][]] = [[], []];
+      const pages = h.scheduler["pages"]! as unknown as Record<string, unknown>;
+      pages.remindChannel = (t: { id: string }) => single.push(t.id);
+      pages.morningList = (_: unknown, tickets: Array<{ id: string }>) => lists.push(tickets.map((t) => t.id));
+      for (const t of ["13:01", "13:02"]) await h.poll(Date.parse(`2031-01-07T${t}:00Z`));
+      expect([single, lists]).toEqual([[woke.id], morningList ? [[low.id]] : []]);
+      await h.app.close();
+      close = null;
+    }
+  });
+
   it("asks for a change that waits for approval, and for new tickets while Haley is paused", async () => {
     const h = await setup();
     const t = h.store.createTicket({ orgId: h.org.id, title: "x", requesterName: "Megan", requesterEmail: "megan@contoso.example", channel: "email", assurance: "email" });
@@ -299,7 +371,8 @@ describe("the routes", () => {
     const h = await setup();
     const save = (more: object) => h.app.inject({ method: "PATCH", url: `/api/orgs/${h.org.id}`, payload: { settings: { afterHours: { ...h.full, ...more } } } });
     expect((await save({})).statusCode).toBe(200);
-    for (const bad of [{ onCall: [] }, { onCall: ["nobody"] }, { hours: { tz: "UTC", days: {} } }, { waitMinutes: 1 }, { phone: "call me" }]) expect((await save(bad)).statusCode).toBe(400);
+    expect((await save({ morningList: true, rota: { from: "2031-01-06", cover: { "2031-01-13": h.lee.id } } })).json().settings.afterHours).toMatchObject({ morningList: true, rota: { cover: { "2031-01-13": h.lee.id } } });
+    for (const bad of [{ onCall: [] }, { onCall: ["nobody"] }, { hours: { tz: "UTC", days: {} } }, { waitMinutes: 1 }, { phone: "call me" }, { rota: { from: "soon", cover: {} } }, { rota: { from: "2031-01-06", cover: { "2031-01-13": "nobody" } } }]) expect((await save(bad)).statusCode).toBe(400);
     const test = () => h.app.inject({ method: "POST", url: `/api/technicians/${h.lee.id}/test-page` });
     expect((await test()).json()).toEqual({ ways: ["email"] });
     expect(h.woken()).toEqual(["lee"]);

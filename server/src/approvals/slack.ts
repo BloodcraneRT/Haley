@@ -1,7 +1,7 @@
 import { dashboardOnly } from "./message.js";
 import type { Store } from "../store.js";
 import type { Action, ApprovalDecision, Org, Technician } from "../types.js";
-import type { ApprovalCard, ApprovalChannel, EscalationNotice } from "./notify.js";
+import type { ApprovalCard, ApprovalChannel, EscalationNotice, TicketList } from "./notify.js";
 
 type Json = Record<string, any>;
 
@@ -188,6 +188,18 @@ export class SlackApprovals implements ApprovalChannel {
       unfurl_links: false,
     });
     return { channel: String(data.channel), ts: String(data.ts) };
+  }
+
+  async postList(list: TicketList, org: Org): Promise<void> {
+    const channel = this.destination(org);
+    if (!channel) return;
+    const line = (t: TicketList["tickets"][number]) => {
+      const name = `#${t.number} ${esc(clip(t.title, 80))}`;
+      return `• ${t.url ? `<${t.url}|${name}>` : name} (${t.priority})`;
+    };
+    const lines = [`:sunrise: *${esc(list.title)}*`, ...list.tickets.map(line), ...(list.more ? [`and ${list.more} more`] : [])];
+    // A section each: Slack refuses one over 3,000 characters, and escaping can make a title five times as long.
+    await this.call("chat.postMessage", { channel, text: esc(list.title), blocks: lines.map((text) => ({ type: "section", text: { type: "mrkdwn", text } })), unfurl_links: false });
   }
 
   /** Posts a test message to a channel, for the settings page. */

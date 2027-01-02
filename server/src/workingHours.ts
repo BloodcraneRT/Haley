@@ -26,6 +26,8 @@ function local(nowMs: number, tz: string): { day: Weekday; date: string; time: s
   return { day: parts.weekday.slice(0, 3).toLowerCase() as Weekday, date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
+export const localDate = (nowMs: number, tz: string): string => local(nowMs, tz).date;
+
 const previous = (day: Weekday): Weekday => WEEKDAYS[(WEEKDAYS.indexOf(day) + 6) % 7];
 
 /**
@@ -35,7 +37,10 @@ const previous = (day: Weekday): Weekday => WEEKDAYS[(WEEKDAYS.indexOf(day) + 6)
 export function isWorking(hours: WorkingHours | null, nowMs = Date.now()): boolean {
   if (!hours) return true;
   const now = local(nowMs, hours.tz);
-  if (hours.awayUntil && now.date <= hours.awayUntil) return false;
+  return !(hours.awayUntil && now.date <= hours.awayUntil) && inHours(hours, now);
+}
+
+function inHours(hours: WorkingHours, now: { day: Weekday; time: string }): boolean {
   const today = hours.days[now.day] ?? [];
   if (today.some(([start, end]) => (start < end ? now.time >= start && now.time < end : now.time >= start))) return true;
   // The tail of yesterday's overnight range.
@@ -62,12 +67,19 @@ export const isAway = (hours: WorkingHours | null, nowMs = Date.now()): boolean 
 
 /**
  * Whether support is open. When it isn't, `night` names the closed stretch by when it ends, in local time, so a
- * weekend is one night and a clock change makes no difference. Holidays are closed all day.
+ * weekend is one night and a clock change makes no difference. Holidays are closed all day. `day` is the day the
+ * stretch counts for, all of it: its last evening, or the day itself for a gap within one day.
  */
-export function supportState(plan: Pick<AfterHoursPlan, "hours" | "holidays">, nowMs = Date.now()): { open: true } | { open: false; night: string; opens: string } {
+export function supportState(plan: Pick<AfterHoursPlan, "hours" | "holidays">, nowMs = Date.now()): { open: true } | { open: false; night: string; opens: string; day: string } {
   const hours = { ...plan.hours, awayUntil: null };
   const now = local(nowMs, hours.tz);
   if (!plan.holidays.includes(now.date) && isWorking(hours, nowMs)) return { open: true };
+  /** Whether support was open at any time from the last minute of yesterday until now. */
+  const openToday = () => {
+    const yesterday = new Date(today - DAY).toISOString().slice(0, 10);
+    if (!plan.holidays.includes(yesterday) && inHours(hours, { day: previous(now.day), time: "23:59" })) return true;
+    return ["00:00", ...(hours.days[now.day] ?? []).map(([s]) => s)].some((time) => time <= now.time && inHours(hours, { day: now.day, time }));
+  };
   const today = Date.parse(`${now.date}T00:00:00Z`);
   for (let d = 0; d < 60; d++) {
     // Calendar days, not 24 hours on from now, which a clock change could make skip a day.
@@ -76,7 +88,7 @@ export function supportState(plan: Pick<AfterHoursPlan, "hours" | "holidays">, n
     if (plan.holidays.includes(iso)) continue;
     const day = WEEKDAYS[(date.getUTCDay() + 6) % 7];
     const [start] = (hours.days[day] ?? []).map(([s]) => s).filter((s) => d > 0 || s > now.time).sort();
-    if (start) return { open: false, night: `${iso} ${start}`, opens: `${date.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })} at ${start} (${hours.tz})` };
+    if (start) return { open: false, night: `${iso} ${start}`, day: d === 0 && openToday() ? iso : new Date(date.getTime() - DAY).toISOString().slice(0, 10), opens: `${date.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })} at ${start} (${hours.tz})` };
   }
-  return { open: false, night: "none", opens: "later" };
+  return { open: false, night: "none", opens: "later", day: now.date };
 }

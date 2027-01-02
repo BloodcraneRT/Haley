@@ -13,7 +13,36 @@ import { defaultHours, hoursProblem, WeeklyHours } from "./WorkingHoursEditor";
 
 function newPlan(): AfterHoursPlan {
   const { tz, days } = defaultHours();
-  return { enabled: false, hours: { tz, days }, holidays: [], onCall: [], wakePriorities: ["urgent"], wakeVip: false, waitMinutes: 15, phone: "", wakingText: "", waitingText: "" };
+  return { enabled: false, hours: { tz, days }, holidays: [], onCall: [], wakePriorities: ["urgent"], wakeVip: false, waitMinutes: 15, phone: "", wakingText: "", waitingText: "", rota: null, morningList: false };
+}
+
+const WEEK = 7 * 86_400_000;
+const WEEKS_SHOWN = 8;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const todayIn = (tz: string) => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  } catch {
+    return isoDay(Date.now());
+  }
+};
+/** The Monday of the week a day is in. */
+const mondayOf = (day: string) => {
+  const ms = Date.parse(day);
+  return isoDay(ms - ((new Date(ms).getUTCDay() + 6) % 7) * 86_400_000);
+};
+
+/** The coming weeks of a rota, this one first. The server works out the same in `onCallOrder` (pages.ts). */
+export function rotaWeeks(plan: AfterHoursPlan, today = todayIn(plan.hours.tz)): Array<{ start: string; turn: string; first: string }> {
+  const list = plan.onCall;
+  const from = Date.parse(plan.rota?.from ?? "");
+  if (!plan.rota || !list.length || Number.isNaN(from)) return [];
+  const now = Math.max(0, Math.floor((Date.parse(today) - from) / WEEK));
+  return Array.from({ length: WEEKS_SHOWN }, (_, i) => {
+    const start = isoDay(from + (now + i) * WEEK);
+    const turn = list[(now + i) % list.length];
+    return { start, turn, first: plan.rota!.cover[start] ?? turn };
+  });
 }
 
 /** Who Haley wakes for this client outside support hours, for what, and what the requester is told. */
@@ -41,7 +70,7 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const problem = hoursProblem(plan.hours) ?? (plan.enabled && !plan.onCall.length ? "Choose at least one person on call." : null);
+    const problem = hoursProblem(plan.hours) ?? (plan.enabled && !plan.onCall.length ? "Choose at least one person on call." : plan.rota && !plan.rota.from ? "Choose the day the first week starts." : null);
     if (problem) return setError(problem);
     setBusy(true);
     try {
@@ -104,6 +133,35 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
                 They get a Slack or Teams message and an email. Haley doesn't call or text, so check that one of those makes a sound at night: add a pager address and send a test on <Link to="/technicians">Technicians</Link>.
               </span>
             </div>
+            {(plan.onCall.length > 1 || plan.rota) && (
+              <div className="field">
+                <label className="row" style={{ gap: 8 }}>
+                  <Switch checked={Boolean(plan.rota)} onChange={(on) => set({ rota: on ? { from: mondayOf(todayIn(plan.hours.tz)), cover: {} } : null })} label="Take weekly turns" disabled={!admin} />
+                  <span>{plan.rota ? "They take weekly turns at being asked first" : "The same person is always asked first"}</span>
+                </label>
+                {plan.rota && (
+                  <>
+                    <label htmlFor="ah-rota-from">First week starts on</label>
+                    <input id="ah-rota-from" className="input hours-time" style={{ width: "auto" }} type="date" value={plan.rota.from} onChange={(e) => set({ rota: { from: e.target.value, cover: {} } })} />
+                    <ul className="stack-sm" style={{ margin: 0, paddingLeft: 0, listStyle: "none" }} aria-label="Asked first each week">
+                      {rotaWeeks(plan).map((w, i) => (
+                        <li key={w.start} className="row" style={{ gap: 8 }}>
+                          <label htmlFor={`ah-week-${w.start}`} style={{ flex: "0 0 112px" }}>{i === 0 && w.start <= todayIn(plan.hours.tz) ? "This week" : `Week of ${new Date(w.start).toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric" })}`}</label>
+                          <select id={`ah-week-${w.start}`} className="select" style={{ flex: 1, minWidth: 0, maxWidth: 260 }} value={w.first} onChange={(e) => {
+                            // Weeks that are over are dropped.
+                            const cover = Object.fromEntries(Object.entries(plan.rota!.cover).filter(([week]) => week !== w.start && week >= rotaWeeks(plan)[0].start));
+                            set({ rota: { ...plan.rota!, cover: e.target.value === w.turn ? cover : { ...cover, [w.start]: e.target.value } } });
+                          }}>
+                            {[...new Set([w.turn, w.first, ...people.map((t) => t.id)])].map((id) => <option key={id} value={id}>{nameOf(id)}{id === w.turn ? "" : " (covers)"}</option>)}
+                          </select>
+                        </li>
+                      ))}
+                    </ul>
+                    <span className="help">Pick someone else for a week to have them cover it. The others are asked next, in turn. A night or weekend that has begun stays with the same person until support opens. Adding, removing or moving people changes whose week it is, so check the list afterwards.</span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="field">
               <span className="field-label" id="ah-wakes">What wakes them</span>
               <span className="row" role="group" aria-labelledby="ah-wakes" style={{ gap: 14, flexWrap: "wrap" }}>
@@ -121,6 +179,13 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
             <div className="field">
               <label htmlFor="ah-wait">Minutes before the next person is asked</label>
               <input id="ah-wait" className="input hours-time" type="number" min={5} max={120} value={plan.waitMinutes} onChange={(e) => set({ waitMinutes: Number(e.target.value) })} />
+            </div>
+            <div className="field">
+              <label className="row" style={{ gap: 8 }}>
+                <Switch checked={Boolean(plan.morningList)} onChange={(morningList) => set({ morningList })} label="List what waited when support opens" disabled={!admin} />
+                <span>When support opens, list the tickets that waited</span>
+              </label>
+              <span className="help">One message in the Slack or Teams channel that gets this client's approvals. Tickets that someone was woken for, and nobody took, are always posted one by one.</span>
             </div>
             <div className="field">
               <label htmlFor="ah-phone">Emergency number <span className="muted">(optional)</span></label>
