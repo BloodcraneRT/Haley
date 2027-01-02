@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { AgentService } from "../src/agent/runner.js";
-import { LlmError } from "../src/ai/types.js";
+import { LlmError, type Part } from "../src/ai/types.js";
+import { buildTranscript } from "../src/transcript.js";
 import { defineTool, type HaleyTool } from "../src/connectors/types.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -49,7 +50,8 @@ it("asks once what else is needed, and technicians get it all together", async (
 });
 
 it("goes on with the one change when there's nothing else, or the model can't say", async () => {
-  for (const answer of [turn(text("Nothing else")), async () => { throw new LlmError("refused", false); }]) {
+  const cut = (stop_reason: "refusal" | "max_tokens" | "end_turn", ...content: Part[]) => () => ({ content, stop_reason });
+  for (const answer of [turn(text("Nothing else")), async () => { throw new LlmError("refused", false); }, cut("refusal"), cut("end_turn"), cut("max_tokens", toolUse("two", {})), cut("max_tokens", text("I also"))]) {
     const h = await setup(turn(toolUse("one", {})), answer as never, turn(text("Done.")));
     const run = h.agent.startTicketRun(h.ticket.id, "Dana");
     await h.agent.settled(run.id);
@@ -58,6 +60,15 @@ it("goes on with the one change when there's nothing else, or the model can't sa
     await h.agent.settled(run.id);
     expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["one"], "completed"]);
     expect(lastText(h.llm)).toContain("did");
+    // Nothing a real provider would refuse: an empty answer, or a call without a result.
+    const sent = h.llm.requests.at(-1)!.messages;
+    expect(sent.every((m) => m.parts.length)).toBe(true);
+    const ids = (type: string) => sent.flatMap((m) => m.parts).flatMap((p) => (p.type === type ? [p.type === "tool_call" ? p.id : (p as { toolCallId: string }).toolCallId] : []));
+    expect(ids("tool_result")).toEqual(ids("tool_call"));
+    // The run page shows what it came to, and what Haley was told as context.
+    const steps = buildTranscript(h.store.getRunMessages(run.id), h.store.listActions({ runId: run.id }));
+    expect(steps.find((s) => s.type === "tool_result")).toMatchObject({ content: '{"did":"one"}', isError: false });
+    expect(steps.find((s) => "text" in s && s.text.startsWith("What became"))).toMatchObject({ type: "context" });
     await h.app.close();
   }
 });
@@ -78,11 +89,15 @@ it("handles a decision made while she's still answering", async () => {
       async (req) => { await decide(); return (more ? turn(toolUse("two", {})) : turn(text("Nothing else")))(req); },
       turn(text("Done.")),
     );
-    decide = async () => { await h.agent.decideAction(h.waiting()[0].id, true, "Dana"); };
+    decide = async () => {
+      if (more) h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
+      await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
+    };
     const run = h.agent.startTicketRun(h.ticket.id, "Dana");
     await h.agent.settled(run.id);
     if (more) {
       expect([h.ran, h.asked, h.store.getRun(run.id)!.status]).toEqual([[], [["two"]], "awaiting_approval"]);
+      expect(h.store.getTicket(h.ticket.id)!.status).toBe("closed");
       await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
       await h.agent.settled(run.id);
     }

@@ -38,6 +38,10 @@ export function toToolSpec(tool: HaleyTool): ToolSpec {
   return { name: tool.name, description: tool.description, inputSchema: { ...schema, type: "object" } };
 }
 
+/** Whether an answer can stay in a conversation that goes on. */
+const usable = ({ stopReason, parts }: ModelResponse): boolean =>
+  stopReason === "tool_use" ? toolCallsOf(parts).length > 0 : stopReason === "end_turn" && !toolCallsOf(parts).length && textOf(parts).trim() !== "";
+
 const userText = (text: string): ChatMessage => ({ role: "user", parts: [{ type: "text", text }] });
 
 function truncate(text: string): string {
@@ -57,7 +61,7 @@ const MAX_INTERRUPTED_MS = 24 * 3_600_000;
 const MAX_EVIDENCE = 6;
 
 /** The result of a change that waits while the model is asked what else needs approval. Also marks that it was asked. */
-const WAITING = "Not done yet: waiting for a technician.";
+export const WAITING = "Not done yet: waiting for a technician.";
 const ANYTHING_ELSE = `${WAITING} They haven't been asked yet, so they can decide everything at once. If this request needs other changes that don't depend on this one's result, call them all now, in one response. Don't repeat this call, and don't propose anything the request doesn't need. If there's nothing else, answer "Nothing else". Don't write to anyone or say it's done: you'll get the result once it's decided.`;
 
 /**
@@ -451,6 +455,7 @@ export class AgentService {
       const tool = action && tools.get(action.tool);
       if (!action || !tool) {
         result = { content: "This tool is no longer available (the integration may have been removed).", is_error: true };
+        if (action?.status === "approved") this.store.finishAction(action.id, { status: "blocked", result: { error: result.content } });
       } else if (action.status === "approved") {
         const decision = await this.policyFor(run, tool, action.input, tools);
         const approverAllowed = !decision.approvers?.length || decision.approvers.some((name) => name.toLowerCase() === action.decided_by?.toLowerCase());
@@ -528,11 +533,14 @@ export class AgentService {
       // Screenshots are stored by reference; the most recent few are loaded for this call only.
       const asked = this.ask(llm, { system: SYSTEM_PROMPT, messages: withImageData(this.store, messages), tools: toolSpecs });
       // What she already proposed can still be decided when the model can't say what else there is.
-      const response: ModelResponse | null = await (earlier ? asked.catch(() => null) : asked);
+      const answer: ModelResponse | null = await (earlier ? asked.catch(() => null) : asked);
       // Dropped unsaved: the same question is asked again after the restart.
       if (this.stopping) return;
-      if (!response) return this.step(() => this.waitForApproval(run, { order: [], results: {}, earlier }, messages, tools));
-      messages.push({ role: "assistant", parts: response.parts, ...(response.native ? { native: response.native } : {}) });
+      if (!answer) return this.step(() => this.waitForApproval(run, { order: [], results: {}, earlier }, messages, tools));
+      const response = answer;
+      // A refused, empty or cut-off answer isn't kept: providers refuse a conversation that holds one.
+      const kept = !earlier || usable(response);
+      if (kept) messages.push({ role: "assistant", parts: response.parts, ...(response.native ? { native: response.native } : {}) });
       this.store.saveRunProgress(runId, {
         messages,
         addIterations: 1,
@@ -553,7 +561,7 @@ export class AgentService {
       // Her answer to what else needs approval. Whatever it is, the technicians are asked now.
       if (earlier) {
         const pending: PendingState = { order: [], results: {}, earlier };
-        if (response.stopReason === "tool_use") {
+        if (kept && response.stopReason === "tool_use") {
           await this.step(() => this.handleToolUse(run, tools, response, text, messages, pending));
         } else {
           await this.step(() => this.waitForApproval(run, pending, messages, tools));
@@ -716,7 +724,7 @@ export class AgentService {
     }
 
     const first = awaiting[0];
-    const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive")
+    const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive") && !tools.get(first.tool)?.private
       && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations
       && !messages.some((m) => m.parts.some((p) => p.type === "tool_result" && p.content.startsWith(WAITING)));
     if (joining || (first && !ask)) {
@@ -764,7 +772,9 @@ export class AgentService {
     this.emit((e) => e.pending({ run, actions: waiting, evidence: this.evidence(messages, tools) }));
     const current = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
     // An escalated ticket stays with its technician; don't dress it up as a routine approval.
-    if (run.ticket_id && current?.status !== "escalated") {
+    // Nor is one that a technician closed while Haley was naming other changes.
+    const closed = Boolean(pending.earlier) && ["resolved", "closed"].includes(current?.status ?? "");
+    if (run.ticket_id && current?.status !== "escalated" && !closed) {
       this.store.setTicketStatus(run.ticket_id, "awaiting_approval", AGENT);
       this.store.addTicketEvent(
         run.ticket_id,

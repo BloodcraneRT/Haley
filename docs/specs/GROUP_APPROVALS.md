@@ -15,12 +15,12 @@ When a ticket needs three changes, Haley is told to propose them together. Some 
 
 ## Rules
 
-- **Once per run,** and only when she proposed a single change. It costs one more model turn, a few seconds before approvers hear about it.
+- **Once per run,** and only when she proposed a single change. A lookup of private details isn't one. It costs one more model turn, a few seconds before approvers hear about it.
 - During that turn her own tools, such as replying, resolving, asking an approver and booking follow-ups, are refused. Nothing has been approved yet, so she could only get it wrong.
 - Each change still has its own policy check, approver rules and audit entry. Policy is checked again before anything runs.
 - A change can be decided in the dashboard while she's still answering. Nothing runs until the others are decided too.
 - Proposing a change again that already waits is refused.
-- If the model fails or refuses at that point, the first change still goes to the approvers.
+- If the model fails, refuses or is cut off at that point, its answer isn't kept and the first change still goes to the approvers.
 - A restart in between loses nothing: what was proposed goes to the approvers as it stands.
 - `HALEY_GROUP_APPROVALS=off` turns it off, for a model that proposes changes together by itself or to save the extra turn.
 
@@ -32,4 +32,5 @@ When a ticket needs three changes, Haley is told to propose them together. Some 
 ## Limits
 
 - Changes that depend on each other, such as a new account and its licence, still need separate approvals.
+- Pausing the client during that turn ends the run and drops the change. One that's already with the approvers stays.
 - It's up to the model whether it names the rest.
