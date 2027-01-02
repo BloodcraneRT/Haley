@@ -59,7 +59,7 @@ const CHANNEL_NAMES: Record<TicketChannel, true> = {
 };
 
 /** Names Haley records for her own work in the audit log and on runs, including the channel a request came in on. None of them is a person. */
-export const SYSTEM_ACTORS = [...Object.keys(CHANNEL_NAMES), "syncro_rmm", "haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "push", "follow-up", "fix-check"];
+export const SYSTEM_ACTORS = [...Object.keys(CHANNEL_NAMES), "syncro_rmm", "haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "push", "follow-up", "fix-check", "approver"];
 
 /**
  * read        - no side effects

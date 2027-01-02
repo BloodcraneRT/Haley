@@ -346,7 +346,7 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
             values={draft.authorizedRequesters}
             onChange={(v) => set("authorizedRequesters", v)}
             placeholder="manager@client.com"
-            help="Managers and the IT contact. They can request changes to other people's accounts and access grants (groups, shared mailboxes)."
+            help="Managers and the IT contact. They can request changes to other people's accounts and access grants (groups, shared mailboxes). Haley can also email them a yes or no question about a request."
           />
           <ListEditor
             id="st-protected"

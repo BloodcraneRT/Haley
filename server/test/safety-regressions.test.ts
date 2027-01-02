@@ -152,6 +152,7 @@ describe("agent safety at asynchronous boundaries", () => {
     const agent = testAgent(store, llm, m365Tools(api), {
       deliverReply: async () => ({ delivered: true, detail: "test" }),
       deliverSecret: async () => { delivered = true; return { delivered: true, detail: "private test channel" }; },
+      askApprover: async () => ({ delivered: false, detail: "not in this test" }),
     });
     const ticket = store.createTicket({ orgId: org.id, title: "Own reset", requesterEmail: email, assurance: "directory" });
     const run = agent.startTicketRun(ticket.id, "teams");

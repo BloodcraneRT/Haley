@@ -51,7 +51,13 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
       else warn(`${text} The requester isn't on this client's list of approvers.`);
     }
     const words = [ticket.title, ticket.description, action.rationale.replace(OWN_APPROVAL, "")].join("\n");
-    if (SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
+    const asked = store.listConfirmations(ticket.id);
+    for (const c of asked) {
+      if (c.answer === "yes") facts.push({ level: "info", text: `${c.approver} answered yes, from a link sent to their email, to: "${c.question}" Check that it covers this change.` });
+      else if (c.answer === "no") warn(`${c.approver} answered no to: "${c.question}"`);
+      else warn(`${c.approver} ${c.state === "open" ? "hasn't answered yet" : "never answered"}: "${c.question}"`);
+    }
+    if (!asked.some((c) => c.answer === "yes") && SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
   }
   const guarded = targets.filter((t) => org.settings.protectedAccounts.some((p) => p.toLowerCase() === t));
   if (guarded.length) warn(`${guarded.join(", ")} is a protected account.`);

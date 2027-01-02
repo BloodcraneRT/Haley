@@ -290,6 +290,7 @@ export function splitServedBy(value: string): { provider: string; model: string 
 
 /** Who or what started a run: a technician's name, or what an automatic one is for. */
 export function runStarter(createdBy: string): string {
+  if (createdBy === "approver") return "an approver's answer";
   if (createdBy === "fix-check") return "Haley (outcome check)";
   if (createdBy === "follow-up") return "Haley (new message)";
   return createdBy;

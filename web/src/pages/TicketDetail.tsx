@@ -727,8 +727,9 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
     const failed = e.body.startsWith("Failed:");
     // "Done" only means the change was sent: a green tick waits for the outcome.
     const outcome = !decision && !failed ? action?.check?.state : undefined;
-    const tone = decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
-    const Icon = decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
+    const saidNo = e.meta.answer === "no";
+    const tone = saidNo || decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
+    const Icon = saidNo || decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
     const hasSecrets = Boolean(e.meta.hasSecrets) || Boolean(action?.has_secrets);
     return (
       <li className="tl-item">

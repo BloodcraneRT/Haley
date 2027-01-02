@@ -22,6 +22,8 @@ export interface ReplyDelivery {
   deliverReply(ticket: Ticket, text: string): Promise<DeliveryResult>;
   /** Sends credentials straight to the verified requester, never through the model. */
   deliverSecret(ticket: Ticket, heading: string, secrets: Record<string, string>, actionId: string): Promise<DeliveryResult>;
+  /** Emails one of the client's approvers a link to answer a question. */
+  askApprover(ticket: Ticket, approver: string, question: string, token: string): Promise<DeliveryResult>;
 }
 
 export interface InboundMessage {

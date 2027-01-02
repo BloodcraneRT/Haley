@@ -35,6 +35,7 @@ import { IncidentDetector } from "./incidents.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { assist } from "./copilot.js";
 import { registerStatusPage } from "./routes/statusPage.js";
+import { registerConfirmPage } from "./routes/confirmPage.js";
 import { ViewerPrivacy } from "./viewerPrivacy.js";
 import { requesterSnapshot } from "./snapshot.js";
 import { runCost, usageCsv, usageReport } from "./usage.js";
@@ -296,6 +297,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   store.onTicketCreated((ticket) => void incidents.onTicketCreated(ticket));
   registerIncidentRoutes(app, { store, hub, detector: incidents, actor });
   registerStatusPage(app, { store, hub });
+  registerConfirmPage(app, { store, hub });
   const syncroWebhook = registerSyncroWebhook(app, { store, psa, alerts: alertTickets, publicUrl: ch.publicUrl, actor, log: (err) => app.log.error(err) });
   app.addHook("onClose", async () => syncroWebhook.stop());
   registerMemoryRoutes(app, store, actor);
