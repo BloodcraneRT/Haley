@@ -69,8 +69,13 @@ describe("approval policy", () => {
     expect(decide({ ...base, requester: email }).reason).toMatch(/stronger identity than email/);
   });
 
-  it("unattended: unverified requesters always fall back to approval", () => {
-    expect(outcome({ requester: { ...base.requester, assurance: "none" }, risk: "write" })).toBe("approve");
+  it("never lets an unverified requester's change run by itself, in any mode", () => {
+    for (const autonomy of ["supervised", "autonomous", "unattended"] as const) {
+      const unverified = decide({ ...base, autonomy, risk: "write", requester: { ...base.requester, assurance: "none" } });
+      expect(unverified).toMatchObject({ outcome: "approve", code: autonomy === "supervised" ? "supervised" : "unverified" });
+    }
+    // Alert tickets have no requester, so there's nobody to verify.
+    expect(outcome({ autonomy: "autonomous", risk: "write", requester: { email: null, assurance: "none", authorized: false, monitoring: true } })).toBe("run");
   });
 
   it("unattended: changes to someone else need an authorized approver", () => {
@@ -182,6 +187,10 @@ describe("Microsoft 365 sandbox tools", () => {
     const alex = (await tool("m365_get_user").run({ user: "alex.wilber@contoso.example" }, ctx)) as { groups: Array<{ displayName: string }> };
     expect(alex.groups.map((g) => g.displayName)).toContain("Accounts Payable Mailbox");
     await expect(tool("m365_add_group_member").run({ user: "alex.wilber@contoso.example", group: "Nope" }, ctx)).rejects.toThrow(/No group matching/);
+    // Graph lists mail-enabled security groups and distribution lists but can't change them.
+    for (const name of ["m365_add_group_member", "m365_remove_group_member"]) {
+      await expect(tool(name).run({ user: "alex.wilber@contoso.example", group: "Supplier News" }, ctx)).rejects.toThrow(/distribution list/);
+    }
   });
 
   it("returns temporary passwords only as secrets", async () => {

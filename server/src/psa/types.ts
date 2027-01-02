@@ -232,5 +232,7 @@ export interface TicketLink {
   /** PSA attachment ids already imported (or skipped). */
   seen_attachment_ids: string[];
   last_status: string;
+  /** Pushes in a row that failed. Above 0, the next sync tries again even if the ticket hasn't changed. */
+  push_attempts: number;
   created_at: string;
 }

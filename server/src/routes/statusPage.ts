@@ -18,6 +18,12 @@ const STATUS_TEXT: Record<TicketStatus, { label: string; note: string }> = {
   closed: { label: "Closed", note: "This request is closed. Reply below if you still need help." },
 };
 
+/** An escalated ticket nobody has taken yet shouldn't tell the requester that someone has. */
+const statusFor = (ticket: Ticket) =>
+  ticket.status === "escalated" && ticket.assignee === "unassigned"
+    ? { label: "Waiting for a technician", note: "This needs a technician. It's in their queue and they'll reply here." }
+    : STATUS_TEXT[ticket.status];
+
 /** What the requester sees: their own messages and the replies they were sent. Never internal notes. */
 function publicHistory(ticket: Ticket, events: TicketEvent[]) {
   return events
@@ -40,7 +46,7 @@ const DONE: Record<string, string> = {
 };
 
 function page(token: string, ticket: Ticket, events: TicketEvent[], done: string | undefined): string {
-  const status = STATUS_TEXT[ticket.status];
+  const status = statusFor(ticket);
   const history = publicHistory(ticket, events);
   const when = (iso: string) => new Date(iso).toUTCString().replace(" GMT", " UTC");
   const action = (path: string) => `/t/${encodeURIComponent(token)}/${path}`;

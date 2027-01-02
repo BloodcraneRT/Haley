@@ -24,6 +24,15 @@ async function resolveGroup(api: M365Api, group: string): Promise<M365Group> {
   return match;
 }
 
+/** In Graph, distribution lists and mail-enabled security groups are read-only: their members are managed in Exchange. */
+async function resolveEditableGroup(api: M365Api, group: string): Promise<M365Group> {
+  const g = await resolveGroup(api, group);
+  if (g.kind === "distribution" || g.kind === "mail_enabled_security") {
+    throw new ConnectorError(`"${g.displayName}" is a ${g.kind === "distribution" ? "distribution list" : "mail-enabled security group"}, and Haley can't change those. A technician needs to do it in the Exchange admin center.`);
+  }
+  return g;
+}
+
 async function resolveDevice(api: M365Api, device: string): Promise<M365Device> {
   const all = await api.listDevices();
   const byId = all.find((d) => d.id === device);
@@ -300,7 +309,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
     }),
     defineTool({
       name: "m365_add_group_member",
-      description: "Add a user to a group (by group id, display name or email). Use for shared mailbox / distribution list / Teams / app access requests.",
+      description: "Add a user to a group (by group id, display name or email). Use for Teams, app and shared resource access that a security or Microsoft 365 group controls. Distribution lists and mail-enabled security groups can't be changed here: escalate those.",
       input: z.object({ user, group: z.string().min(1) }),
       risk: "write",
       resolveTargets: accountOf,
@@ -314,20 +323,20 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         return null;
       },
       run: async ({ user, group }) => {
-        const [u, g] = await Promise.all([api.getUser(user), resolveGroup(api, group)]);
+        const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
         await api.addGroupMember(g.id, u.id);
         return { ok: true, user: u.userPrincipalName, group: g.displayName };
       },
     }),
     defineTool({
       name: "m365_remove_group_member",
-      description: "Remove a user from a group (by group id, display name or email).",
+      description: "Remove a user from a security or Microsoft 365 group (by group id, display name or email). Distribution lists and mail-enabled security groups can't be changed here: escalate those.",
       input: z.object({ user, group: z.string().min(1) }),
       risk: "write",
       resolveTargets: accountOf,
       describe: (i) => `Remove ${i.user} from group "${i.group}"`,
       run: async ({ user, group }) => {
-        const [u, g] = await Promise.all([api.getUser(user), resolveGroup(api, group)]);
+        const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
         await api.removeGroupMember(g.id, u.id);
         return { ok: true, user: u.userPrincipalName, group: g.displayName };
       },

@@ -53,6 +53,8 @@ export function workingMinutes(callTimes: string[]): number {
 
 /** A PSA ticket that fails to import this many syncs in a row is set aside so newer tickets keep flowing. */
 export const MAX_PULL_ATTEMPTS = 3;
+/** Syncs in a row that retry a linked ticket the PSA refused to update. */
+const MAX_PUSH_ATTEMPTS = 5;
 
 const MIRRORED_KINDS = new Set<TicketEvent["kind"]>(["agent_note", "escalation", "action", "reply", "comment"]);
 
@@ -415,32 +417,57 @@ export class PsaSync {
     const since = connection.last_sync_at ?? "";
     for (const link of this.store.listTicketLinks({ connectionId: connection.id })) {
       const ticket = this.store.getTicket(link.ticket_id);
-      if (!ticket || (since && ticket.updated_at < since && coarse(ticket.status) === link.last_status)) continue;
+      if (!ticket || (!link.push_attempts && since && ticket.updated_at < since && coarse(ticket.status) === link.last_status)) continue;
       const pushed = [...link.pushed_event_ids];
       const seen = [...link.seen_comment_ids];
-      if (connection.options.mirrorNotes) {
-        for (const event of this.store.listTicketEvents(ticket.id)) {
-          // Imported tickets start with their history marked pushed; exported ones mirror their history once.
-          if (pushed.includes(event.id)) continue;
-          const text = mirrorText(event, ticket, connection.kind);
-          pushed.push(event.id);
-          if (!text) continue;
-          seen.push(await adapter.addComment(link.external_id, { body: text, public: false }));
-          result.pushed++;
-        }
-      }
-      const status = coarse(ticket.status);
       let lastStatus = link.last_status;
-      if (status && status !== link.last_status) {
-        await adapter.setStatus(link.external_id, ticket.status);
-        lastStatus = status;
-        result.statusUpdates++;
+      try {
+        if (connection.options.mirrorNotes) {
+          for (const event of this.store.listTicketEvents(ticket.id)) {
+            // Imported tickets start with their history marked pushed; exported ones mirror their history once.
+            if (pushed.includes(event.id)) continue;
+            const text = mirrorText(event, ticket, connection.kind);
+            if (text) {
+              seen.push(await adapter.addComment(link.external_id, { body: text, public: false }));
+              result.pushed++;
+            }
+            pushed.push(event.id);
+          }
+        }
+        const status = coarse(ticket.status);
+        if (status && status !== link.last_status) {
+          await adapter.setStatus(link.external_id, ticket.status);
+          lastStatus = status;
+          result.statusUpdates++;
+        }
+      } catch (err) {
+        // One ticket's failure mustn't hold up the others. What did reach the PSA is kept, and the rest is retried.
+        this.pushFailed(connection, link, { pushedEventIds: pushed, seenCommentIds: seen, lastStatus }, err, result);
+        continue;
       }
       const lastOwner = await this.pushOwner(connection, adapter, link, ticket, result);
-      this.store.updateTicketLink(ticket.id, connection.id, { pushedEventIds: pushed, seenCommentIds: seen, lastStatus, lastOwner });
+      this.store.updateTicketLink(ticket.id, connection.id, { pushedEventIds: pushed, seenCommentIds: seen, lastStatus, lastOwner, pushAttempts: 0 });
       if (connection.options.timeEntries && connection.options.timeEntries !== "off" && adapter.logTime) {
         await this.logTime(connection, adapter, { ...link, pushed_event_ids: pushed, seen_comment_ids: seen, last_status: lastStatus }, ticket, result);
       }
+    }
+  }
+
+  /** Saves a part-finished push. After a few tries in a row the ticket waits until something on it changes. */
+  private pushFailed(
+    connection: PsaConnection,
+    link: TicketLink,
+    progress: { pushedEventIds: string[]; seenCommentIds: string[]; lastStatus: string },
+    err: unknown,
+    result: SyncResult,
+  ) {
+    const message = err instanceof Error ? err.message : String(err);
+    const attempts = link.push_attempts + 1;
+    const giveUp = attempts >= MAX_PUSH_ATTEMPTS;
+    this.store.updateTicketLink(link.ticket_id, connection.id, { ...progress, pushAttempts: giveUp ? 0 : attempts });
+    result.errors.push(`Updating #${link.external_number || link.external_id}${giveUp ? ` stopped after ${attempts} tries` : ""}: ${message}`);
+    if (giveUp) {
+      this.store.audit({ actor: connection.name, action: "psa.push_skipped", target: link.ticket_id, detail: { externalId: link.external_id, number: link.external_number, error: message } });
     }
   }
 

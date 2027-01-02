@@ -183,6 +183,16 @@ describe("end-user status page", () => {
     return { ...haley, org, ticket, sent, path: new URL(url).pathname };
   }
 
+  it("doesn't claim a technician has an escalated ticket until one does", async () => {
+    const { app, store, ticket, path } = await setup();
+    store.updateTicket(ticket.id, { status: "escalated", assignee: "unassigned" }, "haley");
+    expect((await app.inject({ method: "GET", url: path })).body).toContain("Waiting for a technician");
+    store.updateTicket(ticket.id, { assignee: "Jordan" }, "tech");
+    const taken = (await app.inject({ method: "GET", url: path })).body;
+    expect(taken).toContain("With a technician");
+    expect(taken).not.toContain("Jordan");
+  });
+
   it("shows status and the public conversation only, with escaping and private headers", async () => {
     const { app, store, ticket, path } = await setup();
     store.addTicketEvent(ticket.id, "reply", "haley", "I've restarted the print queue.");

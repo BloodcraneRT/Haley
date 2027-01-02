@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn, firstUserText } from "./helpers.js";
 
-async function setup(llm: ScriptedLlm, autonomy: "read_only" | "supervised" | "autonomous" = "supervised") {
+async function setup(llm: ScriptedLlm, autonomy: "read_only" | "supervised" | "autonomous" = "supervised", assurance: "none" | "email" = "none") {
   const haley = await makeApp(llm);
   const { store } = haley;
   const org = store.createOrg({ name: "Contoso", domain: "contoso.example", autonomy });
@@ -12,6 +12,7 @@ async function setup(llm: ScriptedLlm, autonomy: "read_only" | "supervised" | "a
     description: "Isaiah can't sign in",
     requesterName: "Grady Archie",
     requesterEmail: "grady.archie@contoso.example",
+    assurance,
   });
   return { ...haley, org, ticket };
 }
@@ -145,7 +146,7 @@ describe("agent runner", () => {
       ),
       turn(text("Done.")),
     );
-    const { agent, store, ticket } = await setup(llm, "autonomous");
+    const { agent, store, ticket } = await setup(llm, "autonomous", "email");
     const run = agent.startTicketRun(ticket.id, "tech");
     await agent.settled(run.id);
     const actions = store.listActions({ runId: run.id });
@@ -153,6 +154,14 @@ describe("agent runner", () => {
       ["m365_add_group_member", "failed"], // Alex is already in Sales in the sandbox
       ["m365_revoke_sessions", "pending_approval"],
     ]);
+  });
+
+  it("sends an unverified requester's routine change to a technician, even for autonomous organizations", async () => {
+    const llm = new ScriptedLlm(turn(toolUse("m365_add_group_member", { user: "alex.wilber@contoso.example", group: "Finance" })), turn(text("Waiting.")));
+    const { agent, store, ticket } = await setup(llm, "autonomous");
+    const run = agent.startTicketRun(ticket.id, "tech");
+    await agent.settled(run.id);
+    expect(store.listActions({ runId: run.id })).toMatchObject([{ tool: "m365_add_group_member", status: "pending_approval" }]);
   });
 
   it("feeds validation errors back instead of running the tool", async () => {

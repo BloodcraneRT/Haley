@@ -89,6 +89,7 @@ On first start, a Claude profile is created from `HALEY_MODEL`, `HALEY_EFFORT` a
 - **Replies:** PSA-originated tickets are answered through a channel adapter as public PSA comments. Dynamics and Autotask notes don't notify customers (nor do ConnectWise notes unless the MSP says its board emails contacts), so those replies are also emailed.
 - **Mirroring:** Haley's notes, actions and conversations from other channels go back upstream as internal comments. Tickets that start in Haley are created in the PSA.
 - **Loop prevention:** `ticket_links` tracks the comment ids Haley posted and the events already mirrored, so nothing echoes back.
+- **Failed pushes:** one ticket's failure doesn't hold up the rest. What didn't arrive is retried on the next syncs, up to five in a row.
 - **Owners (`psa/owners.ts`):** every adapter reads the ticket's owner (`ExternalTicket.owner`). It's matched to a directory technician by their saved PSA id, then email, then name, and the id is saved. A changed owner assigns the Haley ticket; the link's `last_owner` stops an unchanged owner from overwriting an assignment made in Haley. With the connection's `syncOwner` option, assignments go back through `setOwner`. Tickets closed in the PSA credit their assignee in dispatch.
 - **Working hours (`workingHours.ts`):** technicians' weekly hours in their own time zone (via `Intl`, no date library) and a last day away. Dispatch leaves out people who are off and never auto-assigns them.
 - **Technicians' time:** `listTimeEntries` lets the close check warn when no technician time is on a PSA-linked ticket. Haley's own entries are known by the ids kept on the link (`time_entry_ids`) or by her note. Advisory only: `require` mode doesn't enforce it, and a PSA failure is a hint.
@@ -103,7 +104,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 
 `scheduler.ts` runs on a 30-second tick and does three things:
 - **Recurring task runs** that technicians create (for example, a weekly security review).
-- **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's.
+- **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's. While the client is paused they stay due; if one can't start, it is retried hourly and the ticket says so once.
 - **SLA escalation.** Tickets past their resolution target are escalated to a technician once.
 
 ### Risk levels

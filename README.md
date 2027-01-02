@@ -40,7 +40,7 @@ A **Syncro webhook** makes changes sync within seconds. |
 |----------------|------|------|------|
 | **Read only**  | runs | blocked; Haley recommends it instead | blocked |
 | **Supervised** (default) | runs | needs approval | needs approval |
-| **Autonomous** | runs | runs | needs approval |
+| **Autonomous** | runs | runs once the requester is verified (email or better) | needs approval |
 | **Unattended** | runs | runs for the requester's own account or an authorized approver; access grants need an approver | runs for the requester's **own** account with Slack/Teams/chat identity (never email alone), within per-person limits |
 
 Protected accounts always need a technician, in every mode. The details are in [docs/TRUST_MODEL.md](docs/TRUST_MODEL.md).

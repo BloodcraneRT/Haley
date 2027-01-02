@@ -392,7 +392,7 @@ Approved by: (who at the client approved it)
 Until: (leave empty if permanent)
 
 Steps, in order:
-1. Find the user and the group. Shared mailbox access is granted through the mailbox's access group; if more than one group could be it, stop and list the candidates.
+1. Find the user and the group. Microsoft 365 distribution lists and mail-enabled security groups can only be changed in Exchange: if it is one, stop and tell the technician. Shared mailbox access is granted through the mailbox's access group; if more than one group could be it, stop and list the candidates.
 2. If the user is already a member, change nothing and say so.
 3. ${CONFIRM}
 4. Add them.
@@ -417,7 +417,7 @@ Remove from: (group or shared mailbox name or email, or "all groups granting acc
 Requested by:
 
 Steps, in order:
-1. Look up the user's current groups and find the ones to remove. If a name matches more than one group, stop and list them.
+1. Look up the user's current groups and find the ones to remove. If a name matches more than one group, stop and list them. Microsoft 365 distribution lists and mail-enabled security groups can only be changed in Exchange: list those for the technician instead.
 2. If they aren't a member, change nothing and say so.
 3. ${CONFIRM}
 4. Remove them.

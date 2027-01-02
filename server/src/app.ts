@@ -317,7 +317,10 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   const expectedToken = Buffer.from(`Bearer ${config.apiToken}`);
   app.addHook("onRequest", async (req, reply) => {
-    if (!config.apiToken || !req.url.startsWith("/api/") || req.url === "/api/health") return;
+    // Decide on the route that will run: the router decodes the path, so the raw URL can be spelled differently.
+    const route = req.routeOptions.url ?? "";
+    const isApi = route.startsWith("/api/") || req.url.startsWith("/api/");
+    if (!config.apiToken || !isApi || route === "/api/health") return;
     const got = Buffer.from(req.headers.authorization ?? "");
     if (got.length !== expectedToken.length || !timingSafeEqual(got, expectedToken)) {
       return reply.status(401).send({ error: "Unauthorized" });

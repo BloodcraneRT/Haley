@@ -38,6 +38,45 @@ describe("scheduled task overlap", () => {
     } finally { await app.close(); }
   });
 
+  it("keeps a one-time follow-up due while the client is paused, then runs it once", async () => {
+    const { app, store, agent, scheduler } = await makeApp(new ScriptedLlm(turn(text("Access removed."))));
+    try {
+      const org = store.createOrg({ name: "Acme", settings: { paused: true } });
+      const ticket = store.createTicket({ orgId: org.id, title: "Temporary access" });
+      const now = Date.now();
+      const schedule = store.createSchedule({ orgId: org.id, ticketId: ticket.id, title: "Remove access", instruction: "Remove it", cadence: "once", nextRunAt: new Date(now - 1000).toISOString(), createdBy: "haley" });
+      expect((await scheduler.tick(now)).started).toHaveLength(0);
+      expect(store.getSchedule(schedule.id)).toMatchObject({ enabled: true, next_run_at: schedule.next_run_at });
+      store.updateOrg(org.id, { settings: { paused: false } });
+      const { started } = await scheduler.tick(now + 1000);
+      expect(started).toHaveLength(1);
+      await agent.settled(started[0].runId);
+      expect(store.getSchedule(schedule.id)!.enabled).toBe(false);
+    } finally { await app.close(); }
+  });
+
+  it("retries a one-time follow-up that couldn't start and says so on the ticket once", async () => {
+    const { app, store, agent, scheduler } = await makeApp(new ScriptedLlm(turn(text("Done."))));
+    try {
+      const org = store.createOrg({ name: "Acme" });
+      const ticket = store.createTicket({ orgId: org.id, title: "Temporary access" });
+      const now = Date.now();
+      const schedule = store.createSchedule({ orgId: org.id, ticketId: ticket.id, title: "Remove access", instruction: "Remove it", cadence: "once", nextRunAt: new Date(now - 1000).toISOString(), createdBy: "haley" });
+      const start = agent.startTicketRun.bind(agent);
+      agent.startTicketRun = () => { throw new Error("No model configured."); };
+      await scheduler.tick(now);
+      await scheduler.tick(now + 60_000); // not due again yet
+      await scheduler.tick(now + 3_700_000);
+      expect(store.getSchedule(schedule.id)!.enabled).toBe(true);
+      expect(store.listTicketEvents(ticket.id).filter((e) => e.meta.scheduleFailed)).toHaveLength(1);
+      agent.startTicketRun = start;
+      const { started } = await scheduler.tick(now + 7_400_000);
+      expect(started).toHaveLength(1);
+      await agent.settled(started[0].runId);
+      expect(store.getSchedule(schedule.id)!.enabled).toBe(false);
+    } finally { await app.close(); }
+  });
+
   it("blocks another scheduled or manual launch while the previous task's model call is running", async () => {
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });

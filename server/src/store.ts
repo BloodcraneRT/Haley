@@ -1782,6 +1782,7 @@ export class Store {
       timeEntryIds?: string[];
       lastOwner?: string;
       seenAttachmentIds?: string[];
+      pushAttempts?: number;
     },
   ): void {
     const link = this.getTicketLink(ticketId, connectionId);
@@ -1789,7 +1790,7 @@ export class Store {
     this.db
       .prepare(
         `UPDATE ticket_links SET seen_comment_ids = ?, pushed_event_ids = ?, last_status = ?, logged_time = ?, time_entry_ids = ?, last_owner = ?,
-           seen_attachment_ids = ? WHERE ticket_id = ? AND connection_id = ?`,
+           seen_attachment_ids = ?, push_attempts = ? WHERE ticket_id = ? AND connection_id = ?`,
       )
       .run(
         json(patch.seenCommentIds ?? link.seen_comment_ids),
@@ -1799,6 +1800,7 @@ export class Store {
         json(patch.timeEntryIds ?? link.time_entry_ids),
         patch.lastOwner ?? link.last_owner,
         json(patch.seenAttachmentIds ?? link.seen_attachment_ids),
+        patch.pushAttempts ?? link.push_attempts,
         ticketId,
         connectionId,
       );
