@@ -702,6 +702,16 @@ export class AgentService {
         pending.results[call.id] = { content: `Not run: ${missing.join(", ")} wasn't created, so this could change someone else's account. Look at why first.`, is_error: true };
         continue;
       }
+      const later = tool.creates || !(tool.risk === "write" || tool.risk === "destructive") ? [] : calls.slice(calls.indexOf(call) + 1).flatMap((c) => {
+        const t = tools.get(c.name);
+        const input = t?.creates && t.input.safeParse(c.input);
+        return input?.success ? [t!.creates!(input.data).toLowerCase()] : [];
+      });
+      const early = targetsOf(parsed.data).filter((t) => later.includes(t));
+      if (early.length) {
+        pending.results[call.id] = { content: `Not run: you're creating ${early.join(", ")} later in the same response, so this could change someone else's account. Create it first, then call this again.`, is_error: true };
+        continue;
+      }
       const until = tool.timed && (parsed.data as { until?: string }).until;
       const badDate = until ? endDateProblem(until) : null;
       if (badDate) {

@@ -182,6 +182,7 @@ it("never changes whoever already has a new account's address", async () => {
     [[waits, allow], [turn(create(), add())], ["pending_approval", "pending_approval"]],
     // Making it runs by itself and fails.
     [[], [turn(create(), add()), turn(text("Done."))], ["failed"]],
+    [[], [turn(add(), create()), turn(text("Done."))], ["failed"]],
   ] as const) {
     const { app, store, agent } = await makeApp(new ScriptedLlm(...steps, turn(text("Done."))), { groupApprovals: true });
     await app.inject({ method: "POST", url: "/api/demo" });
