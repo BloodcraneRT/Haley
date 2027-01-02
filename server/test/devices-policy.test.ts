@@ -29,6 +29,13 @@ const ctx = (over: Partial<Parameters<typeof applyRules>[2]> = {}) => ({
 });
 
 describe("client policy rules", () => {
+  it("never lets an allow rule past the hourly limit", () => {
+    const rules = [{ id: "r", name: "Sync", enabled: true, tools: ["m365_sync_device"], risks: [], targets: [], departments: [], requesters: [], effect: "allow" as const, approvers: [], minAssurance: "chat" as const }];
+    const base = { outcome: "approve" as const, code: "supervised" as const, reason: "Supervised." };
+    expect(applyRules(base, rules, ctx())).toMatchObject({ outcome: "run" });
+    expect(applyRules(base, rules, ctx({ limitReached: 1 }))).toMatchObject({ outcome: "approve", code: "rate_limit", reason: expect.stringContaining("Hourly limit of 1") });
+  });
+
   it("matches tool globs and account patterns", () => {
     expect(toolMatches("m365_*_device", "m365_wipe_device")).toBe(true);
     expect(toolMatches("m365_*_device", "m365_get_bitlocker_key")).toBe(false);

@@ -228,6 +228,8 @@ export interface RuleSuggestion {
   why: string;
   ticket_id: string | null;
   run_id: string | null;
+  /** The change whose track record led to it; null when it came from technicians' feedback. */
+  record_tool: string | null;
   status: "pending" | "accepted" | "dismissed";
   decided_by: string | null;
   created_at: string;
@@ -381,6 +383,40 @@ export interface FixCheck {
   settled_at: string | null;
   /** When a live run saw the outcome or a person was brought in; null while nobody has acted on it. */
   reported_at: string | null;
+}
+
+export const REVIEW_REASONS = ["wrong_fix", "not_fixed", "bad_reply", "not_allowed", "other"] as const;
+export type ReviewReason = (typeof REVIEW_REASONS)[number];
+
+/** A ticket Haley resolved alone that was picked for a technician to check. */
+export interface TicketReview {
+  id: string;
+  org_id: string;
+  ticket_id: string;
+  resolved_at: string;
+  /** Null until someone checked it. */
+  verdict: "right" | "not_right" | null;
+  reason: ReviewReason | null;
+  note: string;
+  reviewer: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+/** How one kind of change went for a client. */
+export interface ToolRecord {
+  tool: string;
+  approved: number;
+  /** Rejected, or sent back for changes. */
+  turnedDown: number;
+  automatic: number;
+  failed: number;
+  /** Ran, but the outcome check said it didn't work. */
+  didNotHold: number;
+  /** Runs with an approved one. */
+  approvedRuns: number;
+  /** Was part of a sampled ticket that wasn't right. */
+  inBadReview: number;
 }
 
 export interface KbArticle {
@@ -585,6 +621,8 @@ export interface HelpdeskSettings {
   autoAssignOnEscalation: "off" | "suggested";
   /** Attachments are deleted this many days after they arrive (0 keeps them). */
   attachmentRetentionDays: number;
+  /** Share of the tickets Haley resolved alone that a technician checks afterwards (0 for none). */
+  reviewPercent: number;
 }
 
 export const DEFAULT_HELPDESK_SETTINGS: HelpdeskSettings = {
@@ -593,6 +631,7 @@ export const DEFAULT_HELPDESK_SETTINGS: HelpdeskSettings = {
   sentimentModelCheck: false,
   autoAssignOnEscalation: "off",
   attachmentRetentionDays: 180,
+  reviewPercent: 5,
 };
 
 /** What a model call was for, for billing and reporting. */

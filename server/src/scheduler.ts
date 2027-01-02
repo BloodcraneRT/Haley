@@ -1,3 +1,4 @@
+import { pickForReview } from "./reviews.js";
 import { expireConfirmations } from "./confirmations.js";
 import type { AccessGrants } from "./accessGrants.js";
 import type { FixChecks } from "./fixChecks.js";
@@ -73,6 +74,7 @@ export class Scheduler {
       result.escalated.push(...expireConfirmations(this.store, nowMs));
       this.reminders?.remind(nowMs);
       this.closeUnconfirmed(nowMs, result);
+      pickForReview(this.store, nowMs);
       // Attachment retention (a cheap delete; 0 keeps them forever).
       const keepDays = this.store.getHelpdeskSettings().attachmentRetentionDays;
       if (keepDays > 0) this.store.purgeAttachmentsBefore(new Date(nowMs - keepDays * 86_400_000).toISOString());

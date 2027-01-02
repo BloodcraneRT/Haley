@@ -72,6 +72,8 @@ import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
 import { AccessGrants } from "./accessGrants.js";
 import { registerAccessGrants } from "./routes/accessGrants.js";
+import { noLongerClean } from "./trackRecord.js";
+import { registerReviews } from "./routes/reviews.js";
 import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
@@ -173,6 +175,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     // Saved replies, contracts and appointments from the client's PSA (defined below; only called later).
     ...psaConnectorsFor(store, orgId, (connection) => psa.adapterFor(connection)),
   ];
+  const toolsFor = (orgId: string) => new Map(connectorsFor(orgId).flatMap((c) => c.tools.map((t) => [t.name, t] as const)));
 
   // End-user channels. Each is enabled by its own secrets; the simulator-backed chat adapter is always on.
   const ch = config.channels;
@@ -738,6 +741,13 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     });
 
   registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
+  registerReviews(app, {
+    store,
+    actor,
+    toolsFor,
+    learn: (ticketId, who) => lessons.reviewed(ticketId, who),
+    fail: (status, message) => new HttpError(status, message),
+  });
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });
 
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */
@@ -867,6 +877,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const { rule } = body(z.object({ rule: policyRuleInput.optional() }), req);
     const org = store.getOrg(suggestion.org_id);
     if (!org) throw notFound("Organization");
+    const problem = suggestion.status === "pending" && suggestion.record_tool ? noLongerClean(store, org, toolsFor(org.id), suggestion.record_tool) : null;
+    if (problem) throw new HttpError(409, `The track record no longer supports this rule. ${problem} Dismiss it, or add a rule yourself.`);
     if (!store.decideRuleSuggestion(suggestion.id, "accepted", actor(req))) throw new HttpError(409, "This suggestion was already decided.");
     const added = { ...(rule ?? suggestion.rule), id: `rule_${randomUUID().slice(0, 8)}` };
     store.updateOrg(org.id, { settings: { policyRules: [...org.settings.policyRules, added as never] } });
@@ -1520,6 +1532,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       sentimentModelCheck: z.boolean(),
       autoAssignOnEscalation: z.enum(["off", "suggested"]),
       attachmentRetentionDays: z.number().int().min(0).max(3650),
+      reviewPercent: z.number().int().min(0).max(100),
     })
     .partial();
 

@@ -508,6 +508,8 @@ export interface ClientReport {
     byTool: CountRow[];
   };
   knowledge: { articlesWrittenByHaley: number; articlesTotal: number };
+  /** Of the tickets Haley resolved alone, those a technician checked in this period. */
+  reviews?: { checked: number; right: number };
   timeSaved: { hours: number; recipeRuns?: number; assumptions: string };
 }
 
@@ -980,6 +982,7 @@ export interface RuleSuggestion {
   why: string;
   ticket_id: string | null;
   run_id: string | null;
+  record_tool?: string | null;
   status: "pending" | "accepted" | "dismissed";
   decided_by: string | null;
   created_at: string;
@@ -1445,6 +1448,37 @@ export interface HelpdeskSettings {
   qaModelCheck: boolean;
   sentimentModelCheck: boolean;
   autoAssignOnEscalation: "off" | "suggested";
+  /** Share of the tickets Haley resolved alone that a technician checks afterwards (0 for none). */
+  reviewPercent: number;
+}
+
+/** server/src/types.ts ReviewReason */
+export type ReviewReason = "wrong_fix" | "not_fixed" | "bad_reply" | "not_allowed" | "other";
+
+/** server/src/routes/reviews.ts: a ticket waiting to be checked. */
+export interface TicketReview {
+  id: string;
+  org_id: string;
+  org_name: string;
+  ticket_id: string;
+  resolved_at: string;
+  ticket: { id: string; number: number; title: string };
+}
+
+/** server/src/trackRecord.ts */
+export interface TrackRecord {
+  days: number;
+  reviews: { checked: number; right: number };
+  tools: Array<{
+    tool: string;
+    approved: number;
+    turnedDown: number;
+    automatic: number;
+    failed: number;
+    didNotHold: number;
+    /** Its record is clean enough to propose letting it run without approval. */
+    suggest: boolean;
+  }>;
 }
 
 export interface ArticleInput {
@@ -1514,6 +1548,10 @@ export const api = {
   helpdeskSettings: () => get<HelpdeskSettings>("/api/helpdesk/settings"),
   updateHelpdeskSettings: (input: Partial<HelpdeskSettings>) => patch<HelpdeskSettings>("/api/helpdesk/settings", input),
   suggestLesson: (ticketId: string) => post<LessonResult>(`/api/tickets/${enc(ticketId)}/lesson`),
+  reviews: () => get<TicketReview[]>("/api/reviews"),
+  decideReview: (id: string, input: { verdict: "right" } | { verdict: "not_right"; reason: ReviewReason; note: string }) => post<unknown>(`/api/reviews/${enc(id)}`, input),
+  trackRecord: (orgId: string) => get<TrackRecord>(`/api/orgs/${enc(orgId)}/track-record`),
+  suggestFromRecord: (orgId: string, tool: string) => post<RuleSuggestion>(`/api/orgs/${enc(orgId)}/track-record/suggest`, { tool }),
   ruleSuggestions: (orgId: string) => get<RuleSuggestion[]>(`/api/orgs/${enc(orgId)}/rule-suggestions`),
   acceptRuleSuggestion: (id: string, rule?: PolicyRuleInput) => post<{ rule: PolicyRule }>(`/api/rule-suggestions/${enc(id)}/accept`, rule ? { rule } : {}),
   dismissRuleSuggestion: (id: string) => post<{ ok: true }>(`/api/rule-suggestions/${enc(id)}/dismiss`),

@@ -247,6 +247,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       description: "Ask an Intune device to check in now so new policies, apps and compliance results apply without waiting.",
       input: z.object({ device }),
       risk: "write",
+      routine: true,
       resolveTargets: ownerOf,
       describe: (i) => `Sync Intune device ${i.device}`,
       verify: syncVerify(api),

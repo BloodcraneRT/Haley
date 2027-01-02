@@ -8,7 +8,7 @@ import { PageHeader } from "../components/PageHeader";
 import { AutonomyPill, ChannelIcon } from "../components/Pill";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
-import { AUTONOMY_META, CHANNEL_META, formatMinutes, formatNumber, formatPercent, humanize, PRIORITY_META } from "../lib/format";
+import { AUTONOMY_META, CHANNEL_META, formatMinutes, formatNumber, formatPercent, humanize, humanizeTool, PRIORITY_META } from "../lib/format";
 
 const PERIODS = [30, 90, 180, 365] as const;
 const periodLabel = (d: number) => (d === 365 ? "12 months" : d === 180 ? "6 months" : `${d} days`);
@@ -139,6 +139,9 @@ function ReportBody({ report: r, loading }: { report: ClientReport; loading: boo
               hint={`${formatNumber(t.confirmedByRequester)} of ${formatNumber(t.resolvedByHaleyAlone)} tickets Haley resolved alone`}
             />
           )}
+          {r.reviews !== undefined && r.reviews.checked > 0 && (
+            <HeroStat label="Checked and right" value={formatPercent((r.reviews.right / r.reviews.checked) * 100)} hint={`${formatNumber(r.reviews.right)} of ${formatNumber(r.reviews.checked)} sampled tickets, checked by a technician`} />
+          )}
           <HeroStat label="Changes made automatically" value={formatNumber(r.changes.automatic)} hint={`of ${formatNumber(r.changes.executed)} changes to your systems`} />
         </div>
       </section>
@@ -232,13 +235,6 @@ function complianceTone(pct: number | null): "green" | "amber" | "red" | undefin
 const PRIORITY_ORDER: TicketPriority[] = ["urgent", "high", "normal", "low"];
 function sortPriority(rows: CountRow[]) {
   return [...rows].sort((a, b) => PRIORITY_ORDER.indexOf(a.name as TicketPriority) - PRIORITY_ORDER.indexOf(b.name as TicketPriority));
-}
-
-/** m365_reset_password -> "Reset password (M365)" */
-function humanizeTool(name: string) {
-  const m = /^(m365|gws|google)_(.+)$/.exec(name);
-  if (!m) return humanize(name);
-  return `${humanize(m[2])} (${m[1] === "m365" ? "M365" : "Google"})`;
 }
 
 function HeroStat({ label, value, hint }: { label: string; value: string; hint: string }) {

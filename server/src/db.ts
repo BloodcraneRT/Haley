@@ -503,6 +503,22 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX idx_access_grants_state ON access_grants(state, ends_at);
    CREATE INDEX idx_access_grants_ticket ON access_grants(ticket_id);`,
+  // 30: a sample of the tickets Haley resolved alone, for a technician to check afterwards
+  `CREATE TABLE ticket_reviews (
+     id TEXT PRIMARY KEY,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+     resolved_at TEXT NOT NULL,
+     verdict TEXT,
+     reason TEXT,
+     note TEXT NOT NULL DEFAULT '',
+     reviewer TEXT,
+     reviewed_at TEXT,
+     created_at TEXT NOT NULL,
+     UNIQUE (ticket_id, resolved_at)
+   );
+   CREATE INDEX idx_ticket_reviews_open ON ticket_reviews(verdict, created_at);
+   ALTER TABLE rule_suggestions ADD COLUMN record_tool TEXT;`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

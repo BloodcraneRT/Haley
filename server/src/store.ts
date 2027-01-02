@@ -52,6 +52,9 @@ import {
   type ApprovalSettings,
   type BillingSettings,
   type HelpdeskSettings,
+  type ReviewReason,
+  type TicketReview,
+  type ToolRecord,
   type UsagePurpose,
   SYSTEM_ACTORS,
   ALERT_PROVIDERS,
@@ -1015,8 +1018,10 @@ export class Store {
         MAX(CASE WHEN json_extract(e.meta, '$.fromTechnician') = 1 OR (e.author NOT IN ('haley', 'system') AND (
           (e.kind IN ('comment', 'reply') AND e.author <> t.requester_name
             AND json_extract(e.meta, '$.channel') IS NULL AND COALESCE(json_extract(e.meta, '$.auto'), 0) = 0)
-          OR e.kind IN ('status_change', 'field_change', 'agent_note')
-          OR (e.kind = 'action' AND json_extract(e.meta, '$.decision') IN ('approved', 'rejected'))
+          OR e.kind = 'agent_note'
+          -- The requester closes it themselves when they confirm the fix on the status page.
+          OR (e.kind IN ('status_change', 'field_change') AND e.author NOT IN (t.requester_name, t.requester_email, 'Requester'))
+          OR (e.kind = 'action' AND json_extract(e.meta, '$.decision') IN ('approved', 'rejected', 'changes_requested'))
         )) THEN 1 ELSE 0 END) AS technician_touched
       FROM ticket_events e JOIN tickets t ON t.id = e.ticket_id
       WHERE t.org_id = ? GROUP BY e.ticket_id
@@ -1026,6 +1031,90 @@ export class Store {
       escalated: Boolean(r.escalated),
       technicianTouched: Boolean(r.technician_touched),
     }]));
+  }
+
+  // ------------------------------------------------------------- reviews
+
+  /** Real tickets resolved in (after, upTo], oldest first. */
+  ticketsResolvedBetween(after: string, upTo: string): Ticket[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM tickets WHERE resolved_at > ? AND resolved_at <= ? AND status IN ('resolved', 'closed')
+         AND COALESCE(json_extract(channel_ref, '$.simulated'), '') <> '1' ORDER BY resolved_at`,
+      )
+      .all(after, upTo) as Row[];
+    return rows.map((r) => this.getTicket(r.id as string)!);
+  }
+
+  /** Up to when resolved tickets were considered for review; null when it isn't running. */
+  getReviewCursor(): string | null {
+    const row = this.db.prepare("SELECT value FROM workspace_settings WHERE key = 'review_cursor'").get() as Row | undefined;
+    return parse<string | null>(row?.value, null);
+  }
+
+  setReviewCursor(at: string | null): void {
+    this.db.prepare("INSERT INTO workspace_settings (key, value) VALUES ('review_cursor', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(json(at));
+  }
+
+  addTicketReview(ticket: Ticket): void {
+    this.db
+      .prepare("INSERT OR IGNORE INTO ticket_reviews (id, org_id, ticket_id, resolved_at, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(newId("rev"), ticket.org_id, ticket.id, ticket.resolved_at, now());
+  }
+
+  getTicketReview(id: string): TicketReview | null {
+    return (this.db.prepare("SELECT * FROM ticket_reviews WHERE id = ?").get(id) as unknown as TicketReview | undefined) ?? null;
+  }
+
+  /** `open`: still to check. One whose ticket was reopened no longer is. */
+  listTicketReviews(filter: { ticketId?: string; open?: boolean } = {}): TicketReview[] {
+    return this.db
+      .prepare(`SELECT * FROM ticket_reviews WHERE (? IS NULL OR ticket_id = ?) ${filter.open ? "AND verdict IS NULL AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = ticket_id AND t.resolved_at = ticket_reviews.resolved_at)" : ""} ORDER BY created_at`)
+      .all(filter.ticketId ?? null, filter.ticketId ?? null) as unknown as TicketReview[];
+  }
+
+  /** False when someone else gave a verdict first. */
+  decideTicketReview(id: string, input: { verdict: "right" | "not_right"; reason: ReviewReason | null; note: string; reviewer: string }): boolean {
+    return (
+      this.db
+        .prepare("UPDATE ticket_reviews SET verdict = ?, reason = ?, note = ?, reviewer = ?, reviewed_at = ? WHERE id = ? AND verdict IS NULL")
+        .run(input.verdict, input.reason, input.note, input.reviewer, now(), id).changes > 0
+    );
+  }
+
+  /** Verdicts given in the period, for one client. */
+  countTicketReviews(orgId: string, from: string, to: string): { checked: number; right: number } {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS checked, COALESCE(SUM(verdict = 'right'), 0) AS good FROM ticket_reviews WHERE org_id = ? AND verdict IS NOT NULL AND reviewed_at >= ? AND reviewed_at <= ?")
+      .get(orgId, from, to) as Row;
+    return { checked: Number(row.checked), right: Number(row.good) };
+  }
+
+  /** What became of each kind of change since then, on live runs. */
+  toolRecords(orgId: string, since: string): ToolRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.tool,
+           SUM(a.decided_by IS NOT NULL AND a.decided_by <> 'system' AND a.status IN ('approved', 'executed', 'failed')) AS approved,
+           SUM(a.decided_by IS NOT NULL AND a.decided_by <> 'system' AND a.status IN ('rejected', 'changes_requested')) AS turnedDown,
+           SUM(a.decided_by IS NULL AND a.status = 'executed') AS automatic,
+           SUM(a.status = 'failed') AS failed,
+           SUM(COALESCE(f.state = 'failed', 0)) AS didNotHold,
+           COUNT(DISTINCT CASE WHEN a.decided_by IS NOT NULL AND a.decided_by <> 'system' AND a.status = 'executed' THEN a.run_id END) AS approvedRuns,
+           SUM(a.status = 'executed' AND EXISTS (SELECT 1 FROM ticket_reviews v WHERE v.ticket_id = r.ticket_id AND v.verdict = 'not_right')) AS inBadReview
+         FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN fix_checks f ON f.action_id = a.id LEFT JOIN tickets t ON t.id = r.ticket_id
+         WHERE a.org_id = ? AND a.created_at >= ? AND a.risk IN ('write', 'destructive') AND r.mode = 'live'
+           AND COALESCE(json_extract(t.channel_ref, '$.simulated'), '') <> '1'
+         GROUP BY a.tool ORDER BY COUNT(*) DESC, a.tool`,
+      )
+      .all(orgId, since) as Row[];
+    const n = (v: unknown) => Number(v ?? 0);
+    return rows
+      .map((r) => ({
+        tool: r.tool as string, approved: n(r.approved), turnedDown: n(r.turnedDown), automatic: n(r.automatic), failed: n(r.failed),
+        didNotHold: n(r.didNotHold), approvedRuns: n(r.approvedRuns), inBadReview: n(r.inBadReview),
+      }))
+      .filter((r) => r.approved + r.turnedDown + r.automatic + r.failed > 0);
   }
 
   // ---------------------------------------------------------------- runs
@@ -1660,11 +1749,11 @@ export class Store {
     return (this.db.prepare("SELECT id, ticket_id, mode, text FROM assist_drafts WHERE id = ?").get(id) as { id: string; ticket_id: string; mode: string; text: string } | undefined) ?? null;
   }
 
-  createRuleSuggestion(input: { orgId: string; rule: RuleSuggestion["rule"]; why: string; ticketId: string | null; runId: string | null }): RuleSuggestion {
+  createRuleSuggestion(input: { orgId: string; rule: RuleSuggestion["rule"]; why: string; ticketId: string | null; runId: string | null; recordTool?: string }): RuleSuggestion {
     const id = newId("rsug");
     this.db
-      .prepare("INSERT INTO rule_suggestions (id, org_id, rule, why, ticket_id, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, input.orgId, json(input.rule), input.why, input.ticketId, input.runId, now());
+      .prepare("INSERT INTO rule_suggestions (id, org_id, rule, why, ticket_id, run_id, record_tool, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, input.orgId, json(input.rule), input.why, input.ticketId, input.runId, input.recordTool ?? null, now());
     return this.getRuleSuggestion(id)!;
   }
 
@@ -1676,6 +1765,14 @@ export class Store {
   listRuleSuggestions(orgId: string, status: RuleSuggestion["status"] = "pending"): RuleSuggestion[] {
     const rows = this.db.prepare("SELECT id FROM rule_suggestions WHERE org_id = ? AND status = ? ORDER BY created_at DESC").all(orgId, status) as Row[];
     return rows.map((r) => this.getRuleSuggestion(r.id as string)!);
+  }
+
+  /** Changes whose track record led to a suggestion that waits, or that someone dismissed since then. */
+  suggestedFromRecord(orgId: string, since: string): string[] {
+    const rows = this.db
+      .prepare("SELECT record_tool FROM rule_suggestions WHERE org_id = ? AND record_tool IS NOT NULL AND (status = 'pending' OR (status = 'dismissed' AND created_at >= ?))")
+      .all(orgId, since) as Row[];
+    return rows.map((r) => r.record_tool as string);
   }
 
   decideRuleSuggestion(id: string, status: "accepted" | "dismissed", decidedBy: string): boolean {

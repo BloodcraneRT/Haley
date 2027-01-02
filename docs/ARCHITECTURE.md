@@ -120,6 +120,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 - **Recurring task runs** that technicians create (for example, a weekly security review).
 - **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's. While the client is paused they stay due; if one can't start, it is retried hourly and the ticket says so once. After 24 tries it stops and the ticket is escalated.
 - **Access that ends** (`accessGrants.ts`). A tool that gives access can declare `timed`, which adds an optional end date (`until`). The runner records the grant around the call, and the scheduler takes it back with no model involved. See `docs/specs/TEMPORARY_ACCESS.md`.
+- **Sampled review** (`reviews.ts`). A share of the tickets Haley resolved alone goes on a list for a technician to check (`ticket_reviews`, migration 30). `trackRecord.ts` adds up what technicians decided about each kind of change and may propose an "allow" rule. See `docs/specs/TRUST_SCORECARD.md`.
 - **Outcome checks.** See below.
 - **SLA escalation.** Tickets past their resolution target are escalated to a technician once.
 

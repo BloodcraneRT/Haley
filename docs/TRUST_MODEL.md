@@ -47,7 +47,7 @@ These rules hold in every mode:
 - **Protected accounts** (admins, executives, break-glass accounts; listed per client) always wait for a technician.
 - **Unverified requesters** never cause customer changes without a technician. Tickets imported from a PSA count as unverified unless the connection is set to trust its requesters at email level.
 - **Email alone never authorizes a security-sensitive change**, even from an authorized approver.
-- **Volume limits**: in unattended mode, at most N automatic changes per client per hour (default 20) and M security-sensitive self-service changes per person per day (default 3). Past either, requests fall back to approval.
+- **Volume limits**: in unattended mode, at most N automatic changes per client per hour (default 20) and M security-sensitive self-service changes per person per day (default 3). Past either, requests fall back to approval. In every mode, the hourly limit also holds for changes that an allow rule lets through.
 - **Kill switch**: pausing Haley for a client stops new runs, stops in-flight runs before their next step, and routes every new message to technicians.
 - **Monitoring-alert tickets** have no requester, so there's no identity to verify and no "own account" to act on.
   - Only Haley's own alert intake (Syncro, NinjaOne, SentinelOne) creates them. It's opt-in per client, and no channel or API call can mark a ticket as one.
@@ -75,6 +75,8 @@ Each client can add its own rules on top of the matrix (**Policy rules** on the 
 An approve rule can also name **people at the client who must agree first**. The change is blocked until one of them says yes, through the link Haley emails them or by making the request themselves from a verified address. After that it still waits for a technician. A no blocks it. These rules count wherever they are in the list, so a broader rule above can't skip them, and a group or department that can't be looked up is treated as if it matched. On a ticket a technician opened themselves, the change waits for approval instead of being blocked. To go ahead without the person's answer, a technician makes the change themselves or an admin changes the rule.
 
 "Allow" never overrides protected accounts, unverified or email-only identity for security-sensitive changes, the hourly and per-person limits, a denied identity verification, or the hard rails below. Rules only apply to changes. Reads run without them, except private reads, which no rule can allow.
+
+The client's page also shows a **track record**: how often each kind of change was approved, turned down, failed or didn't hold in 90 days. On a supervised client, a technician can turn a clean record (at least 10 approvals over 5 runs, nothing turned down or failed, and no bad sampled review) into a suggested allow rule. It's offered only for the few changes marked as routine, such as syncing a device, and it does nothing until an admin adds it. The record is checked again at that moment.
 
 ## Hard rails
 

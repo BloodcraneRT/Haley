@@ -12,6 +12,7 @@ import { ConfirmModal, Modal } from "./Modal";
 import { ListEditor } from "./OrgSafety";
 import { Pill } from "./Pill";
 import { Switch } from "./Switch";
+import { TrackRecordCard } from "./TrackRecord";
 
 export const EFFECT_META: Record<PolicyEffect, { label: string; tone: Tone; help: string; icon: typeof Ban }> = {
   deny: { label: "Deny", tone: "red", help: "Blocked. Haley tells the requester she can't do it.", icon: Ban },
@@ -82,6 +83,8 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
   const [editing, setEditing] = useState<PolicyRule | "new" | null>(null);
   /** A suggestion from Haley being reviewed in the rule editor before it's added. */
   const [reviewing, setReviewing] = useState<RuleSuggestion | null>(null);
+  /** A suggestion that lets changes run unasked, waiting for a second look. */
+  const [loosening, setLoosening] = useState<RuleSuggestion | null>(null);
   const suggestions = usePoll(() => api.ruleSuggestions(org.id), [org.id]);
 
   const decideSuggestion = async (s: RuleSuggestion, accept: boolean) => {
@@ -158,7 +161,7 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
       </div>
       {(suggestions.data ?? []).length > 0 && (
         <div className="card rule-suggestions" aria-label="Rules suggested by Haley">
-          <h3 className="memory-heading">Suggested by Haley from technicians' feedback</h3>
+          <h3 className="memory-heading">Suggested from technicians' decisions and feedback</h3>
           <ul className="list">
             {suggestions.data!.map((s) => (
               <li key={s.id} className="memory-row">
@@ -183,7 +186,7 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
                   </p>
                 </div>
                 <div className="memory-actions">
-                  <Allow role="admin"><button className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => void decideSuggestion(s, true)}>
+                  <Allow role="admin"><button className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => (s.rule.effect === "allow" ? setLoosening(s) : void decideSuggestion(s, true))}>
                     Add rule
                   </button></Allow>
                   <Allow role="admin"><button
@@ -305,6 +308,7 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
           </Disclosure>
         </div>
       </div>
+      <TrackRecordCard orgId={org.id} version={`${org.autonomy}:${rules.map((r) => `${r.id}${r.enabled}`).join()}:${suggestions.data?.length ?? 0}`} onSuggested={() => void suggestions.reload()} />
 
       <RuleModal
         org={org}
@@ -341,6 +345,16 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
         onClose={() => setDeleting(null)}
       >
         Haley goes back to the autonomy level for changes this rule matched. Decisions already made aren't affected.
+      </ConfirmModal>
+      <ConfirmModal
+        open={loosening !== null}
+        title="Let this run without approval?"
+        confirmLabel="Add rule"
+        busy={busy !== null}
+        onConfirm={() => loosening && void decideSuggestion(loosening, true).then(() => setLoosening(null))}
+        onClose={() => setLoosening(null)}
+      >
+        "{loosening?.rule.name}" applies to {org.name} at once. Technicians won't be asked about changes it matches.
       </ConfirmModal>
     </section>
   );

@@ -59,12 +59,14 @@ describe("before you close", () => {
 
 describe("team settings", () => {
   it("saves each change straight away", async () => {
-    const settings: HelpdeskSettings = { qaBeforeClose: "warn", qaModelCheck: false, sentimentModelCheck: false, autoAssignOnEscalation: "off" };
+    const settings: HelpdeskSettings = { qaBeforeClose: "warn", qaModelCheck: false, sentimentModelCheck: false, autoAssignOnEscalation: "off", reviewPercent: 5 };
     vi.spyOn(api, "helpdeskSettings").mockResolvedValue(settings);
     const save = vi.spyOn(api, "updateHelpdeskSettings").mockResolvedValue({ ...settings, qaBeforeClose: "require" });
     const { node } = await renderView(() => <TeamSettingsCard />);
     await change(node.querySelector<HTMLSelectElement>("#ts-qa")!, "require");
     expect(save).toHaveBeenCalledWith({ qaBeforeClose: "require" });
+    await change(node.querySelector<HTMLSelectElement>("#ts-reviews")!, "10");
+    expect(save).toHaveBeenCalledWith({ reviewPercent: 10 });
     await act(async () => node.querySelector<HTMLButtonElement>("#ts-sentiment")!.click());
     expect(save).toHaveBeenCalledWith({ sentimentModelCheck: true });
   });
@@ -104,6 +106,11 @@ describe("rules suggested by Haley", () => {
     const buttonIn = (row: Element, label: string) => [...row.querySelectorAll("button")].find((b) => b.textContent === label)!;
     await act(async () => buttonIn(rows[0], "Add rule").click());
     expect(accept).toHaveBeenCalledWith("rsug_1");
+    await act(async () => buttonIn(rows[1], "Add rule").click());
+    expect(accept).toHaveBeenCalledTimes(1);
+    const ask = [...document.querySelectorAll("dialog")].find((d) => d.textContent!.includes("Let this run without approval?"))!;
+    await act(async () => buttonIn(ask, "Add rule").click());
+    expect(accept).toHaveBeenLastCalledWith("rsug_2");
     await act(async () => buttonIn(rows[1], "Dismiss").click());
     expect(dismiss).toHaveBeenCalledWith("rsug_2");
     await act(async () => buttonIn(rows[0], "Edit first").click());

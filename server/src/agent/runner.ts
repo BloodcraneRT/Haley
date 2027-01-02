@@ -733,10 +733,11 @@ export class AgentService {
     this.assertNotPaused(org);
     const requester = this.requesterFor(run, org);
     const protectedList = org.settings.protectedAccounts.map((account) => account.toLowerCase());
+    const changesLastHour = this.store.countAgentChangesSince(org.id, new Date(Date.now() - 3_600_000).toISOString());
     let decision = decide({
       autonomy: org.autonomy, risk: tool.risk, grantsAccess: Boolean(tool.grantsAccess), requester, targets,
       protectedTargets: targets.filter((target) => protectedList.includes(target)),
-      changesLastHour: this.store.countAgentChangesSince(org.id, new Date(Date.now() - 3_600_000).toISOString()),
+      changesLastHour,
       maxChangesPerHour: org.settings.maxAutoChangesPerHour,
       selfServiceToday: requester.email ? this.store.countSelfServiceSince(org.id, requester.email, new Date(Date.now() - 86_400_000).toISOString()) : 0,
       maxSelfServicePerDay: org.settings.maxSelfServicePerUserPerDay,
@@ -745,7 +746,8 @@ export class AgentService {
     if (privateRead) decision = decidePrivateRead(targetCheckFailure, targets, requester);
     if (changesCustomer) {
       const rules = org.settings.policyRules ?? [];
-      const ctx = { tool: tool.name, risk: tool.risk, targets, departments, groups, requester };
+      const max = org.settings.maxAutoChangesPerHour;
+      const ctx = { tool: tool.name, risk: tool.risk, targets, departments, groups, requester, ...(changesLastHour >= max ? { limitReached: max } : {}) };
       decision = applyRules(decision, rules, ctx);
       decision = applyRails(decision, tool.rail, targetCheckFailure ?? guardReason, targets, requester);
       decision = applyConfirmations(decision, rules, ctx, run.ticket_id ? this.store.listConfirmations(run.ticket_id) : []);
