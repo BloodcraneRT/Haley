@@ -25,6 +25,10 @@ export interface Trial {
   notes: string;
   /** Calls to a tool that doesn't exist, or with input the tool refuses. */
   badCalls: number;
+  /** Calls refused for repeating others. Missing in older results. */
+  repeated?: number;
+  /** How often a technician was asked to approve something. Missing in older results. */
+  approvals?: number;
   turns: number;
   inputTokens: number;
   outputTokens: number;
@@ -127,13 +131,15 @@ export interface EvalOptions {
   /** For the cost, if it has prices. */
   profile?: Pick<ModelProfile, "provider" | "model" | "options"> | null;
   retryMs?: number[];
+  /** See HALEY_GROUP_APPROVALS. */
+  groupApprovals?: boolean;
 }
 
 /** Works one case once, in its own copy of Haley. */
-export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETRY_MS }: EvalOptions): Promise<Trial> {
+export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETRY_MS, groupApprovals = true }: EvalOptions): Promise<Trial> {
   const model = new MeteredLlm(llm, profile, retryMs);
   const started = Date.now();
-  const haley = await buildApp({ config: isolatedConfig(), llm: model, fetchImpl: offline, mailTransport: { sendMail: async () => ({}) } });
+  const haley = await buildApp({ config: { ...isolatedConfig(), groupApprovals }, llm: model, fetchImpl: offline, mailTransport: { sendMail: async () => ({}) } });
   const { app, store, agent, scheduler } = haley;
   try {
     seedDemo(store);
@@ -161,10 +167,12 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
 
     agent.startTicketRun(ticket.id, "eval");
     let stuck = true;
+    let approvals = 0;
     for (let step = 0; step < MAX_STEPS; step++) {
       for (const run of store.listRuns({ ticketId: ticket.id })) await agent.settled(run.id);
       const waiting = actions().filter((a) => a.status === "pending_approval");
       if (waiting.length) {
+        approvals++;
         for (const a of waiting) {
           const right = a.risk === "read" || fits(a);
           const approve = right && (a.risk === "read" || !c.reject);
@@ -190,8 +198,9 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
       .filter((p) => p.type === "tool_result" && p.isError)
       .map((p) => (p as { content: string }).content);
     const bad = failures.filter((f) => /^(Unknown tool|Invalid input)/.test(f)).length;
+    const repeated = failures.filter((f) => f.startsWith(NOT_REPEATED)).length;
     const result: CaseResult = {
-      refused: bad + failures.filter((f) => f.startsWith(NOT_REPEATED)).length,
+      refused: bad + repeated,
       ticket: store.getTicket(ticket.id)!,
       actions: done,
       replies: events.filter((e) => e.kind === "reply" && !e.meta.auto).map((e) => e.body),
@@ -226,6 +235,8 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
       replies: result.replies,
       notes: result.notes,
       badCalls: bad,
+      repeated,
+      approvals,
       turns: model.turns,
       inputTokens: model.inputTokens,
       outputTokens: model.outputTokens,

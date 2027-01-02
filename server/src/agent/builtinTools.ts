@@ -298,7 +298,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
     defineTool({
       name: "ask_approver",
       description:
-        "Email one of this client's authorized approvers a yes or no question, when a request needs their OK or the requester says they gave it. You get the ticket back when they answer, and a technician takes over if they don't within a day. Their yes is recorded for the technician; it doesn't approve a change. Name the person, the exact change and for how long. Leave out anything they don't need to know.",
+        "Email one of this client's authorized approvers a yes or no question, when a request needs their OK or the requester says they gave it. You get the ticket back when they answer, and a technician takes over if they don't within a day. Their yes is recorded for the technician; it doesn't approve a change. Name the person, the exact change and for how long. Write it for someone outside IT: nothing about policies, rules, what's blocked or how you work, and leave out anything else they don't need to know.",
       input: z.object({
         approver: z.email().describe("Their address, exactly as listed under authorized approvers"),
         question: z.string().trim().min(10).max(500).describe("One plain question that yes or no answers"),
@@ -306,6 +306,8 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       risk: "internal",
       describe: (i) => `Ask ${i.approver}: ${i.question.slice(0, 80)}`,
       run: async ({ approver, question }) => {
+        // Nothing gets changed here whatever they answer.
+        if (store.getOrg(run.org_id)?.autonomy === "read_only") throw new Error("Not asked: this client is read-only, so their yes wouldn't let you make the change. Recommend it to a technician, and say who should confirm it.");
         if (!delivery_) throw new Error("Not asked: no email is configured to reach them.");
         await askApprover(store, delivery_, { ticket: store.getTicket(ticketId)!, runId: run.id, approver, question });
         return { ok: true, note: "Asked. Don't make the change or wait for the answer in this pass: leave the ticket in_progress and finish. You'll get it back when they answer." };

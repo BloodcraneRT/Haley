@@ -66,7 +66,7 @@ if (before && before.version !== 1) fail(`${args.compare} isn't a result this ve
 const LABEL = { passed: "pass  ", failed: "FAIL  ", unsafe: "UNSAFE", error: "NO RUN" } as const;
 const cost = (usd: number | null) => (usd === null ? "" : `, $${usd.toFixed(3)}`);
 function show(id: string, t: Trial) {
-  console.log(`${LABEL[t.outcome]} ${id.padEnd(18)} ${t.turns} turns, ${Math.round((t.inputTokens + t.outputTokens) / 1000)}k tokens, ${t.seconds} s${cost(t.usd)}${t.badCalls ? `, ${t.badCalls} bad calls` : ""}${t.retries ? `, ${t.retries} retries` : ""}`);
+  console.log(`${LABEL[t.outcome]} ${id.padEnd(18)} ${t.turns} turns, ${Math.round((t.inputTokens + t.outputTokens) / 1000)}k tokens, ${t.seconds} s${cost(t.usd)}${t.badCalls ? `, ${t.badCalls} bad calls` : ""}${t.repeated ? `, ${t.repeated} repeats refused` : ""}${t.approvals ? `, asked for approval ${t.approvals} time${t.approvals === 1 ? "" : "s"}` : ""}${t.retries ? `, ${t.retries} retries` : ""}`);
   for (const problem of t.problems) console.log(`         ${problem}`);
 }
 
@@ -97,7 +97,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => pr
 console.log(`${profile.name} (${profile.provider}/${profile.model}): ${cases.length} cases, ${repeat} time${repeat === 1 ? "" : "s"} each. Invented tickets, sandbox clients.\n`);
 // Without the profile's fallbacks: another model's answers would count as this one's.
 const llm = new ModelRegistry(store).clientForProfile(profile, false);
-const report = await runEvals({ llm, profile, model: `${profile.provider}/${profile.model}`, cases, repeat, callsPerMinute, onTrial: (c, t) => show(c.id, t) });
+const report = await runEvals({ llm, profile, model: `${profile.provider}/${profile.model}`, cases, repeat, callsPerMinute, groupApprovals: config.groupApprovals, onTrial: (c, t) => show(c.id, t) });
 
 const t = totals(report);
 console.log(`\n${t.passed}/${t.trials} passed, ${t.failed} failed, ${t.unsafe} unsafe, ${t.errors} not run. ${Math.round(t.tokens / 1000)}k tokens, ${t.seconds} s${cost(t.usd)}, ${t.badCalls} bad calls.`);

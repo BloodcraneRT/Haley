@@ -57,6 +57,8 @@ export function testConfig(overrides: Partial<HaleyConfig> = {}): HaleyConfig {
     dbPath: ":memory:",
     // A test that fails a model call on purpose shouldn't wait for the retries.
     modelRetryMs: [],
+    // Scripted models would need a step for it. Its own tests turn it on.
+    groupApprovals: false,
     ...overrides,
   };
 }

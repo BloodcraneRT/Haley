@@ -116,6 +116,8 @@ export interface PendingState {
   order: string[];
   /** Results already produced for auto-executed calls in the same turn. */
   results: Record<string, { content: string; is_error: boolean }>;
+  /** Actions proposed a turn earlier that wait with these (see docs/specs/GROUP_APPROVALS.md). Their results are kept by action id. */
+  earlier?: string[];
 }
 
 export interface TicketFilter {
