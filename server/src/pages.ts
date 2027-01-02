@@ -30,13 +30,13 @@ export const afterHours = (org: Org, nowMs = Date.now()): { plan: AfterHoursPlan
 
 /**
  * Technician ids in the order to ask them. With a rota, a night belongs to the week of its last evening, so nobody
- * changes over in the middle of a night or a weekend: one that ends on Monday morning is still last week's.
+ * changes over in the middle of a night or a weekend: one that ends on Monday morning is still last week's. A gap within one day, such as a lunch break, belongs to that day.
  */
 export function onCallOrder(plan: AfterHoursPlan, nowMs = Date.now()): string[] {
   const list = [...new Set(plan.onCall)];
   if (!plan.rota || !list.length) return list;
   const state = supportState(plan, nowMs);
-  const day = state.open || state.night === "none" ? Date.parse(localDate(nowMs, plan.hours.tz)) : Date.parse(state.night.slice(0, 10)) - DAY;
+  const day = Date.parse(state.open ? localDate(nowMs, plan.hours.tz) : state.day);
   const from = Date.parse(plan.rota.from);
   // Before the first week, it's as if that one had started.
   const week = Math.max(0, Math.floor((day - from) / (7 * DAY)));

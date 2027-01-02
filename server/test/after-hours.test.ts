@@ -78,6 +78,20 @@ describe("weekly turns", () => {
     expect([order(friday, "2031-01-17T04:00:00Z"), order(friday, "2031-01-18T04:00:00Z"), order(friday, "2031-01-20T04:00:00Z")]).toEqual(["abc", "bca", "bca"]);
   });
 
+  it("gives a gap within one day to that day's person", () => {
+    const rota = { from: "2031-01-06", cover: {} };
+    const split: AfterHoursPlan["hours"] = { ...WEEK, days: Object.fromEntries(Object.keys(WEEK.days).map((d) => [d, [["08:00", "12:00"], ["13:00", "18:00"]]])) };
+    const nights: AfterHoursPlan["hours"] = { ...WEEK, days: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, [["18:00", "08:00"]]])) };
+    // Monday the 13th, New York time: 07:30, 10:00, 12:30, 19:00.
+    const at = ["12:30", "15:00", "17:30"].map((t) => `2031-01-13T${t}:00Z`).concat("2031-01-14T00:00:00Z");
+    expect(at.map((t) => order({ ...plan(rota), hours: split }, t))).toEqual(["abc", "bca", "bca", "bca"]);
+    // Support works nights: Sunday 12:00 is last week's, Monday 12:00 is this week's.
+    expect(["2031-01-12T17:00:00Z", "2031-01-13T17:00:00Z"].map((t) => order({ ...plan(rota), hours: nights }, t))).toEqual(["abc", "bca"]);
+    // After a holiday on Sunday the gap began before Monday.
+    const sunday: AfterHoursPlan["hours"] = { ...WEEK, days: { sun: [["08:00", "23:59"]], mon: [["08:00", "18:00"]] } };
+    expect(order({ ...plan(rota), hours: sunday, holidays: ["2031-01-12"] }, "2031-01-13T12:30:00Z")).toBe("abc");
+  });
+
   it("lets someone cover a week, and keeps the others behind them", () => {
     const p = plan({ from: "2031-01-06", cover: { "2031-01-13": "x", "2031-01-20": "a", "2031-01-14": "y" } });
     expect(["2031-01-07", "2031-01-14", "2031-01-21"].map((d) => order(p, `${d}T04:00:00Z`))).toEqual(["abc", "xbca", "acb"]);

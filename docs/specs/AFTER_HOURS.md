@@ -54,7 +54,7 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 ## Weekly turns
 
 - The list of people stays the one under **On call**. In week 1 the first person is asked first, in week 2 the second, and so on. The others follow in the same order, so there's always a backup.
-- Weeks start on the weekday of the start day. A night belongs to the week of its last evening, so nobody changes over in the middle of a night or a weekend. With Monday as the start, the weekend stays with last week's person until support opens on Monday. A long holiday closure is one night, and goes to whoever has its last evening.
+- Weeks start on the weekday of the start day. A night belongs to the week of its last evening, so nobody changes over in the middle of a night or a weekend. With Monday as the start, the weekend stays with last week's person until support opens on Monday. A long holiday closure is one night, and goes to whoever has its last evening. When support closes and opens again on the same day, such as for lunch or with hours of 18:00 to 08:00, that gap belongs to that day.
 - **Cover:** for one week, someone else can be asked first, also someone who isn't on the list. The person whose week it was is still asked next.
 - Someone who's away or no longer active is skipped for the time being, and their place in the turns stays.
 - Adding, removing or moving people changes whose week it is. The client's page shows the next eight weeks, so that's visible before saving.

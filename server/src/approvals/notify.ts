@@ -63,6 +63,8 @@ export interface ApprovalChannel {
 export class DirectMessageUnavailable extends Error {}
 
 const MORNING_TICKETS = 10;
+/** A line break in a title would break its link, or add a made-up line to a list. */
+const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 const IDENTITY: Record<Assurance, string> = {
   none: "identity not verified",
@@ -330,8 +332,8 @@ export class ApprovalNotifier implements ApprovalEvents {
     const order = ["urgent", "high", "normal", "low"];
     const sorted = [...tickets].sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority) || a.created_at.localeCompare(b.created_at));
     const list: TicketList = {
-      title: `${org.name}: ${tickets.length === 1 ? "1 ticket waited" : `${tickets.length} tickets waited`} for support to open`,
-      tickets: sorted.slice(0, MORNING_TICKETS).map((t) => ({ number: t.number, title: t.title, priority: t.priority, url: this.link(`/tickets/${t.id}`) })),
+      title: `${oneLine(org.name)}: ${tickets.length === 1 ? "1 ticket waited" : `${tickets.length} tickets waited`} for support to open`,
+      tickets: sorted.slice(0, MORNING_TICKETS).map((t) => ({ number: t.number, title: oneLine(t.title), priority: t.priority, url: this.link(`/tickets/${t.id}`) })),
       more: Math.max(0, tickets.length - MORNING_TICKETS),
     };
     this.track(async () => {

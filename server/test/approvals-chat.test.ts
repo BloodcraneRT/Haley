@@ -322,13 +322,14 @@ describe("approval cards in Slack", () => {
 it("posts the morning list as one message, most urgent first, and mentions nobody", async () => {
   const h = await setup(new ScriptedLlm());
   const tickets = Array.from({ length: 12 }, (_, i) => {
-    const t = h.store.createTicket({ orgId: h.org.id, title: i === 11 ? "<!channel> Server & down" : `Ticket ${i}` });
+    const t = h.store.createTicket({ orgId: h.org.id, title: i === 11 ? "<!channel> Server\n& down" : `${"<".repeat(100)} ${i}` });
     return h.store.updateTicket(t.id, { priority: i === 11 ? "urgent" : "low" }, "haley")!;
   });
   h.approvalNotifier.postMorningList(h.org, tickets);
   await vi.waitFor(() => expect(h.net.calls.filter((c) => c.url.endsWith("chat.postMessage"))).toHaveLength(1));
   const sent = h.net.calls.findLast((c) => c.url.endsWith("chat.postMessage"))!.json();
-  const lines = sent.blocks[0].text.text.split("\n");
+  const lines: string[] = sent.blocks.map((b: { text: { text: string } }) => b.text.text);
+  expect(Math.max(...lines.map((l) => l.length))).toBeLessThan(3000);
   expect(sent.channel).toBe("C0APPROV");
   expect(lines[0]).toContain("Contoso: 12 tickets waited for support to open");
   expect(lines[1]).toBe(`• <${PUBLIC}/tickets/${tickets[11].id}|#${tickets[11].number} &lt;!channel&gt; Server &amp; down> (urgent)`);

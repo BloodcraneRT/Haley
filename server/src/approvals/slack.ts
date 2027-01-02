@@ -197,8 +197,9 @@ export class SlackApprovals implements ApprovalChannel {
       const name = `#${t.number} ${esc(clip(t.title, 80))}`;
       return `• ${t.url ? `<${t.url}|${name}>` : name} (${t.priority})`;
     };
-    const text = [`:sunrise: *${esc(list.title)}*`, ...list.tickets.map(line), ...(list.more ? [`and ${list.more} more`] : [])].join("\n");
-    await this.call("chat.postMessage", { channel, text: esc(list.title), blocks: [{ type: "section", text: { type: "mrkdwn", text } }], unfurl_links: false });
+    const lines = [`:sunrise: *${esc(list.title)}*`, ...list.tickets.map(line), ...(list.more ? [`and ${list.more} more`] : [])];
+    // A section each: Slack refuses one over 3,000 characters, and escaping can make a title five times as long.
+    await this.call("chat.postMessage", { channel, text: esc(list.title), blocks: lines.map((text) => ({ type: "section", text: { type: "mrkdwn", text } })), unfurl_links: false });
   }
 
   /** Posts a test message to a channel, for the settings page. */
