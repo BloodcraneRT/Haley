@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { LlmError } from "../src/ai/types.js";
 import { AgentService } from "../src/agent/runner.js";
 import { RunQueue } from "../src/agent/runQueue.js";
 import { loadConfig } from "../src/config.js";
+import { openDb } from "../src/db.js";
 import { withRetries } from "../src/connectors/http.js";
 import { defineTool, type HaleyTool } from "../src/connectors/types.js";
-import type { Store } from "../src/store.js";
+import { Store } from "../src/store.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const never = new Promise<never>(() => {});
@@ -234,6 +239,30 @@ describe("after a restart", () => {
         expect(store.getRun(run.id)).toMatchObject({ status: "completed", error: "" });
       } finally { await app.close(); }
     }
+  });
+
+  it("doesn't rerun a change an older version left without a result", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "haley-"));
+    const dbPath = join(dir, "haley.db");
+    const old = openDb(dbPath, 25);
+    const at = new Date().toISOString();
+    const call = JSON.stringify([{ role: "user", parts: [{ type: "text", text: "Work" }] }, { role: "assistant", parts: [{ type: "tool_call", id: "c1", name: "wipe", input: {} }] }]);
+    old.prepare("INSERT INTO orgs (id, name, created_at) VALUES ('o1', 'Contoso', ?)").run(at);
+    old.prepare("INSERT INTO runs (id, org_id, kind, title, instruction, status, messages, created_by, created_at, updated_at) VALUES ('r1', 'o1', 'task', 'Wipe', 'Wipe it', 'running', ?, 'Dana', ?, ?)").run(call, at, at);
+    old.prepare("INSERT INTO actions (id, run_id, org_id, tool_use_id, tool, input, risk, description, status, decided_by, decided_at, created_at) VALUES ('a1', 'r1', 'o1', 'c1', 'wipe', '{}', 'destructive', 'Wipe', 'approved', 'Dana', ?, ?)").run(at, at);
+    old.close();
+    const upgraded = openDb(dbPath);
+    try {
+      const store = new Store(upgraded, randomBytes(32));
+      let ran = 0;
+      const llm = new ScriptedLlm(turn(text("Checked.")));
+      const agent = agentWith(store, llm, [tool("wipe", "destructive", async () => { ran++; return {}; })]);
+      agent.recoverInterrupted();
+      await agent.settled("r1");
+      expect(ran).toBe(0);
+      expect(lastToolResults(llm.requests[0])[0].content).toContain("may or may not have happened");
+      expect(store.getRun("r1")!.status).toBe("completed");
+    } finally { upgraded.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("asks for an approval nobody was told about, without running the rest twice", async () => {

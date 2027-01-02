@@ -451,17 +451,20 @@ const MIGRATIONS: string[] = [
   // 25: actions whose results show someone's private details, which viewers don't see
   `ALTER TABLE actions ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
    UPDATE actions SET private = 1 WHERE tool IN ('m365_list_inbox_rules', 'm365_disable_inbox_rule', 'm365_delete_inbox_rule');`,
-  // 26: what a run was doing when the server stopped, and how often that happened to it
+  // 26: what a run was doing when the server stopped, and how often that happened to it. Nobody recorded whether steps
+  // already approved had started, so they count as started and are never run on a guess.
   `ALTER TABLE actions ADD COLUMN started_at TEXT;
+   UPDATE actions SET started_at = COALESCE(decided_at, created_at) WHERE status = 'approved';
    ALTER TABLE runs ADD COLUMN restarts INTEGER NOT NULL DEFAULT 0;`,
 ];
 
-export function openDb(path: string): Db {
+/** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */
+export function openDb(path: string, upTo = MIGRATIONS.length): Db {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
   const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
-  for (let i = version; i < MIGRATIONS.length; i++) {
+  for (let i = version; i < upTo; i++) {
     tx(db, () => {
       db.exec(MIGRATIONS[i]);
       db.exec(`PRAGMA user_version = ${i + 1}`);
