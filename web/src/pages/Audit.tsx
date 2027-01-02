@@ -152,7 +152,7 @@ export function AuditPage() {
                           <span className="row" style={{ gap: 6 }}>
                             <Avatar name={e.actor} />
                             <span className="truncate" style={{ maxWidth: 160 }}>
-                              {displayName(e.actor)}
+                              {e.actor === "scheduler" ? e.actor : displayName(e.actor)}
                             </span>
                           </span>
                         </td>

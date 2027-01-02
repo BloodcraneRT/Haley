@@ -166,6 +166,8 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
     tested.set(technician.id, Date.now());
     const ways = await sendPage(technician, "Haley: test", "This is a test from Haley. If this made a sound, she can reach you outside support hours.");
     store.audit({ orgId: null, actor: actor(req), action: "technician.test_page", target: technician.id, detail: { ways } });
+    // Nothing was sent, so they can try again as soon as it's fixed.
+    if (!ways.length) tested.delete(technician.id);
     if (!ways.length) throw new TechnicianRouteError(409, `Nothing could reach ${technician.name}. Add an email or pager address, or link their Slack or Teams account.`);
     return { ways };
   });

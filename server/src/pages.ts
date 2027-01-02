@@ -4,9 +4,12 @@ import type { AfterHoursPlan, Org, Technician, Ticket } from "./types.js";
 import { isAway, supportState } from "./workingHours.js";
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const ROUNDS = 2;
 /** Tickets that may wake someone in 24 hours. Anyone can write "urgent", so text in a ticket can't wake people all night. */
 export const PAGE_LIMITS = { client: 5, requester: 2, alerts: 5 };
+/** How often one ticket can start asking in a night, such as for one change after another. */
+export const STARTS_PER_NIGHT = 4;
 
 /** Sends one message to one technician, and says over what ("Slack", "email"). Empty when nothing got through. */
 export type SendPage = (technician: Technician, subject: string, text: string) => Promise<string[]>;
@@ -27,7 +30,7 @@ export const afterHours = (org: Org, nowMs = Date.now()): { plan: AfterHoursPlan
 
 /** Who can be asked now, in order. Their own working hours don't count: being on call is the point. */
 export function onCallNow(store: Store, plan: AfterHoursPlan, nowMs = Date.now()): Technician[] {
-  return plan.onCall.flatMap((id) => {
+  return [...new Set(plan.onCall)].flatMap((id) => {
     const t = store.getTechnician(id);
     return t && t.active && t.role !== "viewer" && !isAway(t.working_hours, nowMs) ? [t] : [];
   });
@@ -66,7 +69,8 @@ export class Pages {
       const ticket = this.store.getTicket(page.ticket_id);
       this.store.updatePage(page.id, { state: "ended" });
       const unanswered = page.state === "asking" || page.state === "unanswered";
-      if (ticket && unanswered && org.settings.afterHours?.enabled && this.needOf(org, ticket)) this.remindChannel(ticket, "Support hours have started, and nobody took this during the night.");
+      // Not when the hours were changed during the night: support hasn't opened then.
+      if (!now && ticket && unanswered && org.settings.afterHours?.enabled && this.needOf(org, ticket)) this.remindChannel(ticket, "Support hours have started, and nobody took this during the night.");
     }
     if (!now) return;
 
@@ -81,7 +85,10 @@ export class Pages {
       const taken = heldByPerson(ticket) ? ticket!.assignee : null;
       if (page.state !== "taken") this.store.updatePage(page.id, taken ? { state: "taken", taken_by: taken, taken_at: new Date(nowMs).toISOString() } : { state: "ended" });
     }
-    for (const { ticket, need } of needs.values()) await this.handle(org, now, ticket, need, nowMs);
+    for (const { ticket, need } of needs.values()) {
+      // One ticket that fails mustn't keep the others from waking someone.
+      await this.handle(org, now, ticket, need, nowMs).catch((err) => this.store.audit({ orgId: org.id, actor: "system", action: "page.failed", target: ticket.id, detail: { error: err instanceof Error ? err.message : String(err) } }));
+    }
   }
 
   private needOf(org: Org, ticket: Ticket): Need | null {
@@ -98,11 +105,12 @@ export class Pages {
     const { plan, night } = now;
     let page = this.store.getPage(ticket.id, night);
     if (!page) {
-      // What already waited during the day was the team's to see then.
-      const since = supportState(plan, Date.parse(need.at));
-      if (since.open || since.night !== night) return;
+      // What already waited during the day was the team's to see then, except in the last hour, when they may have left.
+      const at = Date.parse(need.at);
+      const tonight = (ms: number) => { const s = supportState(plan, ms); return !s.open && s.night === night; };
+      if (!tonight(at) && !(supportState(plan, at).open && tonight(at + HOUR))) return;
       page = this.store.createPage({ orgId: org.id, ticketId: ticket.id, night, kind: need.kind });
-    } else if (page.state === "ended" || (page.state === "taken" && !(need.kind === "approval" && page.taken_at && need.at <= page.taken_at))) {
+    } else if (page.state === "ended" || (page.state === "taken" && !this.stillDeciding(ticket, page))) {
       // Something new came up, or whoever took it let it go again.
       this.store.updatePage(page.id, { state: "waiting", kind: need.kind, asks: 0, next_at: null, limited: false });
       page = this.store.getPage(ticket.id, night)!;
@@ -112,16 +120,28 @@ export class Pages {
       const wakes = plan.wakePriorities.includes(ticket.priority) || (plan.wakeVip && Boolean(ticket.flags.vip));
       if (!wakes) return this.tell(now, ticket, page, "waiting");
       if (page.limited) return;
-      if (!page.first_asked_at && this.overLimit(org, ticket, nowMs)) {
-        this.store.updatePage(page.id, { limited: true });
-        this.note(ticket, "Nobody was woken: too many tickets already woke someone in the last 24 hours. It waits until support opens.");
-        await this.tell(now, ticket, page, "waiting");
-        return this.tellLimit(org, plan, nowMs);
-      }
-      this.store.updatePage(page.id, { state: "asking", next_at: new Date(nowMs).toISOString() });
+      const often = page.starts >= STARTS_PER_NIGHT;
+      if (often || (!page.first_asked_at && this.overLimit(org, ticket, nowMs))) return this.hold(org, now, ticket, page, often, nowMs);
+      this.store.updatePage(page.id, { state: "asking", starts: page.starts + 1, next_at: new Date(nowMs).toISOString() });
       page = this.store.getPage(ticket.id, night)!;
     }
-    if (page.state === "asking" && page.next_at && page.next_at <= new Date(nowMs).toISOString()) await this.ask(org, now, ticket, need, page, nowMs);
+    if (page.state !== "asking" || !page.next_at || page.next_at > new Date(nowMs).toISOString()) return;
+    // Checked again on each try until one gets through, or an outage that ends would let every waiting ticket wake someone.
+    if (!page.first_asked_at && this.overLimit(org, ticket, nowMs)) return this.hold(org, now, ticket, page, false, nowMs);
+    await this.ask(org, now, ticket, need, page, nowMs);
+  }
+
+  /** Over a limit: it waits until support opens. */
+  private async hold(org: Org, now: NonNullable<ReturnType<typeof afterHours>>, ticket: Ticket, page: Page, often: boolean, nowMs: number) {
+    this.store.updatePage(page.id, { state: "waiting", limited: true, next_at: null });
+    this.note(ticket, often ? `Nobody was woken again: Haley already started asking ${STARTS_PER_NIGHT} times for this ticket tonight. It waits until support opens.` : "Nobody was woken: too many tickets already woke someone in the last 24 hours. It waits until support opens.");
+    await this.tell(now, ticket, page, "waiting");
+    await this.tellLimit(org, now.plan, nowMs);
+  }
+
+  /** Whoever pressed "I've got it" for a change is still deciding it, even if the ticket was escalated since. */
+  private stillDeciding(ticket: Ticket, page: Page): boolean {
+    return page.kind === "approval" && this.store.pendingForTicket(ticket.id).some((a) => page.taken_at && a.created_at <= page.taken_at);
   }
 
   private async ask(org: Org, now: NonNullable<ReturnType<typeof afterHours>>, ticket: Ticket, need: Need, page: Page, nowMs: number) {
@@ -136,16 +156,19 @@ export class Pages {
       `Press "I've got it" on the ticket${url ? `: ${url}` : " in Haley."}`,
     ].filter(Boolean).join("\n");
 
-    // Once each for now: if no message gets through to anyone, a second round right away won't either.
-    for (let asks = page.asks; asks < people.length * ROUNDS && asks < page.asks + people.length; asks++) {
+    // Once each for now: if no message gets through to anyone, the next round waits, in case mail or chat comes back.
+    let asks = page.asks;
+    for (; asks < people.length * ROUNDS && asks < page.asks + people.length; asks++) {
       const person = people[asks % people.length];
       const nextAt = new Date(nowMs + now.plan.waitMinutes * 60_000).toISOString();
       // Claimed first: a message sent twice is worse than one that's late.
-      if (!this.store.claimPage(page.id, asks, nextAt, new Date(nowMs).toISOString())) return;
+      if (!this.store.claimPage(page.id, asks, nextAt)) return;
       const ways = await this.send(person, `Haley: ${org.name} ticket #${ticket.number} needs you`, text).catch(() => [] as string[]);
       this.note(ticket, ways.length ? `Outside support hours: asked ${person.name} (${ways.join(", ")}).` : `Outside support hours: couldn't reach ${person.name}. Check their chat account and pager address.`);
       this.store.audit({ orgId: org.id, actor: "system", action: ways.length ? "page.sent" : "page.not_sent", target: ticket.id, detail: { technician: person.name, ways } });
       if (ways.length) {
+        // Counts towards the limits only now: a ticket that reached nobody woke nobody.
+        if (!page.first_asked_at) this.store.updatePage(page.id, { first_asked_at: new Date(nowMs).toISOString() });
         // They may have taken it while this was being sent.
         const current = this.store.getPage(ticket.id, now.night)!;
         if (current.state === "asking") await this.tell(now, ticket, current, "waking");
@@ -153,9 +176,15 @@ export class Pages {
       }
     }
     if (this.store.getPage(ticket.id, now.night)?.state !== "asking") return;
+    const reached = page.told === "waking";
+    if (asks < people.length * ROUNDS) {
+      this.note(ticket, `Outside support hours: no message reached anyone on call. Haley tries again in ${now.plan.waitMinutes} minutes.`, true);
+      if (!reached) await this.tell(now, ticket, page, "waiting");
+      return;
+    }
     this.store.updatePage(page.id, { state: "unanswered", next_at: null });
-    this.note(ticket, !people.length ? "Outside support hours: nobody is on call, so nobody was asked." : page.asks ? "Outside support hours: nobody on call answered, so Haley stopped asking." : "Outside support hours: no message reached anyone on call.", true);
-    await this.tell(now, ticket, page, page.told === "waking" ? "unanswered" : "waiting");
+    this.note(ticket, !people.length ? "Outside support hours: nobody is on call, so nobody was asked." : reached ? "Outside support hours: nobody on call answered, so Haley stopped asking." : "Outside support hours: no message reached anyone on call, so Haley stopped trying.", true);
+    await this.tell(now, ticket, page, reached ? "unanswered" : "waiting");
   }
 
   private overLimit(org: Org, ticket: Ticket, nowMs: number): boolean {
@@ -178,8 +207,9 @@ export class Pages {
   }
 
   private async tell(now: NonNullable<ReturnType<typeof afterHours>>, ticket: Ticket, page: Page, what: NonNullable<Page["told"]>) {
-    if (page.told === what || (page.told === "unanswered" && what === "waiting") || ["portal", "api", "monitoring"].includes(ticket.channel)) return;
+    if (page.told === what || (page.told === "unanswered" && what === "waiting")) return;
     this.store.updatePage(page.id, { told: what });
+    if (ticket.channel === "monitoring" || (["portal", "api"].includes(ticket.channel) && !ticket.requester_email)) return;
     const { plan, opens } = now;
     const later = `Support opens again ${opens}.${plan.phone ? ` If it can't wait, call ${plan.phone}.` : ""}`;
     const text =
@@ -195,12 +225,13 @@ export class Pages {
   }
 
   /** For the ticket page, while nobody has it yet. */
-  shown(ticketId: string): { state: Page["state"]; kind: Page["kind"] } | null {
+  shown(ticketId: string): { state: Page["state"] | "unreached"; kind: Page["kind"] } | null {
     const ticket = this.store.getTicket(ticketId);
     const org = ticket && this.store.getOrg(ticket.org_id);
     const now = org && afterHours(org);
     const page = now && this.store.getPage(ticketId, now.night);
-    return page && !heldByPerson(ticket) && ["waiting", "asking", "unanswered"].includes(page.state) ? { state: page.state, kind: page.kind } : null;
+    const need = page && ["waiting", "asking", "unanswered"].includes(page.state) && this.needOf(org!, ticket!);
+    return need ? { state: page.state === "unanswered" && page.told !== "unanswered" ? "unreached" : page.state, kind: need.kind } : null;
   }
 
   /** A technician pressed "I've got it". Says who has it when someone was first, or null when there's nothing to take. */
@@ -211,12 +242,15 @@ export class Pages {
     const page = now && this.store.getPage(ticketId, now.night);
     if (!ticket || !page) return null;
     if (heldByPerson(ticket)) return { takenBy: ticket.assignee };
-    if (!this.store.takePage(page.id, who)) {
+    // What it needs now, not what it was first asked for: a change that waited may have been escalated since.
+    const need = this.needOf(org!, ticket);
+    if (!need) return null;
+    if (!this.store.takePage(page.id, who, need.kind)) {
       const current = this.store.getPage(ticketId, page.night)!;
       return current.state === "taken" && current.taken_by ? { takenBy: current.taken_by } : null;
     }
     // A change that waits for approval stays Haley's ticket: she still has to carry it out.
-    if (page.kind === "escalated") this.store.updateTicket(ticketId, { assignee: who }, who);
+    if (need.kind === "escalated") this.store.updateTicket(ticketId, { assignee: who }, who);
     this.store.addTicketEvent(ticketId, "agent_note", who, `${who} has this.`, { paging: true });
     this.store.audit({ orgId: ticket.org_id, actor: who, action: "page.taken", target: ticketId });
     return { ok: true };

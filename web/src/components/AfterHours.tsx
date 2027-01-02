@@ -33,6 +33,10 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
   };
   const people = (directory.data?.technicians ?? []).filter((t) => t.active && t.role !== "viewer");
   const nameOf = (id: string) => directory.data?.technicians.find((t) => t.id === id)?.name ?? "Unknown";
+  const unreachable = (id: string) => {
+    const t = directory.data?.technicians.find((x) => x.id === id);
+    return Boolean(t && !t.email && !t.pager_email && !t.slack_user_id && !t.teams_aad_id);
+  };
   const awake = (p: TicketPriority) => plan.wakePriorities.includes(p);
 
   const save = async (e: FormEvent) => {
@@ -88,6 +92,7 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
                       {i > 0 && <button type="button" className="btn btn-sm btn-ghost btn-icon" aria-label={`Ask ${nameOf(id)} earlier`} onClick={() => set({ onCall: plan.onCall.map((x, j) => (j === i - 1 ? id : j === i ? plan.onCall[i - 1] : x)) })}><ArrowUp className="icon-sm" /></button>}
                       <button type="button" className="btn btn-sm btn-ghost btn-icon" aria-label={`Remove ${nameOf(id)}`} onClick={() => set({ onCall: plan.onCall.filter((x) => x !== id) })}><X className="icon-sm" /></button>
                     </span>
+                    {unreachable(id) && <p className="error-text">Haley can't reach them: they have no email, pager address or chat account.</p>}
                   </li>
                 ))}
               </ol>
@@ -111,7 +116,7 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
                   <input type="checkbox" checked={plan.wakeVip} onChange={(e) => set({ wakeVip: e.target.checked })} /> Any VIP requester
                 </label>
               </span>
-              <span className="help">Only tickets that Haley handed over, or that wait for an approval. At most 5 a day for this client, and 2 for one requester.</span>
+              <span className="help">Only tickets that were escalated to a person, or that wait for an approval. At most 5 a day for this client, and 2 for one requester.</span>
             </div>
             <div className="field">
               <label htmlFor="ah-wait">Minutes before the next person is asked</label>
@@ -146,8 +151,9 @@ export function AfterHours({ org, onSaved }: { org: OrgDetail; onSaved: () => vo
 }
 
 const WAITING = {
-  asking: "Haley is asking the person on call.",
+  asking: "Haley is trying to reach the person on call.",
   unanswered: "Nobody on call has answered.",
+  unreached: "Haley couldn't reach anyone on call.",
   waiting: "Nobody was woken for this, so it waits until support opens.",
 };
 

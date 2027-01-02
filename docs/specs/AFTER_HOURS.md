@@ -28,7 +28,7 @@ The server does all of this. No model decides who is woken or what they're told.
 1. After hours, a ticket needs a person when it's escalated, or when a change on it waits for approval.
 2. **If it should wake someone,** the first person on call gets a direct message in Slack or Teams and an email to their pager address, or to their own address if they have none. It has the client, ticket number, priority and a link. It leaves out the title and details, because these can show on a locked phone.
 3. They press **I've got it** on the ticket. Opening the link does nothing, because mail scanners open links. For an escalation the button assigns it to them. Without Microsoft sign-in, it's whoever's name is set in the dashboard. Approving or rejecting the change also counts, and so does assigning the ticket to anyone.
-4. If nobody does that in time, the next person is asked. After the last one it starts again at the first, for two rounds. Then it stops, the ticket says that nobody answered, and the requester is told too.
+4. If nobody does that in time, the next person is asked. After the last one it starts again at the first, for two rounds. If no message gets through to anyone, Haley waits just as long before the next round, in case mail or chat comes back. Then it stops, the ticket says that nobody answered, and the requester is told too.
 5. **If it shouldn't,** nobody is woken and it waits for the next support day.
 6. Either way the requester is told, once for each of these, on the channel they used. They're never told that someone is coming before a message to that person was sent.
 
@@ -38,9 +38,11 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 
 ## Rules
 
-- **Limits over 24 hours:** 5 tickets per client may wake someone, 2 from one requester, and 5 alert tickets, counted apart. Haley sets a ticket's priority from what it says, so the words in a ticket can wake someone. The limits are what keeps that in bounds. After that the requester gets the "waits" text, and the person on call is told once, with a link to the client's open tickets, so that a real outage isn't missed.
+- **Limits over 24 hours:** 5 tickets per client may wake someone, 2 from one requester, and 5 alert tickets, counted apart. A ticket counts once a message was sent to someone. Haley sets a ticket's priority from what it says, so the words in a ticket can wake someone. The limits are what keeps that in bounds. After that the requester gets the "waits" text, and the person on call is told once, with a link to the client's open tickets, so that a real outage isn't missed.
+- **One ticket** can start asking 4 times in a night, such as for one change after another or when people keep letting go of it. After that it waits, as with the limits above.
 - Haley's automatic assignment is off during the night. Otherwise a ticket could go to someone who's asleep and look taken.
-- Tickets that already needed a person during support hours don't wake anyone.
+- Tickets that already needed a person during support hours don't wake anyone, unless it began in the last hour and nobody has them. The team may have left by then.
+- A ticket that's assigned to a person counts as taken, also when the PSA assigned it to someone who's asleep.
 - Alert tickets follow the same priorities, but have no requester to tell.
 - On-call people are woken whatever their own working hours say, except on days they're marked as away.
 - Someone who's no longer active is skipped. If nobody is left, or no message could be sent, the ticket says so, and the requester gets the "waits" text.
@@ -71,4 +73,8 @@ A **night** is the whole stretch until support next opens, so a weekend is one n
 - Nothing is sent to a paging service's API directly.
 - Approvals for tasks without a ticket don't wake anyone.
 - Slack and Teams messages have only the link, not a button.
+- Changing the support hours or holidays during a night can start a new one, so the same people may be woken again and the requester told twice.
+- After someone presses "I've got it" for a change, nobody else is asked about it that night, even if they never decide.
+- A closed date is closed from midnight to midnight, also for support hours that run past midnight.
+- The sentence that says when support opens is in English only.
 - One plan per client. A plan shared by several clients has to be set on each.

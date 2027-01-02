@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react";
 
-export const isHaley = (name: string) => name.trim().toLowerCase() === "haley";
+/** For display. "scheduler" is Haley's own timer; the audit log keeps the exact name. */
+export const isHaley = (name: string) => ["haley", "scheduler"].includes(name.trim().toLowerCase());
 
 function initials(name: string): string {
   const parts = name.trim().split(/[\s@._-]+/).filter(Boolean);

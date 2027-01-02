@@ -544,6 +544,7 @@ const MIGRATIONS: string[] = [
      kind TEXT NOT NULL,
      state TEXT NOT NULL DEFAULT 'waiting',
      asks INTEGER NOT NULL DEFAULT 0,
+     starts INTEGER NOT NULL DEFAULT 0,
      next_at TEXT,
      first_asked_at TEXT,
      limited INTEGER NOT NULL DEFAULT 0,

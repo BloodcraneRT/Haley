@@ -1172,7 +1172,7 @@ export interface TicketDetail {
   actions: Action[];
   handover?: TicketHandover;
   /** Needs someone outside support hours, and nobody has it yet. */
-  page?: { state: "waiting" | "asking" | "unanswered"; kind: "escalated" | "approval" } | null;
+  page?: { state: "waiting" | "asking" | "unanswered" | "unreached"; kind: "escalated" | "approval" } | null;
   /** What Haley asked the client's approvers, oldest first. */
   questions?: Array<{ approver: string; state: string; answer: "yes" | "no" | null; askedAt: string }>;
 }

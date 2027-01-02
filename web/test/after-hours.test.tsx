@@ -28,6 +28,7 @@ it("saves a plan only once someone is on call", async () => {
   const add = node.querySelector<HTMLSelectElement>("#ah-add")!;
   expect([...add.options].map((o) => o.text)).toEqual(["Add someone…", "Dana"]);
   await act(async () => { add.value = "t1"; add.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(node.textContent).toContain("Haley can't reach them");
   await submit();
   expect(save).toHaveBeenCalledWith("o1", { settings: { afterHours: expect.objectContaining({ enabled: true, onCall: ["t1"], wakePriorities: ["urgent"] }) } });
 });

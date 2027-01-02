@@ -8,6 +8,9 @@ const WEEK = { tz: "America/New_York", days: Object.fromEntries(["mon", "tue", "
 const NIGHT = Date.parse("2031-01-07T04:00:00Z"); // Monday 23:00 in New York
 const MIN = 60_000;
 
+// Closed every day but one far off, so that it's night whenever this runs.
+const closed = () => ({ hours: { tz: "UTC", days: { [["sun", "mon", "tue", "wed", "thu", "fri", "sat"][(new Date().getUTCDay() + 3) % 7]]: [["08:00", "09:00"]] } } }) as Partial<AfterHoursPlan>;
+
 let close: (() => Promise<unknown>) | null = null;
 afterEach(async () => { await close?.(); close = null; });
 
@@ -117,8 +120,75 @@ describe("waking the person on call", () => {
     const other = h.ticket("alex");
     await h.poll(NIGHT + MIN);
     expect(h.store.listTicketEvents(other.id).filter((e) => e.body.includes("couldn't reach Dana"))).toHaveLength(1);
+    expect(h.page(other.id)!.state).toBe("asking");
+    await h.poll(NIGHT + 16 * MIN);
     expect(h.page(other.id)!.state).toBe("unanswered");
     expect(h.told("alex")).toEqual([expect.stringContaining("will pick this up")]);
+  });
+
+  it("tries again after an outage, and one ticket that fails doesn't stop the next", async () => {
+    const h = await setup();
+    h.broken.add("dana@msp.example").add("lee@pager.example");
+    h.ticket();
+    await h.poll();
+    expect([h.woken(), h.told()]).toEqual([[], [expect.stringContaining("will pick this up")]]);
+    h.ticket("megan");
+    await h.poll(NIGHT + MIN);
+    h.broken.clear();
+    // Neither ticket has woken anyone yet, so a third from Megan isn't held back.
+    h.ticket("megan");
+    await h.poll(NIGHT + 2 * MIN);
+    expect(h.woken()).toEqual(["dana"]);
+    h.mails.length = 0;
+    await h.poll(NIGHT + 15 * MIN);
+    expect([h.woken(), h.told().length]).toEqual([["dana"], 1]);
+    // Megan's two are used up now, so the one that was still trying waits after all.
+    await h.poll(NIGHT + 16 * MIN);
+    expect(h.mails.filter((m) => m.subject.includes("needs you"))).toHaveLength(1);
+    h.mails.length = 0;
+
+    const bad = h.ticket("alex");
+    h.ticket("lynne");
+    const pages = h.scheduler["pages"]! as never as { handle: (...a: never[]) => Promise<void> };
+    const real = pages.handle.bind(pages);
+    pages.handle = (async (...a: never[]) => { if ((a[2] as { id: string }).id === bad.id) throw new Error("boom"); return real(...a); }) as never;
+    await h.poll(NIGHT + 17 * MIN);
+    expect(h.woken()).toEqual(["lee", "dana"]);
+  });
+
+  it("wakes someone for what came up in the last hour of support", async () => {
+    const h = await setup();
+    const t = h.ticket("megan", "urgent", Date.parse("2031-01-06T22:58:00Z"));
+    h.ticket("alex", "urgent", Date.parse("2031-01-06T21:58:00Z"));
+    await h.poll();
+    expect([h.woken(), h.page(t.id)!.state]).toEqual([["dana"], "asking"]);
+  });
+
+  it("tells someone whose ticket a technician typed in, and says when nobody could be reached", async () => {
+    const h = await setup({ ...closed(), waitMinutes: 15 });
+    h.broken.add("dana@msp.example").add("lee@pager.example");
+    const t = h.ticket("megan", "urgent", Date.now(), "portal");
+    await h.poll(Date.now());
+    await h.poll(Date.now() + 15 * MIN);
+    expect(h.told()).toHaveLength(1);
+    expect((await h.app.inject({ url: `/api/tickets/${t.id}` })).json().page.state).toBe("unreached");
+    const test = () => h.app.inject({ method: "POST", url: `/api/technicians/${h.lee.id}/test-page` });
+    expect((await test()).statusCode).toBe(409);
+    h.broken.clear();
+    expect((await test()).statusCode).toBe(200);
+  });
+
+  it("stops waking people again and again for one ticket", async () => {
+    const h = await setup();
+    const t = h.ticket();
+    for (let i = 0; i < 12; i++) {
+      h.store.updateTicket(t.id, { assignee: "unassigned" }, "Dana");
+      await h.poll(NIGHT + 2 * i * MIN);
+      h.store.updateTicket(t.id, { assignee: "Dana" }, "Dana");
+      await h.poll(NIGHT + (2 * i + 1) * MIN);
+    }
+    expect(h.mails.filter((m) => m.subject.includes("needs you"))).toHaveLength(4);
+    expect(h.mails.filter((m) => m.subject.includes("more tickets are waiting"))).toHaveLength(1);
   });
 
   it("limits how many tickets wake someone, and counts alerts apart", async () => {
@@ -158,7 +228,7 @@ describe("waking the person on call", () => {
     await h.poll();
     expect(h.mails[0].text).toContain("Only Lee can approve it.");
     // Lee takes it, decides, and the next change goes to Lee first.
-    expect(h.store.takePage(h.page(t.id)!.id, "Lee")).toBe(true);
+    expect(h.store.takePage(h.page(t.id)!.id, "Lee", "approval")).toBe(true);
     h.db.prepare("UPDATE pages SET taken_at = ?").run(new Date(NIGHT + MIN).toISOString());
     await h.poll(NIGHT + 20 * MIN);
     expect(h.woken()).toEqual(["dana"]);
@@ -177,8 +247,6 @@ describe("waking the person on call", () => {
 });
 
 describe("the routes", () => {
-  // Closed every day but one far off, so that it's night whenever this runs.
-  const closed = () => ({ hours: { tz: "UTC", days: { [["sun", "mon", "tue", "wed", "thu", "fri", "sat"][(new Date().getUTCDay() + 3) % 7]]: [["08:00", "09:00"]] } } }) as Partial<AfterHoursPlan>;
   const as = (who: string) => ({ "x-haley-user": who });
 
   it("gives the ticket to the first who presses, and a suggestion doesn't count as having it", async () => {
@@ -195,6 +263,35 @@ describe("the routes", () => {
     expect(h.store.getTicket(t.id)!.assignee).toBe("Lee");
     expect((await take("Dana")).json().error).toBe("Lee already has this.");
     expect(await get()).toBeNull();
+  });
+
+  it("gives the ticket over when a change that waited was escalated before someone pressed", async () => {
+    const h = await setup(closed());
+    const t = h.ticket("megan", "urgent", Date.now());
+    h.store.updateTicket(t.id, { status: "in_progress" }, "haley");
+    const run = h.store.createRun({ orgId: h.org.id, ticketId: t.id, kind: "ticket", mode: "live", title: "x", instruction: "", createdBy: "haley" });
+    const propose = () => h.store.createAction({ runId: run.id, orgId: h.org.id, toolUseId: "a", tool: "x", input: {}, risk: "write", description: "x", rationale: "", status: "pending_approval", approvers: [] });
+    propose();
+    await h.poll(Date.now());
+    const shown = async () => (await h.app.inject({ url: `/api/tickets/${t.id}` })).json().page;
+    expect(await shown()).toEqual({ state: "asking", kind: "approval" });
+    h.store.escalateTicket(t.id, "system");
+    expect(await shown()).toEqual({ state: "asking", kind: "escalated" });
+    expect((await h.app.inject({ method: "POST", url: `/api/tickets/${t.id}/take`, headers: as("Dana") })).statusCode).toBe(200);
+    expect(h.store.getTicket(t.id)!.assignee).toBe("Dana");
+    await h.poll(Date.now() + 20 * MIN);
+    expect(h.woken()).toEqual(["dana"]);
+
+    // Pressed first and escalated afterwards: Dana is still deciding, so nobody is woken again.
+    const late = h.ticket("alex", "urgent", Date.now());
+    h.store.updateTicket(late.id, { status: "in_progress" }, "haley");
+    const run2 = h.store.createRun({ orgId: h.org.id, ticketId: late.id, kind: "ticket", mode: "live", title: "x", instruction: "", createdBy: "haley" });
+    h.store.createAction({ runId: run2.id, orgId: h.org.id, toolUseId: "b", tool: "x", input: {}, risk: "write", description: "x", rationale: "", status: "pending_approval", approvers: [] });
+    await h.poll(Date.now());
+    await h.app.inject({ method: "POST", url: `/api/tickets/${late.id}/take`, headers: as("Dana") });
+    h.store.escalateTicket(late.id, "system");
+    await h.poll(Date.now() + MIN);
+    expect(h.woken()).toEqual(["dana", "dana"]);
   });
 
   it("checks the plan, and limits test messages", async () => {

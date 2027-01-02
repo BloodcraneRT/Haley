@@ -79,6 +79,8 @@ export interface Page {
   /** waiting: nobody is woken for it. unanswered: everyone was asked. ended: it stopped needing anyone. */
   state: "waiting" | "asking" | "taken" | "unanswered" | "ended";
   asks: number;
+  /** Times this ticket started asking this night. */
+  starts: number;
   next_at: string | null;
   first_asked_at: string | null;
   limited: boolean;
@@ -1497,18 +1499,18 @@ export class Store {
     return this.getPage(input.ticketId, input.night)!;
   }
 
-  updatePage(id: string, patch: Partial<Pick<Page, "state" | "kind" | "asks" | "next_at" | "limited" | "told" | "taken_by" | "taken_at">>): void {
+  updatePage(id: string, patch: Partial<Pick<Page, "state" | "kind" | "asks" | "starts" | "next_at" | "first_asked_at" | "limited" | "told" | "taken_by" | "taken_at">>): void {
     const entries = Object.entries(patch);
     this.db.prepare(`UPDATE pages SET ${entries.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...entries.map(([, v]) => (typeof v === "boolean" ? Number(v) : (v ?? null))), id);
   }
 
   /** Counts one more person asked, unless someone took it or another sweep got there first. */
-  claimPage(id: string, asks: number, nextAt: string, at: string): boolean {
-    return this.db.prepare("UPDATE pages SET asks = asks + 1, next_at = ?, first_asked_at = COALESCE(first_asked_at, ?) WHERE id = ? AND asks = ? AND state = 'asking'").run(nextAt, at, id, asks).changes > 0;
+  claimPage(id: string, asks: number, nextAt: string): boolean {
+    return this.db.prepare("UPDATE pages SET asks = asks + 1, next_at = ? WHERE id = ? AND asks = ? AND state = 'asking'").run(nextAt, id, asks).changes > 0;
   }
 
-  takePage(id: string, who: string): boolean {
-    return this.db.prepare("UPDATE pages SET state = 'taken', taken_by = ?, taken_at = ?, next_at = NULL WHERE id = ? AND state IN ('waiting', 'asking', 'unanswered')").run(who, now(), id).changes > 0;
+  takePage(id: string, who: string, kind: Page["kind"]): boolean {
+    return this.db.prepare("UPDATE pages SET state = 'taken', kind = ?, taken_by = ?, taken_at = ?, next_at = NULL WHERE id = ? AND state IN ('waiting', 'asking', 'unanswered')").run(kind, who, now(), id).changes > 0;
   }
 
   /** Tickets that woke someone since then. */
