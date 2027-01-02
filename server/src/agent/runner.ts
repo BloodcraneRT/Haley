@@ -581,6 +581,13 @@ export class AgentService {
         pending.results[call.id] = { content: `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
         continue;
       }
+      const until = tool.timed && (parsed.data as { until?: string }).until;
+      const badDate = until ? endDateProblem(until) : null;
+      if (badDate) {
+        // Before anyone is asked to approve it.
+        pending.results[call.id] = { content: `Invalid input: ${badDate}`, is_error: true };
+        continue;
+      }
       const decision = await this.policyFor(run, tool, parsed.data, tools);
       const description = tool.describe?.(parsed.data) ?? tool.name;
 
@@ -829,13 +836,15 @@ export class AgentService {
     const { timed } = tool;
     const until = (input as { until?: string }).until;
     const granting = timed ? tool : [...this.toolsFor(run).values()].find((t) => t.timed?.endTool === tool.name);
-    if (!granting?.timed || (!until && !this.store.listAccessGrants({ orgId: run.org_id }).length)) return null;
+    if (!granting?.timed || (!until && !this.store.hasAccessGrants(run.org_id))) return null;
     const problem = until ? endDateProblem(until) : null;
     if (problem) throw new Error(`Not done: ${problem}`);
     // The removal tools name the person and the group the same way as the ones that add.
     const { ids, ...who } = await granting.timed.key(input);
+    if (until && Object.values(ids).some((v) => !v)) throw new Error("Not done: the platform didn't give an id for the person or the group, so the access couldn't be taken back safely.");
     const integrationId = this.connectorsFor(run.org_id).findLast((c) => c.tools.some((t) => t.name === granting.name))!.integrationId;
     const current = this.store.findAccessGrant(run.org_id, integrationId, granting.name, ids);
+    if (current?.state === "granting") throw new Error(`Not done: another run is giving this same access until ${endDateText(current.ends_at)} right now. If that works, that date holds. Ask again in a minute to change it.`);
     if (current?.state === "ending") throw new Error("Not done: this access is being removed right now, because it ended. Try again in a minute.");
     const end = (reason: "removed" | "replaced") => current && this.store.endAccessGrant(current.id, AGENT, reason);
     const approvedBy = action.decided_by || null;
@@ -969,12 +978,15 @@ export class AgentService {
     const ticket = ticketId ? this.store.getTicket(ticketId) : null;
     if (!ticket || ticket.needs_followup || ticket.assignee !== AGENT || !["new", "in_progress"].includes(ticket.status)) return;
     const asked = this.store.listConfirmations(ticket.id);
-    const last = asked.at(-1);
-    if (last?.answer !== "no" || asked.some((c) => c.state === "open")) return;
+    if (asked.some((c) => c.state === "open")) return;
+    // Someone asked twice may have changed their mind, but another person's yes doesn't undo a no.
+    const latest = new Map(asked.filter((c) => c.answer).map((c) => [c.approver, c]));
+    const told = new Set(this.store.listTicketEvents(ticket.id).map((e) => e.meta.refused));
     // Once per answer: a technician may hand the ticket back to her.
-    if (this.store.listTicketEvents(ticket.id).some((e) => e.meta.refused === last.id)) return;
+    const refused = [...latest.values()].find((c) => c.answer === "no" && !told.has(c.id));
+    if (!refused) return;
     this.store.updateTicket(ticket.id, { status: "escalated", assignee: "unassigned" }, AGENT);
-    this.store.addTicketEvent(ticket.id, "escalation", AGENT, `${last.approver} said no to Haley's question, and the ticket is still open. Check that the requester knows, and close it if nothing else is needed.`, { refused: last.id });
+    this.store.addTicketEvent(ticket.id, "escalation", AGENT, `${refused.approver} said no to Haley's question, and the ticket is still open. Check that the requester knows, and close it if nothing else is needed.`, { refused: refused.id });
   }
 
   /** The requester wrote again while Haley was busy: take another pass with the new messages. */

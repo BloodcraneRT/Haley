@@ -41,7 +41,7 @@ export class AccessGrants {
       // A paused client keeps it until they're resumed; the list shows it as overdue meanwhile.
       if (this.store.getOrg(grant.org_id)?.settings.paused) continue;
       if (!this.store.getIntegration(grant.integration_id)) {
-        if (this.lost(grant)) escalated.push(grant.ticket_id!);
+        escalated.push(this.lost(grant));
         continue;
       }
       try {
@@ -49,7 +49,8 @@ export class AccessGrants {
         if (refused) throw new Error(refused);
         await this.remove(grant, "haley", at);
       } catch (err) {
-        if (this.failed(grant, err instanceof Error ? err.message : String(err), nowMs)) escalated.push(grant.ticket_id!);
+        const ticketId = this.failed(grant, err instanceof Error ? err.message : String(err), nowMs);
+        if (ticketId) escalated.push(ticketId);
       }
     }
     return escalated;
@@ -95,19 +96,34 @@ export class AccessGrants {
   }
 
   /** The integration was removed, so Haley will never be able to take this back. */
-  private lost(grant: AccessGrant): boolean {
+  private lost(grant: AccessGrant): string {
     this.store.checkAccessGrant(grant.id, LOST);
     this.store.audit({ orgId: grant.org_id, actor: "scheduler", action: "access.removal_failed", target: grant.id, detail: { account: grant.account, resource: grant.resource, error: LOST } });
-    const ticket = grant.ticket_id ? this.store.getTicket(grant.ticket_id) : null;
-    if (ticket) this.handOver(ticket, grant, `${grant.account} should no longer be in "${grant.resource}" (their access ended ${endDateText(grant.ends_at)}). ${LOST}`);
-    return Boolean(ticket);
+    return this.handOver(grant, `${grant.account} should no longer be in "${grant.resource}" (their access ended ${endDateText(grant.ends_at)}). ${LOST}`);
   }
 
   /** It was promised, so even a resolved ticket goes back to a person. One a person already has stays theirs. */
-  private handOver(ticket: Ticket, grant: AccessGrant, text: string): void {
+  private handOver(grant: AccessGrant, text: string): string {
+    const ticket = (grant.ticket_id && this.store.getTicket(grant.ticket_id)) || this.ownTicket(grant);
     const withPerson = ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
     this.store.updateTicket(ticket.id, { status: "escalated", ...(withPerson ? {} : { assignee: "unassigned" }) }, "scheduler");
     this.store.addTicketEvent(ticket.id, "escalation", "scheduler", text, { accessGrant: grant.id, error: true });
+    return ticket.id;
+  }
+
+  /** Access from a task, or whose ticket was deleted, has nobody following it. */
+  private ownTicket(grant: AccessGrant): Ticket {
+    const ticket = this.store.createTicket({
+      orgId: grant.org_id,
+      title: `Remove ${grant.account} from ${grant.resource}`,
+      description: "Haley gave this access until a date and couldn't take it back.",
+      requesterName: "Haley",
+      author: "haley",
+      verification: "Opened by Haley's server",
+    });
+    this.store.setAccessGrantTicket(grant.id, ticket.id);
+    this.store.audit({ orgId: grant.org_id, actor: "scheduler", action: "ticket.created", target: ticket.id, detail: { number: ticket.number, accessGrant: grant.id } });
+    return ticket;
   }
 
   /** What the client's settings say about it today. Approving the grant approved the removal, so only a ban counts. */
@@ -131,16 +147,14 @@ export class AccessGrants {
     return decision.outcome === "block" ? decision.reason : null;
   }
 
-  /** Records a failed try; true when that sent the ticket to a person. */
-  private failed(grant: AccessGrant, reason: string, nowMs: number): boolean {
+  /** Records a failed try. Returns the ticket if that sent it to a person. */
+  private failed(grant: AccessGrant, reason: string, nowMs: number): string | null {
     const tries = this.store.failAccessRemoval(grant.id, reason, new Date(nowMs + RETRY_MS).toISOString());
     this.store.audit({ orgId: grant.org_id, actor: "scheduler", action: "access.removal_failed", target: grant.id, detail: { account: grant.account, resource: grant.resource, error: reason } });
     const ticket = grant.ticket_id ? this.store.getTicket(grant.ticket_id) : null;
-    if (!ticket) return false;
     const what = `${grant.account} should no longer be in "${grant.resource}" (their access ended ${endDateText(grant.ends_at)}), but Haley couldn't remove them: ${reason}`;
-    if (tries === 1) this.store.addTicketEvent(ticket.id, "agent_note", "scheduler", `${what} She'll try again every hour.`, { accessGrant: grant.id, error: true });
-    if (tries !== MAX_REMOVAL_TRIES) return false;
-    this.handOver(ticket, grant, `${what} She has tried for a day, so a technician has to do it.`);
-    return true;
+    if (ticket && tries === 1) this.store.addTicketEvent(ticket.id, "agent_note", "scheduler", `${what} She'll try again every hour.`, { accessGrant: grant.id, error: true });
+    if (tries !== MAX_REMOVAL_TRIES) return null;
+    return this.handOver(grant, `${what} She has tried for a day, so a technician has to do it.`);
   }
 }

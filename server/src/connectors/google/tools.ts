@@ -86,10 +86,12 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       describe: (i) => `Add ${i.userEmail} to ${i.groupEmail} as ${i.role}${untilText(i.until)}`,
       timed: {
         key: async ({ groupEmail, userEmail }) => {
-          const [account] = await accountOf({ userEmail });
-          const group = groupEmail.toLowerCase();
-          return { ids: { user: account, group }, account, resource: groupEmail, names: await groupNames(groupEmail).catch(() => [groupEmail]) };
+          const [u, groups] = await Promise.all([api.getUser(userEmail), api.listGroups()]);
+          const g = groups.find((x) => x.email.toLowerCase() === groupEmail.toLowerCase());
+          if (!g) throw new ConnectorError(`No group with the main address ${groupEmail}. Use gws_list_groups to find it.`);
+          return { ids: { user: u.id, group: g.id }, account: u.primaryEmail.toLowerCase(), resource: g.email, names: [g.email, g.name] };
         },
+        // Google takes unique ids here too, and unlike addresses they never move to someone else.
         end: (ids) => api.removeGroupMember(ids.group, ids.user),
         endTool: "gws_remove_group_member",
       },

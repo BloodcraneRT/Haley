@@ -719,9 +719,20 @@ export class Store {
     return (this.db.prepare("SELECT * FROM access_grants WHERE state = 'active' AND ends_at <= ? AND COALESCE(next_try_at, '') <= ? ORDER BY ends_at").all(at, at) as Row[]).map(toAccessGrant);
   }
 
+  hasAccessGrants(orgId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM access_grants WHERE org_id = ? AND state != 'ended' LIMIT 1").get(orgId) !== undefined;
+  }
+
+  /** For access that came from a task, or whose ticket was deleted. */
+  setAccessGrantTicket(id: string, ticketId: string): void {
+    this.db.prepare("UPDATE access_grants SET ticket_id = ? WHERE id = ?").run(ticketId, id);
+  }
+
   /** The current record of the same person's access to the same thing. */
   findAccessGrant(orgId: string, integrationId: string, tool: string, ids: Record<string, string>): AccessGrant | null {
-    return this.listAccessGrants({ orgId }).find((g) => g.integration_id === integrationId && g.tool === tool && Object.keys(ids).every((k) => g.ids[k] === ids[k])) ?? null;
+    // One that another run is giving right now comes first.
+    const rows = this.db.prepare("SELECT * FROM access_grants WHERE org_id = ? AND state != 'ended' ORDER BY state = 'granting' DESC, ends_at").all(orgId) as Row[];
+    return rows.map(toAccessGrant).find((g) => g.integration_id === integrationId && g.tool === tool && Object.keys(ids).every((k) => g.ids[k] === ids[k])) ?? null;
   }
 
   activateAccessGrant(id: string): void {

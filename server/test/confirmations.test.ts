@@ -178,6 +178,20 @@ describe("asking an approver", () => {
     expect(h.now().status).toBe("in_progress");
   });
 
+  it("hands it over after a no, also when someone else said yes later", async () => {
+    const SAM = "sam@contoso.example";
+    const h = await setup(new ScriptedLlm(turn(ask(), ask(SAM)), turn(text("Waiting.")), turn(text("Mixed.")), turn(text("Mixed."))));
+    h.store.updateOrg(h.org.id, { settings: { ...h.org.settings, authorizedRequesters: [LYNNE, SAM] } });
+    await h.work();
+    const [lynne, sam] = h.sent.map((m) => /\/c\/[A-Za-z0-9_-]+/.exec(m.text)![0]);
+    await h.press("no", lynne);
+    await h.settle();
+    expect(h.now().status).not.toBe("escalated");
+    await h.press("yes", sam);
+    await h.settle();
+    expect(h.now().status).toBe("escalated");
+  });
+
   it("continues after an answer that came while the client was paused", async () => {
     const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(text("Done."))));
     await h.work();

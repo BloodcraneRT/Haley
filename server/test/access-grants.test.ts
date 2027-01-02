@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_REMOVAL_TRIES } from "../src/accessGrants.js";
 import { ConnectorError } from "../src/connectors/types.js";
+import { SandboxGoogleApi } from "../src/connectors/sandbox/google.js";
 import { SandboxM365Api } from "../src/connectors/sandbox/m365.js";
 import { ViewerPrivacy } from "../src/viewerPrivacy.js";
 import type { OrgSettings } from "../src/types.js";
@@ -91,6 +92,7 @@ describe("access with an end date", () => {
     const h = await setup(llm);
     await h.work();
     expect(lastToolResults(llm.requests[1])[0]).toMatchObject({ is_error: true, content: expect.stringContaining("end date") });
+    expect(h.store.listActions({ runId: h.store.listRuns({ ticketId: h.ticket.id })[0].id })).toEqual([]);
     expect(await h.inGroup()).toBe(false);
   });
 
@@ -235,6 +237,71 @@ describe("access with an end date", () => {
     await h.tick(2);
     const privacy = new ViewerPrivacy(h.store);
     expect(JSON.stringify([privacy.accessGrant(grant).account, privacy.accessGrant(grant).resource, privacy.events(h.ticket.id, h.store.listTicketEvents(h.ticket.id).filter((e) => e.meta.accessGrant))])).not.toMatch(/alex|vpn/i);
+  });
+
+  describe("with Google", () => {
+    const KEVIN = "kevin@acme-health.example";
+    const BILLING = "billing@acme-health.example";
+    const google = async () => {
+      const h = await setup(new ScriptedLlm(turn(toolUse("gws_add_group_member", { groupEmail: BILLING, userEmail: KEVIN, until: at(1) })), turn(text("Done."))));
+      const org = h.store.listOrgs().find((o) => h.store.listIntegrations(o.id).some((i) => i.provider === "google"))!;
+      h.store.updateOrg(org.id, { autonomy: "autonomous", settings: { ...org.settings, policyRules: [] } });
+      const ticket = h.store.createTicket({ orgId: org.id, title: "Billing", requesterEmail: KEVIN, channel: "email", assurance: "email" });
+      const run = h.agent.startTicketRun(ticket.id, "Dana");
+      await h.agent.settled(run.id);
+      const api = (await listSandbox(h, org.id)) as any;
+      return { h, state: api.state, grant: () => h.store.listAccessGrants({ ticketId: ticket.id })[0] };
+    };
+    // The sandbox's own state, to rename things in it as an admin would.
+    const listSandbox = async (h: Awaited<ReturnType<typeof setup>>, orgId: string) => {
+      let found: unknown;
+      const real = SandboxGoogleApi.prototype.listUsers;
+      const spy = vi.spyOn(SandboxGoogleApi.prototype, "listUsers").mockImplementation(function (this: SandboxGoogleApi, q?: string) { found = this; return real.call(this, q); });
+      await h.agent["toolsFor"]({ org_id: orgId, ticket_id: null } as never).get("gws_list_users")!.run({}, {} as never);
+      spy.mockRestore();
+      return found;
+    };
+
+    it.each(["person", "group", "address given to someone else"])("removes the right person after a rename: %s", async (what) => {
+      const { h, state, grant } = await google();
+      const kevin = state.users.find((u: any) => u.primaryEmail === KEVIN);
+      const tom = state.users.find((u: any) => u.primaryEmail.startsWith("tom@"));
+      expect(kevin.groups.map((g: any) => g.email)).toContain(BILLING);
+      if (what === "group") {
+        state.groups.find((g: any) => g.email === BILLING).email = "money@acme-health.example";
+        for (const u of state.users) for (const g of u.groups) if (g.email === BILLING) g.email = "money@acme-health.example";
+      } else kevin.primaryEmail = "kevin.walsh@acme-health.example";
+      if (what.startsWith("address")) tom.aliases.push(KEVIN);
+      await h.tick(2);
+      expect(grant()).toMatchObject({ state: "ended", end_reason: "removed" });
+      expect(kevin.groups).toHaveLength(1);
+      expect(tom.groups).toHaveLength(2);
+    });
+  });
+
+  it("says which date holds when two runs give the same access at once", async () => {
+    const llm = new ScriptedLlm(turn(add(at(48))), turn(text("Done.")));
+    const h = await setup(llm);
+    const other = h.store.createTicket({ orgId: h.org.id, title: "Same", requesterEmail: "megan.bowen@contoso.example", channel: "email", assurance: "email" });
+    const real = SandboxM365Api.prototype.addGroupMember;
+    vi.spyOn(SandboxM365Api.prototype, "addGroupMember").mockImplementationOnce(async function (this: SandboxM365Api, ...args) {
+      const tool = h.agent["toolsFor"]({ org_id: h.org.id, ticket_id: null } as never).get("m365_add_group_member")!;
+      await expect(h.agent["prepareTiming"]({ org_id: h.org.id, ticket_id: other.id } as never, { id: "x" } as never, tool, { user: ALEX, group: "VPN Users", until: at(2) })).rejects.toThrow(/another run is giving this same access until \w{3}, .* that date holds/);
+      return real.apply(this, args);
+    });
+    await h.work();
+    expect(await h.grants()).toMatchObject([{ state: "active" }]);
+    expect(h.store.listAccessGrants({ ticketId: other.id })).toEqual([]);
+  });
+
+  it("opens a ticket when access without one can't be taken back", async () => {
+    const h = await setup(new ScriptedLlm(turn(add(at(1))), turn(text("Done."))));
+    const run = h.agent.startTaskRun(h.org.id, "Task", "Add Alex", "Dana");
+    await h.agent.settled(run.id);
+    vi.spyOn(SandboxM365Api.prototype, "removeGroupMember").mockRejectedValue(new ConnectorError("down", 503));
+    for (let i = 0; i < MAX_REMOVAL_TRIES; i++) await h.tick(2 + i * 1.1);
+    const [grant] = h.store.listAccessGrants({ orgId: h.org.id });
+    expect(h.store.getTicket(grant.ticket_id!)).toMatchObject({ status: "escalated", assignee: "unassigned", title: `Remove ${ALEX} from VPN Users` });
   });
 
   it("works for Google groups too", async () => {
