@@ -792,6 +792,8 @@ export class AgentService {
         this.assertNotPaused(this.requireOrg(run.org_id));
       }
       const timing = await this.prepareTiming(run, action, tool, input);
+      const undo = changesCustomer && !timing?.temporary ? await this.prepareUndo(run, tool, input) : null;
+      this.assertNotPaused(this.requireOrg(run.org_id));
       this.store.markActionStarted(action.id);
       let output = await tool.run(input, ctx).catch((err) => {
         timing?.failed(err);
@@ -812,6 +814,7 @@ export class AgentService {
         }
       }
       this.store.finishAction(action.id, { status: "executed", result: output ?? { ok: true }, secrets });
+      await undo?.(action.id, output);
       if (handedOver) this.store.markHandedOver(action.id);
       else if (secrets && run.ticket_id) this.reopenForHandover(run.ticket_id);
       if (changesCustomer) {
@@ -839,6 +842,22 @@ export class AgentService {
   }
 
   /**
+   * Reads what a technician needs to put this change back, and returns what saves it once the change is made.
+   * Not knowing only means that there's no undo, so a failure here never stops the change.
+   */
+  private async prepareUndo(run: Run, tool: HaleyTool, input: unknown) {
+    const { undo } = tool;
+    const connector = undo && this.connectorsFor(run.org_id).findLast((c) => c.tools.some((t) => t.name === tool.name));
+    const plan = connector && (await undo.plan(input).catch(() => null));
+    if (!plan) return null;
+    return async (actionId: string, output: unknown) => {
+      if ((output as { changed?: boolean } | null)?.changed === false) return;
+      const data = undo.after ? await undo.after(plan.data).catch(() => null) : plan.data;
+      if (data) this.store.saveUndo(actionId, connector.integrationId, { ...plan, data });
+    };
+  }
+
+  /**
    * Access with an end date: records it before the change, and settles the record with the result. Also closes the
    * record of temporary access that this change replaces or takes away, so the server doesn't remove it again later.
    */
@@ -863,6 +882,8 @@ export class AgentService {
       ? this.store.createAccessGrant({ org_id: run.org_id, ticket_id: run.ticket_id, action_id: action.id, integration_id: integrationId, tool: tool.name, ids, ...who, ends_at: endsAt, approved_by: approvedBy })
       : null;
     return {
+      /** It has its own list, and undoing its removal would make it permanent. */
+      temporary: Boolean(until || current),
       failed: (err: unknown) => {
         // A refusal means nothing happened. After a timeout or a server error nobody knows, so a person looks.
         const refused = err instanceof ConnectorError && err.status !== undefined && err.status < 500;

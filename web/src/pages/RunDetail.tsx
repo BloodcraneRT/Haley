@@ -11,6 +11,7 @@ import { Markdown } from "../components/Markdown";
 import { PageHeader } from "../components/PageHeader";
 import { ActionStatusPill, FixStatePill, Pill, RiskPill, RunModeBadge, RunStatusPill } from "../components/Pill";
 import { RelativeTime } from "../components/RelativeTime";
+import { UndoChange } from "../components/UndoChange";
 import { RevealSecretButton } from "../components/RevealSecret";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -391,6 +392,7 @@ export function ToolCall({
             <CodeBlock value={action.check.output} />
           </Disclosure>
         )}
+        {action?.undo && <UndoChange action={action} onDone={onDecided} />}
         {action?.has_secrets && (
           <div style={{ flexBasis: "100%" }}>
             <RevealSecretButton actionId={action.id} />

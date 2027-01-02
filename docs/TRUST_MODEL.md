@@ -78,6 +78,8 @@ An approve rule can also name **people at the client who must agree first**. The
 
 The client's page also shows a **track record**: how often each kind of change was approved, turned down, failed or didn't hold in 90 days. On a supervised client, a technician can turn a clean record (at least 10 approvals over 5 runs, nothing turned down or failed, and no bad sampled review) into a suggested allow rule. It's offered only for the few changes marked as routine, such as syncing a device, and it does nothing until an admin adds it. The record is checked again at that moment.
 
+Technicians can **undo** simple changes for 30 days: licences, group members and automatic replies. Haley can't undo anything herself. Undoing follows the client's "deny" rules, and the people a rule names as approvers are the only ones who can. See `docs/specs/UNDO.md`.
+
 ## Hard rails
 
 These are enforced in code for every client, in every mode. No rule or setting can relax them.

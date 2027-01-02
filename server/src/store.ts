@@ -52,6 +52,7 @@ import {
   type ApprovalSettings,
   type BillingSettings,
   type HelpdeskSettings,
+  UNDO_DAYS,
   type ReviewReason,
   type TicketReview,
   type ToolRecord,
@@ -60,6 +61,7 @@ import {
   ALERT_PROVIDERS,
   alertTicketsOn,
 } from "./types.js";
+import type { UndoPlan } from "./connectors/types.js";
 import type { ModelProfile } from "./ai/providers.js";
 import { DEFAULT_PSA_OPTIONS, type PsaConnection, type PsaKind, type PsaOptions, type TicketLink } from "./psa/types.js";
 
@@ -1021,7 +1023,7 @@ export class Store {
           OR e.kind = 'agent_note'
           -- The requester closes it themselves when they confirm the fix on the status page.
           OR (e.kind IN ('status_change', 'field_change') AND e.author NOT IN (t.requester_name, t.requester_email, 'Requester'))
-          OR (e.kind = 'action' AND json_extract(e.meta, '$.decision') IN ('approved', 'rejected', 'changes_requested'))
+          OR (e.kind = 'action' AND (json_extract(e.meta, '$.decision') IN ('approved', 'rejected', 'changes_requested') OR json_extract(e.meta, '$.undone') = 1))
         )) THEN 1 ELSE 0 END) AS technician_touched
       FROM ticket_events e JOIN tickets t ON t.id = e.ticket_id
       WHERE t.org_id = ? GROUP BY e.ticket_id
@@ -1100,6 +1102,7 @@ export class Store {
            SUM(a.decided_by IS NULL AND a.status = 'executed') AS automatic,
            SUM(a.status = 'failed') AS failed,
            SUM(COALESCE(f.state = 'failed', 0)) AS didNotHold,
+           SUM(EXISTS (SELECT 1 FROM action_undos u WHERE u.action_id = a.id AND u.undone_at IS NOT NULL)) AS undone,
            COUNT(DISTINCT CASE WHEN a.decided_by IS NOT NULL AND a.decided_by <> 'system' AND a.status = 'executed' THEN a.run_id END) AS approvedRuns,
            SUM(a.status = 'executed' AND EXISTS (SELECT 1 FROM ticket_reviews v WHERE v.ticket_id = r.ticket_id AND v.verdict = 'not_right')) AS inBadReview
          FROM actions a JOIN runs r ON r.id = a.run_id LEFT JOIN fix_checks f ON f.action_id = a.id LEFT JOIN tickets t ON t.id = r.ticket_id
@@ -1112,7 +1115,7 @@ export class Store {
     return rows
       .map((r) => ({
         tool: r.tool as string, approved: n(r.approved), turnedDown: n(r.turnedDown), automatic: n(r.automatic), failed: n(r.failed),
-        didNotHold: n(r.didNotHold), approvedRuns: n(r.approvedRuns), inBadReview: n(r.inBadReview),
+        didNotHold: n(r.didNotHold), undone: n(r.undone), approvedRuns: n(r.approvedRuns), inBadReview: n(r.inBadReview),
       }))
       .filter((r) => r.approved + r.turnedDown + r.automatic + r.failed > 0);
   }
@@ -2020,7 +2023,40 @@ export class Store {
       handed_over_at: (row.handed_over_at as string) ?? null,
       created_at: row.created_at as string,
       check: this.actionCheck(row.id as string),
+      undo: this.actionUndo(row.id as string),
     };
+  }
+
+  // ------------------------------------------------------------- undo
+
+  private actionUndo(actionId: string): Action["undo"] {
+    const row = this.db.prepare("SELECT text, limits, undone_by, undone_at, created_at FROM action_undos WHERE action_id = ?").get(actionId) as Row | undefined;
+    if (!row) return null;
+    const open = !row.undone_at && Date.parse(row.created_at as string) > Date.now() - UNDO_DAYS * 86_400_000;
+    return { text: row.text as string, limit: row.limits as string, available: open, undone_by: (row.undone_by as string) ?? null, undone_at: (row.undone_at as string) ?? null };
+  }
+
+  saveUndo(actionId: string, integrationId: string, plan: UndoPlan): void {
+    this.db
+      .prepare("INSERT INTO action_undos (action_id, integration_id, data_sealed, text, limits, account, groups, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(actionId, integrationId, seal(this.secretKey, json(plan.data)), plan.text, plan.limit ?? "", plan.account, json(plan.groups ?? []), now());
+  }
+
+  getUndo(actionId: string): (Pick<UndoPlan, "data" | "account"> & { integrationId: string; groups: string[] }) | null {
+    const row = this.db.prepare("SELECT * FROM action_undos WHERE action_id = ?").get(actionId) as Row | undefined;
+    if (!row) return null;
+    return { integrationId: row.integration_id as string, data: parse(unseal(this.secretKey, row.data_sealed as string), {}), account: row.account as string, groups: parse<string[]>(row.groups, []) };
+  }
+
+  /** So two people can't undo it at once. A claim left by a restart runs out. */
+  claimUndo(actionId: string): boolean {
+    const stale = new Date(Date.now() - 5 * 60_000).toISOString();
+    return this.db.prepare("UPDATE action_undos SET claimed_at = ? WHERE action_id = ? AND undone_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)").run(now(), actionId, stale).changes > 0;
+  }
+
+  /** `by`: who undid it; null when it didn't work and can be tried again. */
+  settleUndo(actionId: string, by: string | null): void {
+    this.db.prepare("UPDATE action_undos SET claimed_at = NULL, undone_by = ?, undone_at = ? WHERE action_id = ?").run(by, by && now(), actionId);
   }
 
   // --------------------------------------------------- outcomes of changes

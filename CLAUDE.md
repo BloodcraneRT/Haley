@@ -37,7 +37,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck and tests for both packages, plus
 - `docs/CHANNELS.md`: channel setup, chat approvals and the phone guide.
 - `docs/M365_ONBOARDING.md` and `docs/PRICING.md`.
 - `docs/research/INTEGRATION_API_NOTES.md`: vendor API notes, which queries are unverified, and the live checklist.
-- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md`, `ARTICLE_REVIEW.md`, `EXCHANGE_PACK.md` (phase 1 built), `EVALUATION_SET.md`, `RELIABILITY.md`, `ASK_APPROVER.md`, `TEMPORARY_ACCESS.md`, `TRUST_SCORECARD.md` and `NEO_FOLLOWUPS.md`.
+- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md`, `ARTICLE_REVIEW.md`, `EXCHANGE_PACK.md` (phase 1 built), `EVALUATION_SET.md`, `RELIABILITY.md`, `ASK_APPROVER.md`, `TEMPORARY_ACCESS.md`, `TRUST_SCORECARD.md`, `UNDO.md` and `NEO_FOLLOWUPS.md`.
 
 ## Rules for code
 
@@ -69,6 +69,7 @@ Phases 1 to 4 are built and merged. Still to check against real systems:
 - Turn on alert tickets for one test client in NinjaOne, and check that an alert opens one ticket.
 - Sign in once against a real Microsoft tenant.
 - List, turn off and delete a test inbox rule on a Microsoft 365 test tenant.
+- Undo a licence, a group change and automatic replies on a Microsoft 365 test tenant, and a group change on Google.
 - Run one harmless script or device sync on Intune and NinjaOne, and check that its outcome appears on the run.
 
 Update this section when one of these is done or a new phase starts.

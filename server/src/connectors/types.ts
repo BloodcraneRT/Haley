@@ -38,6 +38,33 @@ export interface TimedAccess<I = any> {
   endTool: string;
 }
 
+/** What a technician needs to put a simple change back. */
+export interface UndoPlan {
+  /** What `run` needs, as ids where the platform has them. Stored encrypted, and never shown. */
+  data: Record<string, unknown>;
+  /** What the undo does, as a sentence for the button's confirmation. */
+  text: string;
+  /** What it can't put back, when there's something. */
+  limit?: string;
+  account: string;
+  /** Every name of the group it changes, for client rules. */
+  groups?: string[];
+}
+
+export interface Undo<I = any> {
+  /** Reads the state just before the change. Null when the change won't change anything. */
+  plan: (input: I) => Promise<UndoPlan | null>;
+  /** Reads what the change left behind, when `run` has to compare with it. */
+  after?: (data: any) => Promise<Record<string, unknown>>;
+  /** Puts it back. Throws UndoRefused when someone changed it since. */
+  run: (data: any) => Promise<void>;
+  /** The tool that makes the opposite change, which client rules may name. */
+  tool: string;
+}
+
+/** The state is no longer what the change left, so putting it back would overwrite someone's work. */
+export class UndoRefused extends Error {}
+
 /**
  * A capability Haley's agent can call. Connectors and built-ins both produce these;
  * the runner handles validation, approval policy, auditing and secret redaction.
@@ -80,6 +107,8 @@ export interface HaleyTool<I = any> {
   verify?: FixVerify<I>;
   /** For a tool that gives access: lets it be given until a date. `run` returns `changed: false` if they already had it. */
   timed?: TimedAccess<I>;
+  /** For simple changes that a technician can put back with one click. */
+  undo?: Undo<I>;
   run: (input: I, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -98,6 +127,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   guard?: (input: z.infer<S>) => Promise<string | null>;
   verify?: FixVerify<z.infer<S>>;
   timed?: TimedAccess<z.infer<S>>;
+  undo?: Undo<z.infer<S>>;
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown>;
 }): HaleyTool<z.infer<S>> {
   return tool as HaleyTool<z.infer<S>>;
