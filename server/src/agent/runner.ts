@@ -424,6 +424,7 @@ export class AgentService {
           rationale,
           status: "planned",
           policyReason: decision.reason,
+          private: tool.private,
         });
         this.store.finishAction(planned.id, { status: "planned", result: { planned: true, live: decision.outcome } });
         pending.results[call.id] = {
@@ -446,6 +447,7 @@ export class AgentService {
         rationale,
         status: decision.outcome === "approve" ? "pending_approval" : decision.outcome === "block" ? "blocked" : "approved",
         policyReason: decision.reason,
+        private: tool.private,
         approvers: decision.outcome === "approve" ? decision.approvers : [],
       });
       if (decision.outcome === "run") {

@@ -1470,12 +1470,13 @@ export class Store {
     status: ActionStatus;
     policyReason?: string;
     approvers?: string[];
+    private?: boolean;
   }): Action {
     const id = newId("act");
     this.db
       .prepare(
-        `INSERT INTO actions (id, run_id, org_id, tool_use_id, tool, input, risk, description, rationale, status, policy_reason, approvers, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO actions (id, run_id, org_id, tool_use_id, tool, input, risk, description, rationale, status, policy_reason, approvers, private, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1490,9 +1491,33 @@ export class Store {
         input.status,
         input.policyReason ?? "",
         json(input.approvers ?? []),
+        input.private ? 1 : 0,
         now(),
       );
     return this.getAction(id)!;
+  }
+
+  /**
+   * Runs that may hold someone's private details: ones where Haley looked them up, and every other run on the
+   * same ticket, since she reads the ticket's history each time.
+   */
+  privateRunIds(): Set<string> {
+    const rows = this.db
+      .prepare(
+        `WITH seen AS (SELECT DISTINCT run_id FROM actions WHERE private = 1 AND status IN ('executed', 'failed'))
+         SELECT id FROM runs WHERE id IN (SELECT run_id FROM seen)
+           OR ticket_id IN (SELECT ticket_id FROM runs WHERE ticket_id IS NOT NULL AND id IN (SELECT run_id FROM seen))`,
+      )
+      .all() as Row[];
+    return new Set(rows.map((r) => r.id as string));
+  }
+
+  /** When Haley first looked up private details on a ticket; null if she never did. */
+  privateSince(ticketId: string): string | null {
+    const row = this.db
+      .prepare("SELECT MIN(a.created_at) AS at FROM actions a JOIN runs r ON r.id = a.run_id WHERE r.ticket_id = ? AND a.private = 1 AND a.status IN ('executed', 'failed')")
+      .get(ticketId) as Row;
+    return (row.at as string) ?? null;
   }
 
   getAction(id: string): Action | null {

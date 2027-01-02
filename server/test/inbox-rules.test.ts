@@ -60,10 +60,10 @@ describe("private reads", () => {
     expect(decidePrivateRead(null, [ISAIAH], { email: null, assurance: "none", authorized: false, monitoring: true }).outcome).toBe("approve");
   });
 
-  it("are all reads that say whose information they show and what a technician approves", () => {
+  it("say whose information they show and what a technician approves", () => {
     const tools = m365Tools(new SandboxM365Api({ load: () => null, save: () => {} })).filter((t) => t.private);
-    expect(tools.map((t) => t.name)).toEqual([LIST]);
-    for (const t of tools) expect([t.risk, Boolean(t.resolveTargets), Boolean(t.describe)]).toEqual(["read", true, true]);
+    expect(tools.map((t) => t.name)).toEqual([LIST, "m365_disable_inbox_rule", "m365_delete_inbox_rule"]);
+    for (const t of tools) expect([t.name, Boolean(t.resolveTargets), Boolean(t.describe)]).toEqual([t.name, true, true]);
   });
 
   it("let someone see their own rules, and hold anyone else's for a technician whatever the client's rules say", async () => {

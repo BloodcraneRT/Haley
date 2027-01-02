@@ -152,6 +152,40 @@ describe("Microsoft sign-in", () => {
     } finally { await t.app.close(); }
   });
 
+  it("hides private details, and what Haley wrote about them, from viewers only", async () => {
+    const t = await setup();
+    try {
+      const { technician, headers } = await t.member("viewer");
+      const org = t.store.createOrg({ name: "Acme" });
+      const ticket = t.store.createTicket({ orgId: org.id, title: "Mail is missing", requesterEmail: "sam@acme.example" });
+      const other = t.store.createTicket({ orgId: org.id, title: "Mail is missing", requesterEmail: "sam@acme.example" });
+      const act = (ticketId: string, tool: string, over: object = {}) => {
+        const run = t.store.createRun({ orgId: org.id, ticketId, kind: "ticket", title: "Mail", instruction: "", createdBy: "email" });
+        const action = t.store.createAction({ runId: run.id, orgId: org.id, toolUseId: "u", tool, input: { q: "SECRET" }, risk: "read", description: "SECRET", rationale: "SECRET", status: "approved", ...over });
+        t.store.finishAction(action.id, { status: "executed", result: { found: "SECRET" } });
+        t.store.saveRunProgress(run.id, { status: "completed", summary: "SECRET", messages: [{ role: "assistant", parts: [{ type: "text", text: "SECRET" }] }] });
+        return run.id;
+      };
+      t.store.addTicketEvent(ticket.id, "agent_note", "haley", "Looking into it");
+      await new Promise((r) => setTimeout(r, 5));
+      const looked = act(ticket.id, "m365_list_inbox_rules", { private: true });
+      const later = act(ticket.id, "m365_get_user");
+      t.store.addTicketEvent(ticket.id, "agent_note", "haley", "SECRET");
+      t.store.addTicketEvent(ticket.id, "comment", "Jordan", "Thanks");
+      const pending = t.store.createAction({ runId: later, orgId: org.id, toolUseId: "p", tool: "m365_disable_inbox_rule", input: {}, risk: "write", description: "SECRET", rationale: "SECRET", status: "pending_approval" });
+      const read = async (url: string) => (await t.app.inject({ url, headers })).body;
+      const urls = [`/api/tickets/${ticket.id}`, `/api/runs/${looked}`, `/api/runs/${later}`, "/api/runs", "/api/approvals", `/api/tickets/${other.id}/similar`];
+      for (const url of urls) expect([url, (await read(url)).includes("SECRET")]).toEqual([url, false]);
+      expect(await read(`/api/tickets/${ticket.id}`)).toMatch(/Looking into it.*Thanks/);
+      expect(await read("/api/approvals")).toContain(pending.id);
+
+      // Work that looked up nothing private is still open to viewers, and technicians see everything.
+      expect(await read(`/api/runs/${act(other.id, "m365_get_user")}`)).toContain("SECRET");
+      t.store.updateTechnician(technician.id, { role: "technician" });
+      for (const url of urls) expect([url, (await read(url)).includes("SECRET")]).toEqual([url, true]);
+    } finally { await t.app.close(); }
+  });
+
   it("posts comments as the signed-in person, whatever name the request gives", async () => {
     const t = await setup();
     try {

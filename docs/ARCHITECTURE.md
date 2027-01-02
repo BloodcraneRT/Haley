@@ -120,7 +120,7 @@ Scripts, restarts and device isolation finish after their API call returns. Such
 
 Every tool declares one. The full decision matrix, including identity assurance, authorized approvers, protected accounts and volume limits, is in [TRUST_MODEL.md](TRUST_MODEL.md).
 
-- `read`: no side effects. Mark it `private: true` if it shows someone's personal details: it then runs only for the verified owner or a technician (`decidePrivateRead`), and needs `resolveTargets` and `describe()`.
+- `read`: no side effects. Mark it `private: true` if it shows someone's personal details: it then runs only for the verified owner or a technician (`decidePrivateRead`), and needs `resolveTargets` and `describe()`. `private` on any tool also hides its result, and what Haley writes after it, from viewers (`viewerPrivacy.ts`). A new route that returns actions, run summaries or ticket events to viewers has to use it.
 - `internal`: writes only inside Haley (ticket fields, notes, replies, KB articles). Never gated. `save_knowledge_article` decides itself whether the text is published or held as a draft.
 - `write`: changes a customer system in a routine, reversible way.
 - `destructive`: security-sensitive or hard to undo.

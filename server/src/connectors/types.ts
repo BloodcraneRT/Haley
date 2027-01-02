@@ -48,9 +48,10 @@ export interface HaleyTool<I = any> {
    */
   rail?: "technician_only" | "self_only";
   /**
-   * For a `read` tool that shows someone's private information (who they write to, what their mail rules say).
-   * Other reads always run. This one runs on its own only for a verified requester asking about their own
-   * account, or for a technician; otherwise a technician approves it. Needs `resolveTargets` and `describe`.
+   * The tool shows someone's private information (who they write to, what their mail rules say). Viewers don't
+   * see what it returned or what Haley wrote after it (see viewerPrivacy.ts).
+   * A private `read` doesn't always run, as other reads do: only for a verified requester asking about their own
+   * account, or for a technician. Otherwise a technician approves it. Needs `resolveTargets` and `describe`.
    */
   private?: boolean;
   /** Extra check on the actual input; returns a reason when the call must wait for a technician. */

@@ -1119,6 +1119,8 @@ export interface RunDetail {
   usage?: { modelCalls: number; inputTokens: number; outputTokens: number; usd: number | null; unpricedModels: string[] };
   actions: Action[];
   transcript: TranscriptStep[];
+  /** The run may hold someone's private details, and this role may not see them. */
+  transcriptHidden?: boolean;
 }
 
 // ------------------------------------------------------------------ session

@@ -448,6 +448,9 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
    );`,
+  // 25: actions whose results show someone's private details, which viewers don't see
+  `ALTER TABLE actions ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+   UPDATE actions SET private = 1 WHERE tool IN ('m365_list_inbox_rules', 'm365_disable_inbox_rule', 'm365_delete_inbox_rule');`,
 ];
 
 export function openDb(path: string): Db {

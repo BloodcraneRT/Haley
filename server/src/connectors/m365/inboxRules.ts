@@ -128,6 +128,7 @@ export function inboxRuleTools(api: M365Api, accountOf: (input: { user: string }
       input: z.object(target),
       risk: "write",
       rail: "self_only",
+      private: true,
       resolveTargets: accountOf,
       describe: (i) => `Turn off the inbox rule "${ruleName(i.ruleName)}" in ${oneLine(i.user)}'s mailbox`,
       run: async ({ user, ruleId, ruleName: name }) => {
@@ -147,6 +148,7 @@ export function inboxRuleTools(api: M365Api, accountOf: (input: { user: string }
       risk: "destructive",
       // The result shows what the rule said, which is as private as listing it.
       rail: "self_only",
+      private: true,
       resolveTargets: accountOf,
       describe: (i) => `Delete the inbox rule "${ruleName(i.ruleName)}" in ${oneLine(i.user)}'s mailbox`,
       run: async ({ user, ruleId, ruleName: name }) => {

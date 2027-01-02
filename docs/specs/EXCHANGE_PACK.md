@@ -7,6 +7,7 @@ Status: **phase 1 is built**, 2027-01-02, and not tried on a live tenant. Phases
 - Turning off or deleting someone else's rule always waits for a technician too. A deleted rule's record also shows what it said.
 - Changing a rule takes its id and its name, and both must match, because the name is what a technician approves.
 - Folders appear as ids. Reading their names needs a mail permission Haley doesn't have. A rule counts as hiding mail when it moves mail and marks it as read. Moving alone isn't flagged.
+- Viewers don't see what Haley read in a mailbox, or what she wrote after reading it.
 - A plan skips a private read that would have to wait, instead of holding the plan up.
 
 ## The problem
