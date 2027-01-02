@@ -52,15 +52,15 @@ export const TICKET_PRIORITIES: TicketPriority[] = ["low", "normal", "high", "ur
 export type RunStatus = "queued" | "running" | "awaiting_approval" | "completed" | "failed";
 export type RunKind = "ticket" | "task";
 
+/** Names Haley records for her own work in the audit log and on runs. None of them is a person. */
+export const SYSTEM_ACTORS = ["haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "phone", "push", "monitoring", "follow-up", "fix-check"];
+
 /**
  * read        - no side effects
  * internal    - writes only inside Haley (notes, KB, ticket fields); always auto-run
  * write       - changes a customer system (license, group, account state)
  * destructive - security-sensitive or hard to undo (password resets, disabling users, deletes)
  */
-/** Names Haley records for her own work in the audit log and on runs. None of them is a person. */
-export const SYSTEM_ACTORS = ["haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "phone", "push", "monitoring", "follow-up", "fix-check"];
-
 export type Risk = "read" | "internal" | "write" | "destructive";
 
 export type ActionStatus =
