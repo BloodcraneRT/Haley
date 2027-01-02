@@ -123,6 +123,10 @@ export interface HaleyApp {
   insights: InsightService;
 }
 
+/** The dashboard loads nothing from other sites, runs no inline script, and can't be framed (a hidden Approve button). */
+const DASHBOARD_CSP =
+  "default-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
 export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, psaFactory }: AppDeps): Promise<HaleyApp> {
   const db = openDb(config.dbPath);
   const store = new Store(db, config.secretKey);
@@ -1646,7 +1650,14 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   const webDist = config.webDist ? resolve(config.webDist) : null;
   if (webDist && existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      setHeaders: (reply) => {
+        reply.header("content-security-policy", DASHBOARD_CSP);
+        reply.header("x-content-type-options", "nosniff");
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api/")) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");
