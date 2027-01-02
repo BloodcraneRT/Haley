@@ -165,6 +165,19 @@ describe("confirmation rules in policy", () => {
 });
 
 describe("asking an approver", () => {
+  it("gives a ticket she left open after a no to a technician, once", async () => {
+    const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(text("She said no.")), turn(text("Still no."))));
+    await h.work();
+    expect(h.now().status).not.toBe("escalated");
+    await h.press("no");
+    await h.settle();
+    expect(h.now()).toMatchObject({ status: "escalated", assignee: "unassigned" });
+    expect(h.store.listTicketEvents(h.ticket.id).at(-1)).toMatchObject({ kind: "escalation", body: expect.stringContaining("said no") });
+    h.store.updateTicket(h.ticket.id, { status: "in_progress", assignee: "haley" }, "Dana");
+    await h.work();
+    expect(h.now().status).toBe("in_progress");
+  });
+
   it("continues after an answer that came while the client was paused", async () => {
     const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(text("Done."))));
     await h.work();

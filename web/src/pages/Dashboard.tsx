@@ -24,6 +24,7 @@ import { Allow } from "../components/Access";
 import { api, errorMessage } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
+import { AccessGrants } from "../components/AccessGrants";
 import { HandoverList } from "../components/Handover";
 import { OpenIncidentsBanner } from "../components/Incidents";
 import { PageHeader } from "../components/PageHeader";
@@ -240,6 +241,7 @@ export function DashboardPage() {
             <section aria-labelledby="queue-title" className="stack">
               {handovers.error && <ErrorBanner error={handovers.error} onRetry={handovers.reload} />}
               {handovers.data && handovers.data.length > 0 && <HandoverList items={handovers.data} />}
+              <AccessGrants soonOnly />
               <div className="section-title" style={{ marginBottom: 0 }}>
                 <h2 id="queue-title">Approval queue</h2>
                 {queue.length > 0 && <span className="count">{queue.length}</span>}

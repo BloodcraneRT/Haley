@@ -300,7 +300,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
     defineTool({
       name: "schedule_follow_up",
       description:
-        "Schedule yourself to come back to this ticket later, e.g. to remove temporary access when it expires, check that a fix held, or chase a reply. At that time you'll get the ticket again with this instruction, acting with the same requester's authority.",
+        "Schedule yourself to come back to this ticket later, e.g. to check that a fix held, or chase a reply. At that time you'll get the ticket again with this instruction, acting with the same requester's authority.",
       input: z.object({
         runAt: z.iso.datetime({ offset: true }).describe("When to follow up, ISO 8601 with timezone, e.g. 2026-10-03T17:00:00Z"),
         instruction: z.string().min(5).describe("What to do then, specific enough to act on without re-reading everything"),

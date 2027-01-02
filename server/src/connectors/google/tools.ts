@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
 import { ConnectorError, defineTool, SensitiveResult, type HaleyTool } from "../types.js";
 import type { GoogleApi } from "./api.js";
 
 const email = z.string().email().describe("The user's primary email address");
+
+const until = z.iso.datetime({ offset: true }).optional().describe("For temporary access: when it ends, ISO 8601 with timezone, e.g. 2026-10-03T17:00:00Z. The access is then removed automatically. Ask the requester if the end isn't clear; leave it out for permanent access.");
 
 export function googleTools(api: GoogleApi): HaleyTool[] {
   /** An address that isn't a group's main one may be its alias, so it counts as unknown rather than as another group. */
@@ -74,18 +77,28 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
         groupEmail: z.string().email(),
         userEmail: z.string().email(),
         role: z.enum(["MEMBER", "MANAGER", "OWNER"]).default("MEMBER"),
+        until,
       }),
       risk: "write",
       resolveTargets: accountOf,
       groupNames: async ({ groupEmail }) => groupNames(groupEmail),
       grantsAccess: true,
-      describe: (i) => `Add ${i.userEmail} to ${i.groupEmail} as ${i.role}`,
+      describe: (i) => `Add ${i.userEmail} to ${i.groupEmail} as ${i.role}${untilText(i.until)}`,
+      timed: {
+        key: async ({ groupEmail, userEmail }) => {
+          const [account] = await accountOf({ userEmail });
+          const group = groupEmail.toLowerCase();
+          return { ids: { user: account, group }, account, resource: groupEmail, names: await groupNames(groupEmail).catch(() => [groupEmail]) };
+        },
+        end: (ids) => api.removeGroupMember(ids.group, ids.user),
+        endTool: "gws_remove_group_member",
+      },
       run: async ({ groupEmail, userEmail, role }) => {
         try {
           await api.addGroupMember(groupEmail, userEmail, role);
         } catch (err) {
           if (!(err instanceof ConnectorError && err.status === 409)) throw err;
-          return { ok: true, group: groupEmail, user: userEmail, note: "They were already a member, so nothing changed, including their role." };
+          return { ok: true, changed: false, group: groupEmail, user: userEmail, note: "They were already a member, so nothing changed, including their role." };
         }
         return { ok: true, group: groupEmail, user: userEmail, role };
       },

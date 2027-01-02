@@ -10,6 +10,8 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
+import { endDateProblem, endDateText } from "../accessGrants.js";
+import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
 import { applyRails, applyConfirmations, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { RunQueue, type Priority } from "./runQueue.js";
@@ -234,6 +236,7 @@ export class AgentService {
 
   /** Continues the runs that were going when the process stopped. Call once, before anything else starts runs. */
   recoverInterrupted(nowMs = Date.now()): void {
+    this.store.checkInterruptedGrants();
     for (const run of this.store.listInterruptedRuns()) {
       try {
         this.recover(run, nowMs);
@@ -771,8 +774,13 @@ export class AgentService {
         });
         this.assertNotPaused(this.requireOrg(run.org_id));
       }
+      const timing = await this.prepareTiming(run, action, tool, input);
       this.store.markActionStarted(action.id);
-      let output = await tool.run(input, ctx);
+      let output = await tool.run(input, ctx).catch((err) => {
+        timing?.failed(err);
+        throw err;
+      });
+      if (timing) output = timing.done(output);
       let secrets: Record<string, string> | null = null;
       let handedOver = false;
       if (output instanceof SensitiveResult) {
@@ -813,6 +821,56 @@ export class AgentService {
     }
   }
 
+  /**
+   * Access with an end date: records it before the change, and settles the record with the result. Also closes the
+   * record of temporary access that this change replaces or takes away, so the server doesn't remove it again later.
+   */
+  private async prepareTiming(run: Run, action: Action, tool: HaleyTool, input: unknown) {
+    const { timed } = tool;
+    const until = (input as { until?: string }).until;
+    const granting = timed ? tool : [...this.toolsFor(run).values()].find((t) => t.timed?.endTool === tool.name);
+    if (!granting?.timed || (!until && !this.store.listAccessGrants({ orgId: run.org_id }).length)) return null;
+    const problem = until ? endDateProblem(until) : null;
+    if (problem) throw new Error(`Not done: ${problem}`);
+    // The removal tools name the person and the group the same way as the ones that add.
+    const { ids, ...who } = await granting.timed.key(input);
+    const current = this.store.findAccessGrant(run.org_id, granting.name, ids);
+    const end = (reason: "removed" | "replaced") => current && this.store.endAccessGrant(current.id, AGENT, reason);
+    const approvedBy = action.decided_by || null;
+    const endsAt = until ? new Date(until).toISOString() : "";
+    const id = timed && until
+      ? this.store.createAccessGrant({ org_id: run.org_id, ticket_id: run.ticket_id, action_id: action.id, tool: tool.name, ids, ...who, ends_at: endsAt, approved_by: approvedBy })
+      : null;
+    return {
+      failed: (err: unknown) => {
+        // A refusal means nothing happened. After a timeout or a server error nobody knows, so a person looks.
+        const refused = err instanceof ConnectorError && err.status !== undefined && err.status < 500;
+        if (id && refused) this.store.deleteAccessGrant(id);
+        else if (id) this.store.setAccessGrantState(id, "check");
+      },
+      done: (output: unknown): unknown => {
+        if (!timed) {
+          end("removed");
+          return output;
+        }
+        const result = output as Record<string, unknown>;
+        if (result.changed !== false) {
+          end("replaced");
+          if (id) this.store.setAccessGrantState(id, "active");
+          return id ? { ...result, accessEnds: endDateText(endsAt), note: "The access is removed automatically then, so don't schedule a follow-up for it." } : output;
+        }
+        if (id) this.store.deleteAccessGrant(id);
+        if (id && current?.state === "active") {
+          this.store.moveAccessGrant(current.id, endsAt, { actionId: action.id, approvedBy });
+          return { ...result, accessEnds: endDateText(endsAt), note: "They already had this access until another date, which is now moved. It's removed automatically then." };
+        }
+        if (id) return { ...result, note: "They were already a member, and not through temporary access, so nothing changed and nothing will be removed. Tell the technician that no end date is set." };
+        if (current) return { ...result, note: `They already have this access, but only until ${endDateText(current.ends_at)}. Only a technician can make it permanent.` };
+        return output;
+      },
+    };
+  }
+
   /** Haley may have set the status before the change that left credentials to pass on. */
   private reopenForHandover(ticketId: string) {
     const status = this.store.getTicket(ticketId)?.status;
@@ -833,7 +891,7 @@ export class AgentService {
   }
 
   /** Directory departments of the target accounts (lowercase), for client rules that match on department. */
-  private async departmentsOf(targets: string[], tools: Map<string, HaleyTool>): Promise<string[]> {
+  async departmentsOf(targets: string[], tools: Map<string, HaleyTool>): Promise<string[]> {
     const lookup = tools.get("m365_get_user");
     if (!lookup || !targets.length) return [];
     const ctx: ToolContext = { orgId: "", runId: "", ticketId: null };
@@ -888,7 +946,23 @@ export class AgentService {
       this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, body, { runId, summary: true, plan: run.mode === "plan" });
     }
     this.store.audit({ orgId: run.org_id, actor: AGENT, action: "run.completed", target: runId });
-    if (run.mode === "live") this.startFollowupIfNeeded(run.ticket_id);
+    if (run.mode === "live") {
+      this.passOnRefusal(run.ticket_id);
+      this.startFollowupIfNeeded(run.ticket_id);
+    }
+  }
+
+  /** An approver said no, and Haley left the ticket open with herself: nobody would look at it again. */
+  private passOnRefusal(ticketId: string | null) {
+    const ticket = ticketId ? this.store.getTicket(ticketId) : null;
+    if (!ticket || ticket.needs_followup || ticket.assignee !== AGENT || !["new", "in_progress"].includes(ticket.status)) return;
+    const asked = this.store.listConfirmations(ticket.id);
+    const last = asked.at(-1);
+    if (last?.answer !== "no" || asked.some((c) => c.state === "open")) return;
+    // Once per answer: a technician may hand the ticket back to her.
+    if (this.store.listTicketEvents(ticket.id).some((e) => e.meta.refused === last.id)) return;
+    this.store.updateTicket(ticket.id, { status: "escalated", assignee: "unassigned" }, AGENT);
+    this.store.addTicketEvent(ticket.id, "escalation", AGENT, `${last.approver} said no to Haley's question, and the ticket is still open. Check that the requester knows, and close it if nothing else is needed.`, { refused: last.id });
   }
 
   /** The requester wrote again while Haley was busy: take another pass with the new messages. */

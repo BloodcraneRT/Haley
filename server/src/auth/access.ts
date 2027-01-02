@@ -59,6 +59,7 @@ const ACCESS: Record<Access, string[]> = {
     "GET /api/kb/:id/versions",
     "GET /api/kb-drafts",
     "GET /api/handovers",
+    "GET /api/access-grants",
     "GET /api/kb-drafts/:id",
   ],
   technician: [
@@ -89,6 +90,9 @@ const ACCESS: Record<Access, string[]> = {
     "POST /api/actions/:id/reveal",
     "POST /api/actions/:id/handed-over",
     "POST /api/tickets/:id/told",
+    "PATCH /api/access-grants/:id",
+    "POST /api/access-grants/:id/keep",
+    "POST /api/access-grants/:id/remove",
     "POST /api/kb",
     "PUT /api/kb/:id",
     "DELETE /api/kb/:id",

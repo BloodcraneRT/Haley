@@ -50,6 +50,7 @@ import { IntegrationStatusPill, ModePill, Pill, RiskPill } from "../components/P
 import { ProviderLogo } from "../components/ProviderLogo";
 import { RelativeTime } from "../components/RelativeTime";
 import { RunRow } from "../components/RunRow";
+import { AccessGrants } from "../components/AccessGrants";
 import { SchedulesSection } from "../components/Schedules";
 import { usePoll } from "../hooks/usePoll";
 import { useDraft } from "../hooks/useDraft";
@@ -288,6 +289,8 @@ export function ClientDetailPage() {
           <ClientMemorySection orgId={o.id} />
 
           <SafetySettingsForm org={o} onSaved={() => void org.reload()} pause={pause} />
+
+          <AccessGrants orgId={o.id} />
 
           <SchedulesSection orgId={o.id} orgName={o.name} paused={o.settings.paused} />
 

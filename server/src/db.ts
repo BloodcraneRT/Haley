@@ -478,6 +478,30 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL
    );
    CREATE INDEX idx_confirmations_ticket ON confirmations(ticket_id);`,
+  // 29: access given until a date, which the server takes back
+  `CREATE TABLE access_grants (
+     id TEXT PRIMARY KEY,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
+     action_id TEXT NOT NULL,
+     tool TEXT NOT NULL,
+     ids TEXT NOT NULL,
+     names TEXT NOT NULL,
+     account TEXT NOT NULL,
+     resource TEXT NOT NULL,
+     state TEXT NOT NULL,
+     ends_at TEXT NOT NULL,
+     approved_by TEXT,
+     tries INTEGER NOT NULL DEFAULT 0,
+     next_try_at TEXT,
+     last_error TEXT,
+     ended_at TEXT,
+     ended_by TEXT,
+     end_reason TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_access_grants_state ON access_grants(state, ends_at);
+   CREATE INDEX idx_access_grants_ticket ON access_grants(ticket_id);`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

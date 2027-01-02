@@ -25,6 +25,19 @@ export type FixVerify<I = any> =
     }
   | { /** Why this system can't tell us, as a sentence. */ unavailable: string };
 
+/** Access that can be given until a date. The tool's input then has an optional `until`. */
+export interface TimedAccess<I = any> {
+  /**
+   * Who gets access to what. `ids` is what `end` needs, as ids where the platform has them, so that renaming the group
+   * can't send the removal elsewhere. `names` is every name of the group, for client rules. Throws when it can't be given.
+   */
+  key: (input: I) => Promise<{ ids: Record<string, string>; account: string; resource: string; names: string[] }>;
+  /** Takes the access away. A 404 means there was nothing to take away. */
+  end: (ids: Record<string, string>) => Promise<void>;
+  /** The tool a client rule would name to forbid the removal. */
+  endTool: string;
+}
+
 /**
  * A capability Haley's agent can call. Connectors and built-ins both produce these;
  * the runner handles validation, approval policy, auditing and secret redaction.
@@ -60,6 +73,8 @@ export interface HaleyTool<I = any> {
   guard?: (input: I) => Promise<string | null>;
   /** For changes that finish later (a script, a restart): how Haley's server checks the outcome. */
   verify?: FixVerify<I>;
+  /** For a tool that gives access: lets it be given until a date. `run` returns `changed: false` if they already had it. */
+  timed?: TimedAccess<I>;
   run: (input: I, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -76,6 +91,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   private?: boolean;
   guard?: (input: z.infer<S>) => Promise<string | null>;
   verify?: FixVerify<z.infer<S>>;
+  timed?: TimedAccess<z.infer<S>>;
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown>;
 }): HaleyTool<z.infer<S>> {
   return tool as HaleyTool<z.infer<S>>;
