@@ -1078,7 +1078,9 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT DISTINCT actor FROM audit_log WHERE created_at >= ? AND created_at < ?
-         AND actor NOT IN (${SYSTEM_ACTORS.map(() => "?").join(", ")}) AND actor NOT LIKE '%@%' AND actor NOT LIKE 'schedule:%'`,
+         AND actor NOT IN (${SYSTEM_ACTORS.map(() => "?").join(", ")}) AND actor NOT LIKE '%@%' AND actor NOT LIKE 'schedule:%'
+         -- The PSA sync records these under the connection's own name.
+         AND action NOT IN ('psa.synced', 'psa.ticket_skipped', 'psa.push_skipped')`,
       )
       .all(from, to, ...SYSTEM_ACTORS) as Array<{ actor: string }>;
     return rows.map((r) => r.actor).sort((a, b) => a.localeCompare(b));

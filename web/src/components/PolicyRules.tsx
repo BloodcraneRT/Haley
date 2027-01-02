@@ -54,7 +54,7 @@ const COMMON_TOOLS = [
 const HARD_RAILS = [
   "Wiping or retiring a device always needs a technician.",
   "Temporary Access Passes and BitLocker keys only go to the account's own owner without a technician.",
-  "Reading or deleting someone else's inbox rules always needs a technician.",
+  "Reading, turning off or deleting someone else's inbox rules always needs a technician.",
   "Adding someone to an admin or role-assignable group always needs a technician.",
 ];
 

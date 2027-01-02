@@ -80,7 +80,7 @@ These are enforced in code for every client, in every mode. No rule or setting c
 - **Wiping or retiring a device always needs a technician's approval**, even on a task a technician started.
 - **Temporary Access Passes and BitLocker recovery keys only go to the account's own owner without a technician.** Both let the holder get past that person's MFA or disk encryption, so a manager or authorized approver asking for someone else's goes to the approval queue.
 - **Private reads need the person themselves or a technician.** A mailbox's inbox rules show who someone hears from and where their mail goes. Haley reads them by herself only when the requester is verified (email level or above) and asks about their own mailbox. Anything else waits for a technician, including a request from an authorized approver, and a failed identity verification blocks it. Tasks a technician starts aren't held up. What she reads is kept on the run, where everyone with a dashboard login can see it.
-- **Deleting someone else's inbox rule always needs a technician.**
+- **Turning off or deleting someone else's inbox rule always needs a technician.** A person's own rules follow the matrix.
 - **Adding someone to an admin group always needs a technician.** This covers Entra role-assignable groups and groups whose names mark them as admin, privileged or break-glass groups.
 
 ## Step-up verification (MFA push or SMS code)

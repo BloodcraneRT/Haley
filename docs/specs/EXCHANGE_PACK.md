@@ -4,7 +4,7 @@ Status: **phase 1 is built**, 2027-01-02, and not tried on a live tenant. Phases
 
 **What changed while building phase 1**
 - Changes are confirmed in the same step instead of through `verify`. Graph answers straight away, so Haley reads the rules again and reports before and after. `verify` is for work that finishes later.
-- Deleting someone else's rule always waits for a technician too, because the record of the deleted rule shows what it said.
+- Turning off or deleting someone else's rule always waits for a technician too. A deleted rule's record also shows what it said.
 - Changing a rule takes its id and its name, and both must match, because the name is what a technician approves.
 - Folders appear as ids. Reading their names needs a mail permission Haley doesn't have. A rule counts as hiding mail when it moves mail and marks it as read. Moving alone isn't flagged.
 - A plan skips a private read that would have to wait, instead of holding the plan up.

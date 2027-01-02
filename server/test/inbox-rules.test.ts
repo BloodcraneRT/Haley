@@ -4,6 +4,7 @@ import type { M365InboxRule } from "../src/connectors/m365/api.js";
 import { GraphM365Api } from "../src/connectors/m365/graph.js";
 import { inboxRuleTools, ruleWarnings } from "../src/connectors/m365/inboxRules.js";
 import { m365Tools } from "../src/connectors/m365/tools.js";
+import { buildConnector } from "../src/connectors/registry.js";
 import { SandboxM365Api, type M365SandboxState } from "../src/connectors/sandbox/m365.js";
 import { fakeFetch, lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -106,6 +107,24 @@ describe("private reads", () => {
 });
 
 describe("inbox rules", () => {
+  it("wait for a technician before someone else's rule is turned off, and not for the person's own", async () => {
+    const off = async (owner: string, name: string) => {
+      const llm = new ScriptedLlm();
+      const haley = await contoso(llm);
+      haley.store.updateOrg(haley.org.id, { autonomy: "autonomous" });
+      await haley.app.inject({
+        method: "PATCH", url: `/api/orgs/${haley.org.id}`,
+        payload: { settings: { authorizedRequesters: [MEGAN], policyRules: [{ name: "Anything goes", effect: "allow", tools: ["*"], minAssurance: "chat" }] } },
+      });
+      const [integration] = haley.store.listIntegrations(haley.org.id);
+      const [found] = ((await buildConnector(haley.store, integration).tools.find((t) => t.name === LIST)!.run({ user: owner }, ctx)) as any).rules;
+      llm.push(turn(toolUse("m365_disable_inbox_rule", { user: owner, ruleId: found.id, ruleName: name })), turn(text("Done.")));
+      return haley.ask(MEGAN, "directory");
+    };
+    expect((await off(ISAIAH, ".")).status).toBe("pending_approval");
+    expect(await off(MEGAN, "Newsletters")).toMatchObject({ status: "executed", result: { before: "on", after: "off" } });
+  });
+
   it("warns about rules that send mail out, delete it or hide it, and not about plain filing", () => {
     const warn = (actions: Record<string, unknown>) => ruleWarnings(rule({ actions }), ["Contoso.example"]);
     expect(warn({ forwardTo: to("boss@CONTOSO.example") })).toEqual([]);

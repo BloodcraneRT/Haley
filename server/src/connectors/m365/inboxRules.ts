@@ -124,9 +124,10 @@ export function inboxRuleTools(api: M365Api, accountOf: (input: { user: string }
     }),
     defineTool({
       name: "m365_disable_inbox_rule",
-      description: "Turn off one inbox rule. The rule is kept, so it can be turned back on in Outlook. Prefer this over deleting.",
+      description: "Turn off one inbox rule. The rule is kept, so it can be turned back on in Outlook. Prefer this over deleting. Someone else's mailbox always waits for a technician.",
       input: z.object(target),
       risk: "write",
+      rail: "self_only",
       resolveTargets: accountOf,
       describe: (i) => `Turn off the inbox rule "${ruleName(i.ruleName)}" in ${oneLine(i.user)}'s mailbox`,
       run: async ({ user, ruleId, ruleName: name }) => {
