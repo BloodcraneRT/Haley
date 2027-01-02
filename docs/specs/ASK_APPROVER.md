@@ -10,7 +10,7 @@ Some requests need the OK of a manager or the client's IT contact. Haley had no 
 
 1. Haley calls `ask_approver` with an address and one yes or no question.
 2. Haley emails that person a link. The page shows who made the request, whether they were verified, and the question.
-3. Their answer goes on the ticket, and Haley picks the ticket up again.
+3. Their answer goes on the ticket, and Haley picks the ticket up again. If the client is paused, she does so when it's resumed. Until then the ticket says who she's waiting for, or who said no.
 4. The approval card shows the answer with the question's exact words, so a technician can see whether it covers the change.
 5. If nobody answers within a day, the ticket goes to a technician, who is told to check for temporary access to remove. A ticket that's already resolved, or has another approver's yes, is left as it is.
 

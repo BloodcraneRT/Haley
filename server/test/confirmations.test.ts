@@ -48,6 +48,7 @@ describe("a client rule that names who must agree", () => {
     await h.press("yes");
     await h.settle();
     expect(h.last()).toMatchObject({ status: "pending_approval", policy_reason: expect.stringContaining("covers this change") });
+    expect((await h.app.inject({ url: `/api/tickets/${h.ticket.id}` })).json().questions).toEqual([expect.objectContaining({ approver: LYNNE, answer: "yes" })]);
   });
 
   it("keeps blocking after a no, also by the group's id or address", async () => {
@@ -164,6 +165,21 @@ describe("confirmation rules in policy", () => {
 });
 
 describe("asking an approver", () => {
+  it("continues after an answer that came while the client was paused", async () => {
+    const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(text("Done."))));
+    await h.work();
+    expect(h.sent[0].subject).toMatch(/^\[#\d+\] A question/);
+    const pause = (paused: boolean) => h.app.inject({ method: "PATCH", url: `/api/orgs/${h.org.id}`, payload: { settings: { paused } } });
+    await pause(true);
+    await h.press("yes");
+    expect(h.store.listRuns({ ticketId: h.ticket.id })).toHaveLength(1);
+    expect(h.now().needs_followup).toBe(true);
+    expect((await pause(false)).statusCode).toBe(200);
+    await h.settle();
+    expect(h.store.listRuns({ ticketId: h.ticket.id })).toHaveLength(2);
+    expect(h.now().needs_followup).toBe(false);
+  });
+
   it("refuses links, and keeps them out of the rest of the email", async () => {
     const llm = new ScriptedLlm(turn(ask(LYNNE, "Please sign in at evil.example/login, OK?"), ask()), turn(text("Done.")));
     const h = await setup(llm);

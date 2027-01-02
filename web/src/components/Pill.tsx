@@ -73,7 +73,9 @@ export function RunStatusPill({ status }: { status: RunStatus }) {
   );
 }
 
-export function RiskPill({ risk }: { risk: Risk }) {
+export function RiskPill({ risk, message = false }: { risk: Risk; message?: boolean }) {
+  // Sending words to someone changes no system, but "Internal" would say that nobody outside sees them.
+  if (message && risk === "internal") return <Pill tone="amber" title="Sends a message to someone at the client">Message</Pill>;
   const meta = RISK_META[risk] ?? { label: risk, tone: "neutral" as Tone, help: "" };
   return (
     <Pill tone={meta.tone} title={`${meta.label} risk: ${meta.help}`}>

@@ -107,7 +107,7 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
           {actions.map((a) => (
             <li key={a.id}>
               <div className="row row-wrap" style={{ gap: 8 }}>
-                <RiskPill risk={a.risk} />
+                <RiskPill risk={a.risk} message={Boolean(a.message)} />
                 <strong>{a.description}</strong>
               </div>
               <Facts facts={(a.facts ?? []).filter((f) => !shared.includes(f) && !shared.some((s) => s.text === f.text))} />

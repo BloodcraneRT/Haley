@@ -85,7 +85,7 @@ export class EmailAdapter implements ChannelAdapter {
     await this.transport.sendMail({
       from: this.from,
       to: ticket.requester_name ? `"${ticket.requester_name.replace(/["\\]/g, "")}" <${ticket.requester_email}>` : ticket.requester_email,
-      subject: `Re: [#${ticket.number}] ${ticket.title}`,
+      subject: `${ticket.channel_ref.newConversation ? "" : "Re: "}[#${ticket.number}] ${ticket.title}`,
       text,
       ...(root ? { inReplyTo: root, references: root } : {}),
     });

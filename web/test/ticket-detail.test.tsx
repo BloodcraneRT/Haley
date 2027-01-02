@@ -36,6 +36,17 @@ describe("ticket page", () => {
     expect(node.textContent).toContain("Outlook won't open");
   });
 
+  it.each([
+    [[{ approver: "lynne@fabrikam.example", state: "open", answer: null }], "Waiting for lynne@fabrikam.example to answer"],
+    [[{ approver: "lynne@fabrikam.example", state: "answered", answer: "no" }], "lynne@fabrikam.example said no"],
+  ])("says who Haley is waiting for, or who said no", async (questions, words) => {
+    const at = new Date().toISOString();
+    const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "Access", description: "", requester_name: "Ann", requester_email: "ann@fabrikam.example", status: "in_progress", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };
+    vi.spyOn(api, "ticket").mockResolvedValue({ ticket, events: [], runs: [], actions: [], schedules: [], questions: questions.map((q) => ({ ...q, askedAt: at })) } as unknown as TicketDetail);
+    const { node } = await renderView(() => <MemoryRouter initialEntries={["/tickets/t1"]}><Routes><Route path="/tickets/:id" element={<TicketDetailPage />} /></Routes></MemoryRouter>);
+    expect(node.textContent).toContain(words);
+  });
+
   it("doesn't show a change as done while its outcome is unknown", async () => {
     const at = "2026-10-01T00:00:00Z";
     const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "Teams crashes", description: "", requester_name: "Ann", requester_email: "", status: "open", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };

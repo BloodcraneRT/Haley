@@ -141,7 +141,7 @@ export function ApprovalCard({
       <div className="approval-head">
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="row row-wrap" style={{ gap: 8 }}>
-            <RiskPill risk={action.risk} />
+            <RiskPill risk={action.risk} message={Boolean(action.message)} />
             <h3 className="approval-title">{action.description}</h3>
           </div>
           <div className="approval-context">

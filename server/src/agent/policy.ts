@@ -263,7 +263,8 @@ export function applyConfirmations(decision: Decision, rules: PolicyRule[], ctx:
     if (!latest.size && !askedThemselves && !byTechnician) {
       return { outcome: "block", code: "unconfirmed", reason: `${names} must say yes first, under client rule "${rule.name}".` };
     }
-    const why = latest.size || askedThemselves ? `Check that what ${names} agreed to covers this change (client rule "${rule.name}").` : `${names} must agree to this, and nothing on record says so (client rule "${rule.name}").`;
+    const label = result.reason.includes(`client rule "${rule.name}"`) ? "" : ` (client rule "${rule.name}")`;
+    const why = latest.size || askedThemselves ? `Check that what ${names} agreed to covers this change${label}.` : `${names} must agree to this, and nothing on record says so${label}.`;
     // This rule's technicians decide, unless another rule narrows them further.
     const both = rule.approvers.filter((a) => a && result.approvers?.some((b) => b.toLowerCase() === a.toLowerCase()));
     const approvers = !rule.approvers.length ? result.approvers : both.length ? both : rule.approvers;

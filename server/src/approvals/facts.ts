@@ -34,7 +34,7 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
   // The accounts the system resolved, since a model may name one by id. An id that wasn't resolved doesn't say whose it is.
   const named = action.targets ?? targetsOf(action.input);
   const targets = named.filter((t) => t.includes("@"));
-  if (!action.targets || targets.length < named.length) warn("Haley couldn't confirm whose account this changes. Check it before you approve.");
+  if (!action.targets || targets.length < named.length) warn(`Haley couldn't confirm whose account this ${action.risk === "read" ? "reads" : "changes"}. Check it before you approve.`);
 
   if (ticket && ticket.channel !== "monitoring") {
     const who = ticket.requester_name || ticket.requester_email || "the requester";
@@ -46,7 +46,7 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
     const others = targets.filter((t) => t !== self);
     if (others.length) {
       const authorized = Boolean(self) && org.settings.authorizedRequesters.some((a) => a.toLowerCase() === self);
-      const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This changes ${others.join(", ")}, not the requester's own account.`;
+      const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This ${action.risk === "read" ? "reads from" : "changes"} ${others.join(", ")}, not the requester's own account.`;
       if (authorized) facts.push({ level: "info", text: `${text} They're on this client's list of approvers.` });
       else warn(`${text} The requester isn't on this client's list of approvers.`);
     }

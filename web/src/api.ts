@@ -1142,6 +1142,8 @@ export interface TicketDetail {
   runs: Run[];
   actions: Action[];
   handover?: TicketHandover;
+  /** What Haley asked the client's approvers, oldest first. */
+  questions?: Array<{ approver: string; state: string; answer: "yes" | "no" | null; askedAt: string }>;
 }
 
 export interface RunDetail {

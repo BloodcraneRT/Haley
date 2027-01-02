@@ -70,7 +70,7 @@ import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "../components/CopyButton";
 import { useNow } from "../hooks/useNow";
-import { runStarter,
+import { relativeTime, runStarter,
   absoluteTime,
   ASSURANCE_META,
   CADENCE_META,
@@ -247,12 +247,13 @@ export function TicketDetailPage() {
           {hasHandover(detail.data.handover) && (
             <HandoverBox handover={detail.data.handover} requester={ticket.requester_name || ticket.requester_email} onChanged={() => void detail.reload()} />
           )}
+          {!["resolved", "closed"].includes(ticket.status) && <QuestionBanner questions={detail.data.questions ?? []} />}
           {latest && <RunBanner run={latest} actions={actions} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
           {ticket.needs_followup && (
             <div className="banner banner-info" role="status">
               <MessageCircle className="icon" aria-hidden="true" />
               <span>
-                <strong>New message from the requester.</strong> It arrived while Haley was busy; she'll take another pass when the current run ends.
+                <strong>Something new for Haley.</strong> A message or answer arrived while she was busy or paused. She'll take another pass when she can.
               </span>
             </div>
           )}
@@ -379,6 +380,31 @@ export function TicketDetailPage() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Who Haley is waiting for, or who said no. Otherwise the ticket just looks idle. */
+function QuestionBanner({ questions }: { questions: NonNullable<TicketDetail["questions"]> }) {
+  const open = questions.filter((q) => q.state === "open");
+  if (open.length) {
+    return (
+      <div className="banner banner-info" role="status">
+        <Hourglass className="icon" aria-hidden="true" />
+        <span>
+          <strong>Waiting for {open.map((q) => q.approver).join(" and ")} to answer.</strong> Haley asked {relativeTime(open[0].askedAt)}. She continues when they answer, and a technician gets the ticket if nobody does within a day.
+        </span>
+      </div>
+    );
+  }
+  const last = questions.at(-1);
+  if (last?.answer !== "no") return null;
+  return (
+    <div className="banner banner-warn" role="status">
+      <CircleX className="icon" aria-hidden="true" />
+      <span>
+        <strong>{last.approver} said no.</strong> Check that the requester knows, and close the ticket if nothing else is needed.
+      </span>
+    </div>
   );
 }
 

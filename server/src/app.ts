@@ -463,6 +463,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     }
     if (before.settings.paused !== org.settings.paused) {
       store.audit({ orgId: org.id, actor: who, action: org.settings.paused ? "org.haley_paused" : "org.haley_resumed", target: org.id });
+      if (!org.settings.paused) hub.continueWaiting(org.id);
     }
     const fields = Object.keys(patch).filter((k) => k !== "autonomy");
     if (fields.length) {
@@ -785,6 +786,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
         replySince: ticket.untold_since,
         credentials: store.listUndeliveredSecrets(ticket.id).map((a) => ({ actionId: a.id, description: (hidden ? hidden.action(a) : a).description })),
       },
+      // Without the question, which viewers may not be allowed to read.
+      questions: store.listConfirmations(ticket.id).map((c) => ({ approver: c.approver, state: c.state, answer: c.answer, askedAt: c.created_at })),
       attachments: store.listAttachments(ticket.id),
     };
   });
@@ -1695,7 +1698,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith("/api/")) return reply.status(404).send({ error: "Not found" });
+      if (req.url.startsWith("/api/") || !["GET", "HEAD"].includes(req.method)) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");
     });
   }
