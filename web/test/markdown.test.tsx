@@ -20,8 +20,12 @@ describe("text from tickets", () => {
     expect(node.innerHTML).not.toMatch(/other\.example|\/api\//);
   });
 
+  it("copes with nothing to show", () => expect(renderMarkdown("")).toBe(""));
+
   it("says where a picture was, and keeps embedded ones and links", () => {
-    expect(render("![Chart](https://other.example/a.png)").querySelector("img")!.alt).toBe("[Image not shown: Chart]");
+    const replaced = render("![Chart <b>](https://other.example/a.png)");
+    expect(replaced.textContent!.trim()).toBe("[Image not shown: Chart <b>]");
+    expect(replaced.querySelector("img, b")).toBeNull();
     expect(render("![Dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)").querySelector("img")!.src).toMatch(/^data:image/);
     expect(render("[Guide](https://other.example/guide)").querySelector("a")!.rel).toContain("noreferrer");
   });

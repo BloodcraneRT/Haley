@@ -1423,7 +1423,7 @@ export const api = {
   m365ConsentLink: (orgId: string, tenant?: string) =>
     post<M365ConsentLink>(`/api/orgs/${enc(orgId)}/m365/consent`, tenant?.trim() ? { tenant: tenant.trim() } : {}),
   discoverM365: (integrationId: string) => post<M365Discovery>(`/api/integrations/${enc(integrationId)}/discover`),
-  m365Discovery: (integrationId: string) => get<M365Discovery>(`/api/integrations/${enc(integrationId)}/discovery`),
+  m365Discovery: (integrationId: string) => get<M365Discovery | null>(`/api/integrations/${enc(integrationId)}/discovery`),
   applyM365Discovery: (orgId: string, input: ApplyDiscoveryInput) => post<Org>(`/api/orgs/${enc(orgId)}/m365/apply-discovery`, input),
 
   memories: (orgId: string) => get<ClientMemory[]>(`/api/orgs/${enc(orgId)}/memories`),

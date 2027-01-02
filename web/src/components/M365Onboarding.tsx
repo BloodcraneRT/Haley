@@ -1,7 +1,7 @@
 import { ExternalLink, KeyRound, Link2, Radar, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Allow } from "./Access";
-import { api, ApiError, errorMessage, type Integration, type M365Discovery, type M365OnboardingInfo, type OrgDetail } from "../api";
+import { api, errorMessage, type Integration, type M365Discovery, type M365OnboardingInfo, type OrgDetail } from "../api";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "./CopyButton";
 import { Disclosure } from "./Disclosure";
@@ -166,10 +166,7 @@ export function useDiscovery(integration: Integration | undefined) {
     let live = true;
     api.m365Discovery(id).then(
       (d) => live && setData(d),
-      (err) => {
-        // 404: never discovered.
-        if (live && !(err instanceof ApiError && err.status === 404)) toast(errorMessage(err), "error");
-      },
+      (err) => live && toast(errorMessage(err), "error"),
     );
     return () => {
       live = false;

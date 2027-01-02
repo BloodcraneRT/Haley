@@ -58,6 +58,9 @@ export type RunKind = "ticket" | "task";
  * write       - changes a customer system (license, group, account state)
  * destructive - security-sensitive or hard to undo (password resets, disabling users, deletes)
  */
+/** Names Haley records for her own work in the audit log and on runs. None of them is a person. */
+export const SYSTEM_ACTORS = ["haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "phone", "push", "monitoring", "follow-up", "fix-check"];
+
 export type Risk = "read" | "internal" | "write" | "destructive";
 
 export type ActionStatus =
