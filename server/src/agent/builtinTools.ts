@@ -11,6 +11,7 @@ export const MAX_PUSHES_PER_TICKET_PER_HOUR = 3;
 export const MAX_PUSHES_PER_PERSON_PER_HOUR = 5;
 
 const AGENT = "haley";
+const TICKET_CATEGORIES = ["account-access", "licensing", "email", "onboarding", "offboarding", "security", "hardware", "network", "software"];
 const settableStatuses = ["in_progress", "waiting_on_customer", "escalated", "resolved"] as const;
 
 function verificationTools(store: Store, run: Run, ticketId: string, verifier: Verifier): HaleyTool[] {
@@ -197,7 +198,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
         category: z
           .string()
           .optional()
-          .describe("Short lowercase category, e.g. account-access, licensing, email, onboarding, offboarding, security, hardware, network, software"),
+          .describe(`Short lowercase category, e.g. ${TICKET_CATEGORIES.join(", ")}`),
         priority: z.enum(TICKET_PRIORITIES as [string, ...string[]]).optional(),
         status: z.enum(settableStatuses).optional(),
       }),
@@ -213,8 +214,19 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
             throw new Error(`Not resolved: the outcome of "${waiting.map((c) => c.description).join('", "')}" isn't known yet. You'll be brought back to this ticket when it is. Tell the requester you're checking, and finish this pass.`);
           }
         }
-        const t = store.updateTicket(ticketId, input as never, AGENT);
-        return { ok: true, status: t?.status, priority: t?.priority, category: t?.category };
+        const changes = { ...input };
+        const kept: string[] = [];
+        // Viewers see titles and categories in every list and report, so they can't carry what a private lookup showed.
+        if (store.privateSince(ticketId)) {
+          if (changes.title !== undefined) kept.push("title");
+          if (changes.category !== undefined && !TICKET_CATEGORIES.includes(changes.category)) kept.push("category");
+          for (const field of kept) delete changes[field as "title" | "category"];
+        }
+        const t = store.updateTicket(ticketId, changes as never, AGENT);
+        return {
+          ok: true, status: t?.status, priority: t?.priority, category: t?.category,
+          ...(kept.length ? { note: `The ${kept.join(" and ")} stayed as before: you've looked up private details on this ticket, and everyone can see those fields. The category can still be one of ${TICKET_CATEGORIES.join(", ")}.` } : {}),
+        };
       },
     }),
     defineTool({

@@ -759,7 +759,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const org = store.getOrg(ticket.org_id);
     return {
       ticket: { ...withSla(ticket, org), org_name: org?.name ?? "" },
-      schedules: store.listSchedules({ ticketId: ticket.id }),
+      schedules: hidden ? hidden.schedules(store.listSchedules({ ticketId: ticket.id })) : store.listSchedules({ ticketId: ticket.id }),
       psaLinks: store.listTicketLinks({ ticketId: ticket.id }).map((l) => {
         const connection = store.getPsaConnection(l.connection_id);
         return { connectionId: l.connection_id, name: connection?.name ?? "PSA", kind: connection?.kind ?? null, externalId: l.external_id, externalNumber: l.external_number };
@@ -1257,7 +1257,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.get("/api/schedules", async (req) => {
     const q = query(z.object({ orgId: z.string().optional() }), req);
     const orgs = new Map(store.listOrgs().map((o) => [o.id, o.name]));
-    return store.listSchedules(q).map((s) => {
+    const schedules = store.listSchedules(q);
+    return (viewerPrivacy(req)?.schedules(schedules) ?? schedules).map((s) => {
       const ticket = s.ticket_id ? store.getTicket(s.ticket_id) : null;
       return { ...s, org_name: orgs.get(s.org_id) ?? "", ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null };
     });

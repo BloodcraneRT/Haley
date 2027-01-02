@@ -13,6 +13,9 @@ import { textOf, toolCallsOf, type ChatMessage, type LlmClient, type ModelRespon
 import { applyRails, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
 
+/** Starts the instruction of a run that Haley scheduled for herself. */
+export const FOLLOW_UP_PREFIX = "Scheduled follow-up: ";
+
 const AGENT = "haley";
 
 const PLAN_MODE_TEXT = `PLAN MODE (dry run): nothing you do in this run takes effect. Tools that would change anything (customer systems, the ticket, replies, the knowledge base) are simulated and tell you what would happen, including whether the live policy would run the step automatically or need approval. Investigate normally with read tools, then finish with the exact plan: each step, the tool and inputs you would use, and what the requester would be told.`;
@@ -91,7 +94,7 @@ export class AgentService {
       mode,
       title: `#${ticket.number} ${ticket.title}`,
       instruction: followUp
-        ? `Scheduled follow-up: ${followUp}`
+        ? `${FOLLOW_UP_PREFIX}${followUp}`
         : mode === "plan"
           ? "Plan this ticket (dry run)."
           : prior
