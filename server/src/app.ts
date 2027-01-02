@@ -228,7 +228,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   // Approval cards and escalation notices in the MSP's own Slack (and Teams).
   const slackApprovals = new SlackApprovals(store, fetchImpl);
-  const teamsApprovals = teams ? new TeamsApprovals(store, teams, ch.teamsTenantId) : null;
+  const teamsApprovals = teams ? new TeamsApprovals(store, teams, ch.teamsTenantId, !config.sso) : null;
   const approvalNotifier = new ApprovalNotifier(store, teamsApprovals ? [slackApprovals, teamsApprovals] : [slackApprovals], ch.publicUrl);
   agent.attachApprovalEvents(approvalNotifier);
   store.onTicketStatusChanged((ticket, from, who) => approvalNotifier.escalated(ticket, from, who));
@@ -902,8 +902,10 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (input.runAgent && store.getOrg(ticket.org_id)?.settings.paused) throw new RunConflictError("Haley is paused for this client.");
     const draft = input.draftId && input.kind === "reply" ? store.getAssistDraft(input.draftId) : null;
     const draftMeta = draft && draft.ticket_id === ticket.id ? { draftId: draft.id, draftEditRatio: editRatio(draft.text, input.body) } : {};
-    const event = store.addTicketEvent(ticket.id, input.kind, input.author || actor(req), input.body, draftMeta);
-    if (ticket.status === "waiting_on_customer" && input.kind === "comment" && input.author) {
+    // Posting under another name only works where names are typed anyway. A signed-in person always posts as themselves.
+    const author = req.principal?.kind === "shared" ? input.author : undefined;
+    const event = store.addTicketEvent(ticket.id, input.kind, author || actor(req), input.body, draftMeta);
+    if (ticket.status === "waiting_on_customer" && input.kind === "comment" && author) {
       store.setTicketStatus(ticket.id, "in_progress", "system");
     }
     const run = input.runAgent ? agent.startTicketRun(ticket.id, actor(req)) : null;

@@ -6,7 +6,7 @@ import { TechniciansPage } from "../src/pages/Technicians";
 import { renderView } from "./renderHook";
 
 vi.mock("../src/lib/app-context", () => ({
-  useApp: () => ({ toast: vi.fn(), user: "Jordan" }),
+  useApp: () => ({ toast: vi.fn(), user: "Jordan", health: { signIn: "shared" } }),
 }));
 
 beforeEach(() => {

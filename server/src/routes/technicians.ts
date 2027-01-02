@@ -131,6 +131,9 @@ export function registerTechnicianRoutes(app: FastifyInstance, store: Store, act
       }
     }
     if (patch.active === false || (patch.role && patch.role !== "admin") || patch.teamsAadId === null) keepAnAdmin(current.id);
+    // A mistyped id would lock out the last admin too. Setup and recovery may change it: that's how a wrong one is put right.
+    const relinked = patch.teamsAadId && current.teams_aad_id && patch.teamsAadId.toLowerCase() !== current.teams_aad_id;
+    if (relinked && req.principal?.kind === "technician") keepAnAdmin(current.id);
     let updated;
     try {
       updated = store.updateTechnician(current.id, patch)!;

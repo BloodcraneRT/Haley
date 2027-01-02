@@ -122,6 +122,14 @@ describe("Microsoft sign-in", () => {
       expect(await me()).toBe(200);
       const token = t.store.createSession(technician, 86_400_000);
       expect(t.store.technicianForSession(token, 1000, Date.now() + 2000)).toBeNull();
+      // Polling from a tab nobody touches doesn't extend it; real use does.
+      const open = t.store.createSession(technician, 86_400_000);
+      const hour = 3_600_000;
+      expect(t.store.technicianForSession(open, 8 * hour, Date.now() + 7 * hour, false)).not.toBeNull();
+      expect(t.store.technicianForSession(open, 8 * hour, Date.now() + 9 * hour, false)).toBeNull();
+      const used = t.store.createSession(technician, 86_400_000);
+      expect(t.store.technicianForSession(used, 8 * hour, Date.now() + 7 * hour)).not.toBeNull();
+      expect(t.store.technicianForSession(used, 8 * hour, Date.now() + 9 * hour)).not.toBeNull();
       const long = t.store.createSession(technician, 1000);
       expect(t.store.technicianForSession(long, 86_400_000, Date.now() + 2000)).toBeNull();
       t.store.updateTechnician(technician.id, { teamsAadId: null });
@@ -141,6 +149,29 @@ describe("Microsoft sign-in", () => {
       const { headers } = await t.member("admin");
       await t.app.inject({ method: "POST", url: "/api/orgs", headers: { ...headers, "x-haley-user": "Dana" }, payload: { name: "Acme" } });
       expect(t.store.listAudit().find((a) => a.action === "org.created")?.actor).toBe("Jordan");
+    } finally { await t.app.close(); }
+  });
+
+  it("posts comments as the signed-in person, whatever name the request gives", async () => {
+    const t = await setup();
+    try {
+      const { headers } = await t.member("technician");
+      const org = t.store.createOrg({ name: "Acme", settings: { paused: true } });
+      const ticket = t.store.createTicket({ orgId: org.id, title: "Printer" });
+      t.store.setTicketStatus(ticket.id, "waiting_on_customer", "system");
+      const res = await t.app.inject({ method: "POST", url: `/api/tickets/${ticket.id}/comments`, headers, payload: { body: "Approved by me", author: "Dana" } });
+      expect(res.json().event.author).toBe("Jordan");
+      expect(t.store.getTicket(ticket.id)!.status).toBe("waiting_on_customer");
+    } finally { await t.app.close(); }
+  });
+
+  it("lets recovery put right the last admin's wrong Microsoft id", async () => {
+    const t = await setup({ recovery: true });
+    try {
+      const admin = t.store.createTechnician({ name: "Jordan", teamsAadId: OTHER_TENANT, role: "admin" });
+      const res = await t.app.inject({ method: "PATCH", url: `/api/technicians/${admin.id}`, headers: { authorization: "Bearer shared-secret" }, payload: { teamsAadId: OID } });
+      expect(res.statusCode).toBe(200);
+      expect((await t.signIn("/")).session).not.toBe("");
     } finally { await t.app.close(); }
   });
 
@@ -243,7 +274,7 @@ describe("roles", () => {
     try {
       const { technician, headers } = await t.member("admin");
       const patch = (payload: object) => t.app.inject({ method: "PATCH", url: `/api/technicians/${technician.id}`, headers, payload });
-      for (const change of [{ role: "viewer" }, { active: false }, { teamsAadId: null }]) expect((await patch(change)).statusCode).toBe(409);
+      for (const change of [{ role: "viewer" }, { active: false }, { teamsAadId: null }, { teamsAadId: "cccccccc-2222-4333-8444-555555555555" }]) expect((await patch(change)).statusCode).toBe(409);
       expect((await t.app.inject({ method: "DELETE", url: `/api/technicians/${technician.id}`, headers })).statusCode).toBe(409);
       expect((await patch({ name: "Haley" })).statusCode).toBe(400);
     } finally { await t.app.close(); }

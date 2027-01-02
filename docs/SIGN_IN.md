@@ -21,6 +21,7 @@ Client rules that name approvers, and the hard rails, apply to admins too. Viewe
    - Under **Certificates & secrets**, create a client secret.
 2. **Require MFA** for the app with a Conditional Access policy. Haley doesn't check whether MFA was used, so this policy is what enforces it.
 3. **Before switching**, open Haley's **Technicians** page. Give at least one person the **Admin** role, and paste each person's Entra object id into **Microsoft account** (Entra admin center → Users → the person → Object ID). Existing technicians start as Technician.
+   - **Check ids that are already there.** Before sign-in is on, Haley fills in this field when someone first uses a Teams approval card, by matching their email. From now on the id opens the dashboard, so compare each one with Entra, admins first.
 4. **Set these on the server and restart:**
 
    ```bash
@@ -36,10 +37,10 @@ From then on the shared token no longer opens the dashboard or the rest of the A
 
 ## Day to day
 
-- A session ends after 8 hours without use, or after 24 hours. A role change, deactivation or unlinked account counts from the person's next request.
+- A session ends after 8 hours without use, or after 24 hours. An open tab that nobody touches doesn't count as use. A role change, deactivation or unlinked account counts from the person's next request.
 - Someone who isn't linked is refused and shown their object id to send to an admin. The attempt is in the audit log.
-- People are matched only by object id, never by email. If a technician has used a Teams approval card, their id is already filled in.
-- Haley won't let you demote, deactivate or unlink the last admin who can sign in.
+- People are matched only by object id, never by email. Once sign-in is on, only an admin can link a Microsoft account, and Teams approval cards work only for linked technicians.
+- Haley won't let you demote, deactivate or unlink the last admin who can sign in, or change their id. If no admin is linked, the server says so when it starts.
 
 ## If no admin can sign in
 

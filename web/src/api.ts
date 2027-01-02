@@ -1183,12 +1183,19 @@ export interface ClientMemory {
   updated_at: string;
 }
 
+/** How long without a click, key or scroll before this tab's polling stops counting as use. */
+const IDLE_AFTER_MS = 5 * 60_000;
+let lastInput = Date.now();
+for (const event of ["pointerdown", "keydown", "wheel"]) window.addEventListener(event, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (user) headers["x-haley-user"] = user;
   // Shows the server a change came from this dashboard, not another site using the session cookie.
   headers["x-haley-request"] = "1";
+  // An open tab keeps polling; this keeps an unattended one from holding its session open.
+  if (Date.now() - lastInput > IDLE_AFTER_MS) headers["x-haley-idle"] = "1";
   // Fastify rejects an empty body declared as JSON, so only send the header with a payload.
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
