@@ -63,8 +63,10 @@ export interface ApprovalChannel {
 export class DirectMessageUnavailable extends Error {}
 
 const MORNING_TICKETS = 10;
-/** A line break in a title would break its link, or add a made-up line to a list. */
+/** A line break in a title or name would break a link, or add a made-up line to a card. */
 const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+
+const requesterOf = (t: Ticket) => oneLine(t.requester_name || t.requester_email || "") || "Unknown requester";
 
 const IDENTITY: Record<Assurance, string> = {
   none: "identity not verified",
@@ -125,20 +127,20 @@ export class ApprovalNotifier implements ApprovalEvents {
     const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
     const max = this.store.getApprovalSettings().chatApprovalMaxRisk;
     return {
-      action,
-      orgName: org.name,
-      runTitle: run.title,
+      action: { ...action, description: oneLine(action.description), rationale: oneLine(action.rationale) },
+      orgName: oneLine(org.name),
+      runTitle: oneLine(run.title),
       ticket: ticket
         ? {
             id: ticket.id,
             number: ticket.number,
-            title: ticket.title,
-            requester: ticket.requester_name || ticket.requester_email || "Unknown requester",
+            title: oneLine(ticket.title),
+            requester: requesterOf(ticket),
             identity: IDENTITY[ticket.assurance] ?? ticket.assurance,
           }
         : null,
-      evidence,
-      facts: approvalFacts(this.store, action),
+      evidence: evidence.map(oneLine),
+      facts: approvalFacts(this.store, action).map((f) => ({ ...f, text: oneLine(f.text) })),
       url: this.link(ticket ? `/tickets/${ticket.id}` : "/approvals"),
       dashboardOnly: dashboardOnly(action, max),
     };
@@ -302,8 +304,8 @@ export class ApprovalNotifier implements ApprovalEvents {
       const events = this.store.listTicketEvents(ticket.id);
       const latest = [...events].reverse().find((e) => e.kind === "escalation" || (e.kind === "agent_note" && e.meta.error));
       const notice: EscalationNotice = {
-        ticket: { id: ticket.id, number: ticket.number, title: ticket.title, requester: ticket.requester_name || ticket.requester_email || "Unknown requester" },
-        orgName: org.name,
+        ticket: { id: ticket.id, number: ticket.number, title: oneLine(ticket.title), requester: requesterOf(ticket) },
+        orgName: oneLine(org.name),
         reason: (always ? null : latest?.body.slice(0, 600)) || because,
         url: this.link(`/tickets/${ticket.id}`),
         care: careLines(this.store.getTicket(ticket.id) ?? ticket),
