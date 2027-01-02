@@ -639,7 +639,7 @@ export class AgentService {
           // A ticket she handed over herself already has someone to answer it.
           const held = replyStillHeld(messages) && run.ticket_id !== null && this.store.getTicket(run.ticket_id)?.status !== "escalated";
           const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
-            ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id) ?? (this.config.replyReminder ? replyOwed(this.store, runId, run.ticket_id) : null)
+            ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id) ?? (this.config.replyReminder ? replyOwed(this.store, runId, run.ticket_id, (t) => this.delivery?.reaches(t) ?? false) : null)
             : null;
           if (!owed) {
             if (run.ticket_id && held) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));

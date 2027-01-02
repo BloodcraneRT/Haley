@@ -150,6 +150,7 @@ describe("agent safety at asynchronous boundaries", () => {
     const llm = new ScriptedLlm(turn(toolUse("m365_reset_password", { user: user.id })), turn(text("Done")));
     let delivered = false;
     const agent = testAgent(store, llm, m365Tools(api), {
+      reaches: () => true,
       deliverReply: async () => ({ delivered: true, detail: "test" }),
       deliverSecret: async () => { delivered = true; return { delivered: true, detail: "private test channel" }; },
       askApprover: async () => ({ delivered: false, detail: "not in this test" }),

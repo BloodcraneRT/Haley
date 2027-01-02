@@ -1,7 +1,7 @@
 import { textOf, toolCallsOf, type ChatMessage } from "../ai/types.js";
 import { heldByPerson, type Store } from "../store.js";
 import { readsLikeAway } from "../channels/email.js";
-import { effectiveAssurance, type TicketEvent } from "../types.js";
+import { effectiveAssurance, type Ticket, type TicketEvent } from "../types.js";
 
 export const sentences = (text: string) => text.replace(/[\u2018\u2019]/g, "'").split(/(?<=[.!?])\s+|\n+/);
 /** A condition anywhere before the match, or a "not" in the same clause, means the text isn't saying it happened. */
@@ -68,11 +68,13 @@ export function unkeptPromise(store: Store, runId: string, ticketId: string): st
 
 /**
  * For a run that ends with nothing said to someone who is waiting for an answer: since they last wrote, neither
- * Haley nor a technician has replied. Automatic messages don't count. Null when nobody is waiting.
+ * Haley nor a technician has replied. Automatic messages don't count. Null when nobody is waiting, and for a ticket
+ * opened in the dashboard when no email is set up, since a reply couldn't reach them.
  */
-export function replyOwed(store: Store, runId: string, ticketId: string): string | null {
+export function replyOwed(store: Store, runId: string, ticketId: string, reaches: (ticket: Ticket) => boolean): string | null {
   const ticket = store.getTicket(ticketId);
-  if (!ticket || !ticket.requester_email || ["monitoring", "portal"].includes(ticket.channel) || heldByPerson(ticket)) return null;
+  if (!ticket || !ticket.requester_email || ticket.channel === "monitoring" || heldByPerson(ticket)) return null;
+  if (ticket.channel === "portal" && !reaches(ticket)) return null;
   // Someone nobody has verified, on a ticket a person now looks at: what they're told is that person's call.
   if (ticket.status === "escalated" && effectiveAssurance(ticket) === "none") return null;
   const events = store.listTicketEvents(ticketId);

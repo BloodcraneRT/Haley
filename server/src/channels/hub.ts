@@ -65,6 +65,10 @@ export class ChannelHub implements ReplyDelivery {
     return null;
   }
 
+  reaches(ticket: Ticket): boolean {
+    return this.adapterFor(ticket) !== null;
+  }
+
   /** The requester's private status page for a ticket (signed, expiring link). */
   statusLink(ticket: Ticket): string | null {
     return this.publicUrl ? `${this.publicUrl}/t/${this.store.statusToken(ticket.id)}` : null;
