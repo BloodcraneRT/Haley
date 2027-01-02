@@ -306,6 +306,8 @@ export interface Run {
   /** Recipe (task template) the run was started from, if any. */
   template_id: string | null;
   created_by: string;
+  /** Times the server stopped while this run was going. */
+  restarts: number;
   created_at: string;
   updated_at: string;
 }
@@ -331,6 +333,8 @@ export interface Action {
   decision_note: string | null;
   decided_at: string | null;
   executed_at: string | null;
+  /** Saved just before it runs. Without an `executed_at`, the server stopped in between and the outcome is unknown. */
+  started_at: string | null;
   created_at: string;
   /** What became of a change that finishes after its API call returned; null for everything else. */
   check: Pick<FixCheck, "state" | "detail" | "output" | "settled_at"> | null;

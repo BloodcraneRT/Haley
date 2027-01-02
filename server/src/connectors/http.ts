@@ -133,3 +133,53 @@ export function matches(search: string | undefined, ...fields: Array<string | nu
   const needle = search.trim().toLowerCase();
   return fields.some((f) => f?.toLowerCase().includes(needle));
 }
+
+const TIMEOUT_MS = 90_000;
+const MAX_TRIES = 4;
+const MAX_WAIT_MS = 60_000;
+/** The request never left, so nothing can have happened. */
+const NOT_SENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/** How long a throttled service asks to wait: seconds or a date. Null when it doesn't say. */
+function retryAfterMs(res: Response): number | null {
+  const raw = res.headers.get("retry-after")?.trim();
+  if (!raw) return null;
+  const ms = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+  return Number.isNaN(ms) ? null : Math.max(0, ms);
+}
+
+/**
+ * Wraps a connector's fetch so a busy service or a dropped connection doesn't end Haley's work. Only requests that
+ * can't have taken effect are sent again: lookups, sign-ins and anything refused with 429.
+ */
+export function withRetries(fetchImpl: typeof fetch, sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): typeof fetch {
+  return async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = (init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const signIn = url.pathname.endsWith("/token") && String(init.body ?? "").includes("grant_type=");
+    const repeatable = method === "GET" || method === "HEAD" || signIn;
+    let dropped = false;
+    for (let tries = 1; ; tries++) {
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
+      let res: Response;
+      try {
+        res = await fetchImpl(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+      } catch (err) {
+        const notSent = NOT_SENT.has((err as { cause?: { code?: string } }).cause?.code ?? "");
+        if (!repeatable && !notSent) {
+          throw new ConnectorError(`No answer from ${url.hostname}, so this may or may not have happened. Check the current state before doing it again.`);
+        }
+        if (dropped || init.signal?.aborted) throw err;
+        dropped = true;
+        continue;
+      }
+      const busy = res.status === 429 || (repeatable && [502, 503, 504].includes(res.status));
+      const wait = retryAfterMs(res) ?? 1000 * 2 ** tries;
+      if (!busy || tries >= MAX_TRIES || wait > MAX_WAIT_MS) return res;
+      await sleep(wait);
+      // The caller's own time limit ran out meanwhile, so its answer is the one it already has.
+      if (init.signal?.aborted) return res;
+      await res.body?.cancel().catch(() => {});
+    }
+  };
+}

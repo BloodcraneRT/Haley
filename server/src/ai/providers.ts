@@ -272,13 +272,15 @@ export class FallbackLlm implements LlmClient {
 
   async create(request: LlmRequest): Promise<ModelResponse> {
     const errors: string[] = [];
+    let retryable = false;
     for (const client of this.chain) {
       try {
         return await client.create(request);
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
+        retryable ||= err instanceof LlmError && err.retryable;
       }
     }
-    throw new LlmError(errors.length > 1 ? `All models failed: ${errors.join(" | ")}` : errors[0], false);
+    throw new LlmError(errors.length > 1 ? `All models failed: ${errors.join(" | ")}` : errors[0], retryable);
   }
 }

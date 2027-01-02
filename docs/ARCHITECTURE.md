@@ -36,6 +36,10 @@
 5. When the last pending action of a run is approved or rejected, `resume()` checks the kill switch and current policy before executing the approved ones. New blocks, failed verification and changed named approvers invalidate the old approval. Rejections become error results that carry the technician's note; all results return **in the order the model called them**, and the loop continues.
 6. The loop ends on `end_turn` (the final text becomes the technician summary on the ticket), on a refusal, context or iteration limit (the run fails and the ticket is escalated), or on an API error.
 
+**Limits.** `RunQueue` (`agent/runQueue.ts`) lets `HALEY_MAX_RUNS` runs work at once, and `HALEY_MAX_RUNS_PER_CLIENT` for one client. The rest wait as `queued`: decided approvals go first, then people's tickets, then alerts, schedules and tasks. A run waiting for approval holds no place.
+
+**Restarts.** `stop()` lets the current step finish and leaves runs as they are; `recoverInterrupted()` continues them at the next start from the last saved turn. `actions.started_at` is saved just before a step runs, so a step with a start and no result is never run again: it's marked failed with "may or may not have happened", and Haley is told to check. Details: `docs/specs/RELIABILITY.md`.
+
 ### Any model: `server/src/ai/`
 
 The runner stores conversations in a **provider-neutral format**: text, tool calls and tool results (`ai/types.ts`). Adapters translate to each provider's wire format.
@@ -51,7 +55,7 @@ The runner stores conversations in a **provider-neutral format**: text, tool cal
 - **`ai/openai.ts`, any OpenAI-compatible `/chat/completions` endpoint with function calling.** It handles tool calls without ids, non-JSON arguments and misreported finish reasons.
 - **Model profiles** (`model_profiles` table, `ai/registry.ts`) hold the provider, model, base URL, an encrypted API key, options and a fallback profile.
   - There is one workspace default, and a client can override it (`settings.modelProfileId`).
-  - `FallbackLlm` walks the fallback chain on errors.
+  - `FallbackLlm` walks the fallback chain on errors. If the provider was busy or unreachable, the runner then asks again after 5, 20 and 60 seconds.
   - Because the conversation is neutral, a run can continue on a different model: after a fallback, a default change, or a pause for approval.
   - Runs record which provider/model served them.
   - `POST /api/models/:id/test` checks that a model can call tools, since Haley can't work with one that can't.
@@ -244,6 +248,8 @@ Syncro implements all three.
 5. Add the provider id to `ProviderId` in `types.ts` and to the provider enum in the integration route in `app.ts`.
 
 The dashboard renders the connect form from `ProviderInfo`, so no UI work is needed.
+
+Every live connector's `fetch` is wrapped by `withRetries` (`connectors/http.ts`): a 429 is waited out as `Retry-After` asks, and failed lookups are tried again. A change that may have gone through is never repeated. Don't add retries in a connector.
 
 Connectors that call an MSP-configured host or tenant (NinjaOne, SyncroMSP RMM, IT Glue, Hudu, generic REST) share `connectors/http.ts`: base URLs must be https with a public hostname (no IP literals, localhost or internal names; nothing is resolved, so DNS rebinding isn't covered), requests use `redirect: "manual"` and a 20-second timeout, and `stripSecrets()` drops password/secret/token/OTP-like fields from documentation results. Each connector is scoped to one client-side tenant (NinjaOne organization, Syncro customer, IT Glue organization, Hudu company) and checks that id on every item it returns, so a tool can't read or act on another client's records even with a guessed id. The generic REST connector exposes `api_<name>_get` (read) and, only with `allowWrites`, `api_<name>_write` (write) and `api_<name>_delete` (destructive); the auth value is scrubbed from every response.
 

@@ -51,6 +51,7 @@ describe("lessons from technicians' decisions", () => {
     const h = await setup(llm);
     const { pending } = await parkReset(h);
     await h.agent.decideAction(pending.id, false, "Dana Reyes", "no");
+    await h.agent.settled(pending.run_id);
     await h.lessons.idle();
     expect(llm.requests).toHaveLength(2);
     const other = h.store.createTicket({ orgId: h.org.id, title: "Nothing to learn" });

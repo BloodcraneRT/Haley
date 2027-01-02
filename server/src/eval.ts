@@ -30,8 +30,10 @@ const { values: args } = (() => {
   }
 })();
 
+// Before loading the settings, which would write a new key file next to a database that isn't there.
+const dbPath = process.env.HALEY_DB_PATH ?? "haley.db";
+if (!existsSync(dbPath)) fail(`No Haley database at ${dbPath}. Start Haley once and add a model on the AI models page first.`);
 const config = loadConfig();
-if (!existsSync(config.dbPath)) fail(`No Haley database at ${config.dbPath}. Start Haley once and add a model on the AI models page first.`);
 // Read-only, so it's safe while Haley is running, and can't change the workspace.
 const store = new Store(new DatabaseSync(config.dbPath, { readOnly: true }), config.secretKey);
 const profiles = store.listModelProfiles();

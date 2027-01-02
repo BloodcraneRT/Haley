@@ -779,7 +779,7 @@ export class Store {
     const row = this.db
       .prepare(
         `SELECT id, org_id, ticket_id, kind, mode, title, instruction, status, summary, error, iterations,
-                input_tokens, output_tokens, model, template_id, created_by, created_at, updated_at FROM runs WHERE id = ?`,
+                input_tokens, output_tokens, model, template_id, restarts, created_by, created_at, updated_at FROM runs WHERE id = ?`,
       )
       .get(id);
     return (row as unknown as Run) ?? null;
@@ -811,7 +811,7 @@ export class Store {
     return this.db
       .prepare(
         `SELECT id, org_id, ticket_id, kind, mode, title, instruction, status, summary, error, iterations,
-                input_tokens, output_tokens, model, template_id, created_by, created_at, updated_at
+                input_tokens, output_tokens, model, template_id, restarts, created_by, created_at, updated_at
          FROM runs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT ?`,
       )
       .all(...args) as unknown as Run[];
@@ -883,10 +883,14 @@ export class Store {
     this.db.prepare(`UPDATE runs SET ${sets.join(", ")} WHERE id = ?`).run(...args);
   }
 
-  /** Runs left mid-flight by a previous process. */
+  /** Runs left mid-flight by a previous process, including ones decided just before it stopped. Oldest first. */
   listInterruptedRuns(): Run[] {
     return this.db
-      .prepare("SELECT id FROM runs WHERE status IN ('queued', 'running')")
+      .prepare(
+        `SELECT id FROM runs WHERE status IN ('queued', 'running') OR (status = 'awaiting_approval'
+           AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.run_id = runs.id AND a.status = 'pending_approval'))
+         ORDER BY created_at, rowid`,
+      )
       .all()
       .map((r) => this.getRun((r as Row).id as string)!);
   }
@@ -1582,6 +1586,15 @@ export class Store {
       );
   }
 
+  /** Saved before a step runs, so a restart can tell "never ran" from "may have run". */
+  markActionStarted(id: string): void {
+    this.db.prepare("UPDATE actions SET started_at = ? WHERE id = ?").run(now(), id);
+  }
+
+  countRestart(runId: string): void {
+    this.db.prepare("UPDATE runs SET restarts = restarts + 1 WHERE id = ?").run(runId);
+  }
+
   /** Atomically moves an action out of pending_approval; returns false if someone else already decided. */
   claimPendingAction(id: string, decidedBy: string, note: string, decision: ApprovalDecision): boolean {
     const status: ActionStatus = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes_requested";
@@ -1620,6 +1633,7 @@ export class Store {
       decision_note: (row.decision_note as string) ?? null,
       decided_at: (row.decided_at as string) ?? null,
       executed_at: (row.executed_at as string) ?? null,
+      started_at: (row.started_at as string) ?? null,
       created_at: row.created_at as string,
       check: this.actionCheck(row.id as string),
     };
