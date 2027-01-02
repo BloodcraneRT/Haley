@@ -80,7 +80,8 @@ export function PsaPage() {
   const providers = usePoll(() => api.psaProviders(), []);
   const [results, setResults] = useState<Record<string, { result: SyncResult; at: string }>>({});
 
-  const connectOpen = params.get("connect") === "1" && can(useApp().role, "admin");
+  const { role } = useApp();
+  const connectOpen = params.get("connect") === "1" && can(role, "admin");
   const setConnectOpen = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set("connect", "1");

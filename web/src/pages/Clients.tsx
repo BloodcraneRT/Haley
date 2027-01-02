@@ -16,7 +16,8 @@ import { INTEGRATION_STATUS_META, PROVIDER_NAMES } from "../lib/format";
 export function ClientsPage() {
   const orgs = usePoll(() => api.orgs(), []);
   const [params, setParams] = useSearchParams();
-  const creating = params.get("new") === "1" && can(useApp().role, "admin");
+  const { role } = useApp();
+  const creating = params.get("new") === "1" && can(role, "admin");
   const setCreating = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set("new", "1");

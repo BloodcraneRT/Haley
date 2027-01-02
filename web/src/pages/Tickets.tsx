@@ -23,7 +23,8 @@ export function TicketsPage() {
   const q = params.get("q") ?? "";
   const slaBreached = params.get("sla") === "breached";
   const needsCare = params.get("care") === "1";
-  const creating = params.get("new") === "1" && can(useApp().role, "technician");
+  const { role } = useApp();
+  const creating = params.get("new") === "1" && can(role, "technician");
 
   const orgs = usePoll(() => api.orgs(), []);
   const tickets = usePoll(
