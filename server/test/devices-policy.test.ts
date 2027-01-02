@@ -235,6 +235,12 @@ describe("client rules end to end", () => {
     expect(store.getAction(ooo.id)!.status).toBe("executed");
   });
 
+  it("answers with nothing, not an error, before a client was discovered", async () => {
+    const { app, store, org } = await contoso(new ScriptedLlm());
+    const [integration] = store.listIntegrations(org.id);
+    expect((await app.inject({ url: `/api/integrations/${integration.id}/discovery` })).statusCode).toBe(204);
+  });
+
   it("lets an allow rule skip the sign-off for low-risk self-service in supervised mode", async () => {
     const llm = new ScriptedLlm(turn(toolUse("m365_sync_device", { device: "CON-LT-014" })), turn(text("Synced.")));
     const { app, store, agent, org } = await contoso(llm, "supervised");

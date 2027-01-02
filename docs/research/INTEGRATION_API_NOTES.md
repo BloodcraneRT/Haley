@@ -692,6 +692,25 @@ Used by `fixChecks.ts`. Built from documentation, **not yet tried on a live tena
 
 To check one live, run a harmless script or a sync from a task, then open the run after a few minutes. The step shows the outcome.
 
+## Exchange inbox rules through Graph (added 2027-01-02)
+
+Sources: Microsoft's Graph v1.0 reference for [listing](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/mailfolder-list-messagerules.md), [updating](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/messagerule-update.md) and [deleting](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/messagerule-delete.md) rules, and for [mailbox settings](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/user-get-mailboxsettings.md). Built from the docs, not tried on a live tenant.
+
+| Job | Call | Application permission |
+|---|---|---|
+| List | `GET /users/{id}/mailFolders/inbox/messageRules` | `MailboxSettings.Read` |
+| Turn off | `PATCH .../messageRules/{ruleId}` with `{"isEnabled": false}` | `MailboxSettings.ReadWrite` |
+| Delete | `DELETE .../messageRules/{ruleId}` | `MailboxSettings.ReadWrite` |
+| Mailbox type | `GET /users/{id}/mailboxSettings/userPurpose`, answers `{"value": "user"}` | `MailboxSettings.Read` |
+
+Haley already asks for `MailboxSettings.ReadWrite`, so nobody has to consent again. Rules marked `isReadOnly` can't be changed through the API. `moveToFolder` and `copyToFolder` hold folder ids.
+
+Check on a test tenant:
+- that app-only calls return every rule Outlook shows, and whether a hidden rule is missing;
+- what a forward to a colleague looks like: an email address, or an internal directory path, which Haley reports as unreadable;
+- that turning off one rule leaves rules that only run in desktop Outlook alone;
+- the error for a user with no mailbox, or one still on a local Exchange server.
+
 ## 8. IT Glue API (connector: `server/src/connectors/itglue/`)
 Source: https://api.itglue.com/developer/ (fetched 2026-09-29)
 

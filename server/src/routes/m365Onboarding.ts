@@ -162,11 +162,11 @@ export function registerM365Onboarding(app: FastifyInstance, deps: OnboardingDep
     return discovery;
   });
 
-  app.get<{ Params: { id: string } }>("/api/integrations/:id/discovery", async (req) => {
+  app.get<{ Params: { id: string } }>("/api/integrations/:id/discovery", async (req, reply) => {
     const integration = m365Integration(req.params.id);
     const discovery = store.getDiscovery<M365Discovery>(integration.id);
-    if (!discovery) throw new OnboardingError(404, "No discovery yet. Run it first.");
-    return discovery;
+    // Never discovered is a normal state for a new client, not an error.
+    return discovery ?? reply.code(204).send();
   });
 
   app.post<{ Params: { id: string } }>("/api/orgs/:id/m365/apply-discovery", async (req) => {

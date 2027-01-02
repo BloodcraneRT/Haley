@@ -53,6 +53,7 @@ import {
   type BillingSettings,
   type HelpdeskSettings,
   type UsagePurpose,
+  SYSTEM_ACTORS,
 } from "./types.js";
 import type { ModelProfile } from "./ai/providers.js";
 import { DEFAULT_PSA_OPTIONS, type PsaConnection, type PsaKind, type PsaOptions, type TicketLink } from "./psa/types.js";
@@ -1077,9 +1078,9 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT DISTINCT actor FROM audit_log WHERE created_at >= ? AND created_at < ?
-         AND actor NOT IN ('haley', 'system', 'microsoft', 'scheduler', 'technician', 'intake', 'requester') AND actor NOT LIKE '%@%'`,
+         AND actor NOT IN (${SYSTEM_ACTORS.map(() => "?").join(", ")}) AND actor NOT LIKE '%@%' AND actor NOT LIKE 'schedule:%'`,
       )
-      .all(from, to) as Array<{ actor: string }>;
+      .all(from, to, ...SYSTEM_ACTORS) as Array<{ actor: string }>;
     return rows.map((r) => r.actor).sort((a, b) => a.localeCompare(b));
   }
 

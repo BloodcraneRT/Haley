@@ -95,6 +95,20 @@ export interface M365ActionResult {
   startedAt: string;
 }
 
+/** A mailbox's inbox rule. Conditions, exceptions and actions keep Graph's names. */
+export interface M365InboxRule {
+  id: string;
+  displayName: string;
+  sequence: number;
+  isEnabled: boolean;
+  /** Microsoft won't let the API change or delete it. */
+  isReadOnly: boolean;
+  hasError: boolean;
+  conditions: Record<string, unknown>;
+  exceptions: Record<string, unknown>;
+  actions: Record<string, unknown>;
+}
+
 export interface M365RoleHolder {
   role: string;
   userPrincipalName: string;
@@ -146,5 +160,10 @@ export interface M365Api {
   listPrivilegedUsers(): Promise<M365RoleHolder[]>;
   serviceHealth(): Promise<M365ServiceHealth[]>;
   setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }): Promise<void>;
+  listInboxRules(userId: string): Promise<M365InboxRule[]>;
+  disableInboxRule(userId: string, ruleId: string): Promise<void>;
+  deleteInboxRule(userId: string, ruleId: string): Promise<void>;
+  /** user, shared, room, equipment, linked or others. */
+  mailboxPurpose(userId: string): Promise<string>;
   issueTemporaryAccessPass(userId: string, lifetimeMinutes: number, usableOnce: boolean): Promise<{ pass: string; lifetimeMinutes: number }>;
 }

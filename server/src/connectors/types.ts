@@ -47,6 +47,12 @@ export interface HaleyTool<I = any> {
    *                   approves (e.g. a Temporary Access Pass, which gets around the target's MFA)
    */
   rail?: "technician_only" | "self_only";
+  /**
+   * For a `read` tool that shows someone's private information (who they write to, what their mail rules say).
+   * Other reads always run. This one runs on its own only for a verified requester asking about their own
+   * account, or for a technician; otherwise a technician approves it. Needs `resolveTargets` and `describe`.
+   */
+  private?: boolean;
   /** Extra check on the actual input; returns a reason when the call must wait for a technician. */
   guard?: (input: I) => Promise<string | null>;
   /** For changes that finish later (a script, a restart): how Haley's server checks the outcome. */
@@ -63,6 +69,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   describe?: (input: z.infer<S>) => string;
   resolveTargets?: (input: z.infer<S>) => Promise<string[]>;
   rail?: "technician_only" | "self_only";
+  private?: boolean;
   guard?: (input: z.infer<S>) => Promise<string | null>;
   verify?: FixVerify<z.infer<S>>;
   run: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown>;

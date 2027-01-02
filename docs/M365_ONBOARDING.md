@@ -31,7 +31,7 @@ In **your own** Entra tenant (the MSP's, not a client's):
    | `DeviceManagementScripts.Read.All` | Listing Intune remediation scripts (running one uses PrivilegedOperations) |
    | `BitlockerKey.Read.All` | BitLocker recovery keys |
    | `ServiceHealth.Read.All` | Microsoft 365 service health |
-   | `MailboxSettings.ReadWrite` | Out-of-office replies |
+   | `MailboxSettings.ReadWrite` | Out-of-office replies, and reading, turning off and deleting inbox rules |
    | `Organization.Read.All` | Tenant name and domains |
 
    Don't click "Grant admin consent" here. Each client consents for their own tenant.

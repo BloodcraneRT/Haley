@@ -11,20 +11,24 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("rel", "noopener noreferrer nofollow");
   }
   // Articles and notes can carry text from tickets: loading its pictures would tell another site who is reading.
-  if (node.tagName === "IMG" && !/^data:image\//i.test(node.getAttribute("src") ?? "")) {
-    node.removeAttribute("src");
-    node.setAttribute("alt", `[Image not shown${node.getAttribute("alt") ? `: ${node.getAttribute("alt")}` : ""}]`);
-  }
+  if (node.tagName === "IMG" && !/^data:image\//i.test(node.getAttribute("src") ?? "")) node.removeAttribute("src");
 });
 
 export function renderMarkdown(source: string): string {
   const html = marked.parse(source ?? "", { async: false });
-  return DOMPurify.sanitize(html, {
+  const clean = DOMPurify.sanitize(html, {
+    RETURN_DOM: true,
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "input", "button", "picture", "source", "video", "audio", "track"],
     // These can also load something from another site.
     FORBID_ATTR: ["style", "srcset", "background", "poster"],
   });
+  if (!clean) return "";
+  // An img with no src shows a broken-picture icon, so text takes its place.
+  for (const img of clean.querySelectorAll("img:not([src])")) {
+    img.replaceWith(`[Image not shown${img.getAttribute("alt") ? `: ${img.getAttribute("alt")}` : ""}]`);
+  }
+  return clean.innerHTML;
 }
 
 export function Markdown({ source, className }: { source: string; className?: string }) {

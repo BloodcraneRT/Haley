@@ -8,6 +8,7 @@ import type {
   M365Device,
   M365DeviceAction,
   M365Group,
+  M365InboxRule,
   M365Remediation,
   M365ServiceHealth,
   M365Sku,
@@ -39,6 +40,8 @@ export interface M365SandboxState {
   /** Remote actions and remediation runs Haley sent, newest last. */
   deviceLog?: Array<{ deviceId: string; action: string; at: string }>;
   roles?: Array<{ role: string; userId: string }>;
+  /** Inbox rules per user id. */
+  inboxRules?: Record<string, M365InboxRule[]>;
 }
 
 /** Fills in Intune and role data for tenants saved before those features existed. */
@@ -90,6 +93,21 @@ function withIntuneData(state: M365SandboxState): M365SandboxState {
     ];
     const breakGlass = state.groups.find((g) => /break-glass/i.test(g.displayName));
     if (breakGlass) breakGlass.roleAssignable = true;
+  }
+  if (!state.inboxRules) {
+    const rule = (displayName: string, conditions: Record<string, unknown>, actions: Record<string, unknown>): M365InboxRule => ({
+      id: randomUUID(), displayName, sequence: 1, isEnabled: true, isReadOnly: false, hasError: false, conditions, exceptions: {}, actions,
+    });
+    const to = (address: string) => [{ emailAddress: { name: address, address } }];
+    const give = (first: string, rules: M365InboxRule[]) => {
+      const owner = state.users.find((u) => u.displayName.startsWith(first));
+      return owner ? [[owner.id, rules] as const] : [];
+    };
+    state.inboxRules = Object.fromEntries([
+      ...give("Megan", [rule("Newsletters", { senderContains: ["newsletter"] }, { moveToFolder: "folder-newsletters" })]),
+      // The kind of rule an attacker leaves behind after taking over a finance mailbox.
+      ...give("Isaiah", [rule(".", { subjectContains: ["invoice", "payment"] }, { forwardTo: to("collector@mail.example"), delete: true, stopProcessingRules: true })]),
+    ]);
   }
   return state;
 }
@@ -424,6 +442,33 @@ export class SandboxM365Api implements M365Api {
     u.authMethods = [...u.authMethods.filter((m) => m.type !== "temporaryAccessPass"), { type: "temporaryAccessPass", detail: `valid ${lifetimeMinutes} min` }];
     this.commit();
     return { pass, lifetimeMinutes };
+  }
+
+  async listInboxRules(userId: string) {
+    return structuredClone(this.state.inboxRules![this.find(userId).id] ?? []);
+  }
+
+  private inboxRule(userId: string, ruleId: string) {
+    const rule = this.state.inboxRules![this.find(userId).id]?.find((r) => r.id === ruleId);
+    if (!rule) throw new ConnectorError("Graph messageRules failed (404): The specified object was not found in the store.", 404);
+    return rule;
+  }
+
+  async disableInboxRule(userId: string, ruleId: string) {
+    this.inboxRule(userId, ruleId).isEnabled = false;
+    this.commit();
+  }
+
+  async deleteInboxRule(userId: string, ruleId: string) {
+    const rule = this.inboxRule(userId, ruleId);
+    const id = this.find(userId).id;
+    this.state.inboxRules![id] = this.state.inboxRules![id].filter((r) => r !== rule);
+    this.commit();
+  }
+
+  async mailboxPurpose(userId: string) {
+    this.find(userId);
+    return "user";
   }
 
   async setAutoReply(userId: string, reply: { enabled: boolean; internalMessage: string; externalMessage: string }) {

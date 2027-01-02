@@ -51,11 +51,20 @@ describe("technician directory", () => {
     expect((await app.inject({ method: "PATCH", url: "/api/technicians/tech_missing", payload: { active: true } })).statusCode).toBe(404);
   });
 
+  it("refuses the names Haley records her own work under", async () => {
+    const { app } = await makeApp();
+    const sam = (await app.inject({ method: "POST", url: "/api/technicians", payload: { name: "Sam Lee" } })).json();
+    for (const name of ["fix-check", "Follow-up", "scheduler", "phone", "push", "schedule:Sam"]) {
+      const res = await app.inject({ method: "PATCH", url: `/api/technicians/${sam.id}`, payload: { name } });
+      expect([name, res.statusCode]).toEqual([name, 400]);
+    }
+  });
+
   it("suggests names from sign-ins and rule approvers, and renaming updates the rules", async () => {
     const { app, store } = await makeApp();
     const org = store.createOrg({ name: "Contoso", settings: { policyRules: [rule(["priya", "Jordan"])] } });
     store.audit({ orgId: org.id, actor: "Sam Lee", action: "ticket.commented" });
-    store.audit({ orgId: org.id, actor: "haley", action: "ticket.commented" });
+    for (const actor of ["haley", "fix-check", "phone", "schedule:Sam Lee"]) store.audit({ orgId: org.id, actor, action: "run.started" });
 
     let list = (await app.inject({ method: "GET", url: "/api/technicians" })).json();
     expect(list.suggestions).toEqual(["Jordan", "priya", "Sam Lee"]);

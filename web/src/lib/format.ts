@@ -102,7 +102,7 @@ export const RUN_STATUS_META: Record<RunStatus, { label: string; tone: Tone }> =
 };
 
 export const RISK_META: Record<Risk, { label: string; tone: Tone; help: string }> = {
-  read: { label: "Read", tone: "neutral", help: "No side effects" },
+  read: { label: "Read", tone: "neutral", help: "Looks something up and changes nothing" },
   internal: { label: "Internal", tone: "blue", help: "Writes only inside Haley (notes, KB, ticket fields)" },
   write: { label: "Write", tone: "amber", help: "Changes a customer system" },
   destructive: { label: "Destructive", tone: "red", help: "Security-sensitive or hard to undo" },

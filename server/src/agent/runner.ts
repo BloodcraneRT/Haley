@@ -10,7 +10,7 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { textOf, toolCallsOf, type ChatMessage, type LlmClient, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { applyRails, applyRules, decide, targetsOf, type Decision, type Requester } from "./policy.js";
+import { applyRails, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
 
 const AGENT = "haley";
@@ -406,7 +406,7 @@ export class AgentService {
       const decision = await this.policyFor(run, tool, parsed.data, tools);
       const description = tool.describe?.(parsed.data) ?? tool.name;
 
-      if (run.mode === "plan" && tool.risk !== "read") {
+      if (run.mode === "plan" && (tool.risk !== "read" || decision.outcome !== "run")) {
         const live =
           decision.outcome === "run"
             ? "would run automatically"
@@ -427,7 +427,9 @@ export class AgentService {
         });
         this.store.finishAction(planned.id, { status: "planned", result: { planned: true, live: decision.outcome } });
         pending.results[call.id] = {
-          content: `Plan mode: not executed. In a live run this step ${live}. Assume it succeeds and continue planning.`,
+          content: tool.risk === "read"
+            ? `Plan mode: not looked up, because it shows private details. In a live run this step ${live}. Plan without guessing what it says.`
+            : `Plan mode: not executed. In a live run this step ${live}. Assume it succeeds and continue planning.`,
           is_error: false,
         };
         continue;
@@ -528,11 +530,15 @@ export class AgentService {
       selfServiceToday: requester.email ? this.store.countSelfServiceSince(org.id, requester.email, new Date(Date.now() - 86_400_000).toISOString()) : 0,
       maxSelfServicePerDay: org.settings.maxSelfServicePerUserPerDay,
     });
+    const privateRead = tool.risk === "read" && tool.private;
+    if (privateRead) decision = decidePrivateRead(targetCheckFailure, targets, requester);
     if (changesCustomer) {
       decision = applyRules(decision, org.settings.policyRules ?? [], { tool: tool.name, risk: tool.risk, targets, departments, requester });
       decision = applyRails(decision, tool.rail, targetCheckFailure ?? guardReason, targets, requester);
+    }
+    if (changesCustomer || privateRead) {
       if (run.ticket_id && this.store.listVerifications({ ticketId: run.ticket_id }).some((verification) => verification.outcome === "denied")) {
-        decision = { outcome: "block", reason: "Identity verification failed on this ticket (possible impersonation), so Haley can't change anything here." };
+        decision = { outcome: "block", reason: `Identity verification failed on this ticket (possible impersonation), so Haley can't ${privateRead ? "look this up" : "change anything"} here.` };
       }
     }
     return decision;

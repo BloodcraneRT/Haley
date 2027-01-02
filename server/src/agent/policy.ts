@@ -64,6 +64,8 @@ const atLeast = (a: Assurance, min: Assurance) => ASSURANCE_RANK[a] >= ASSURANCE
 /**
  * The approval matrix.
  *
+ * (Reads marked `private` are the exception to the read column: see decidePrivateRead.)
+ *
  *                read  internal  write                           destructive
  *  read_only     run   run       block                           block
  *  supervised    run   run       approve                         approve
@@ -252,4 +254,15 @@ export function applyRails(
     if (!selfOnly) return escalate("Only the account's owner can get this without a technician; for anyone else a technician approves.");
   }
   return decision;
+}
+
+/**
+ * A read that shows someone's private information. Runs for a technician, and for a verified requester asking
+ * about their own account; everyone else waits for a technician, and nothing a client configures changes that.
+ */
+export function decidePrivateRead(targetCheckFailure: string | null, targets: string[], requester: Requester): Decision {
+  if (requester.assurance !== "technician" && !atLeast(requester.assurance, "email")) {
+    return { outcome: "approve", code: "rail", reason: "This shows private details, and the requester's identity isn't verified." };
+  }
+  return applyRails(run, "self_only", targetCheckFailure, targets, requester);
 }

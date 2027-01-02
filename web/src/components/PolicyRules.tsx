@@ -38,6 +38,8 @@ const COMMON_TOOLS = [
   "m365_remove_license",
   "m365_create_user",
   "m365_set_auto_reply",
+  "m365_disable_inbox_rule",
+  "m365_delete_inbox_rule",
   "m365_get_bitlocker_key",
   "m365_sync_device",
   "m365_restart_device",
@@ -52,6 +54,7 @@ const COMMON_TOOLS = [
 const HARD_RAILS = [
   "Wiping or retiring a device always needs a technician.",
   "Temporary Access Passes and BitLocker keys only go to the account's own owner without a technician.",
+  "Reading or deleting someone else's inbox rules always needs a technician.",
   "Adding someone to an admin or role-assignable group always needs a technician.",
 ];
 

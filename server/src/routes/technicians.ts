@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ROLES } from "../auth/access.js";
 import type { Store } from "../store.js";
-import { WEEKDAYS } from "../types.js";
+import { SYSTEM_ACTORS, WEEKDAYS } from "../types.js";
 import { isTime, isTimeZone, isWorking, nextOn } from "../workingHours.js";
 import { inputError } from "../inputError.js";
 
@@ -15,14 +15,14 @@ class TechnicianRouteError extends Error {
   }
 }
 
-// Names Haley records for her own work, so a person using one would be mistaken for her.
-const RESERVED = ["haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "unassigned"];
+// A person using one of these would be mistaken for Haley's own work, or for nobody.
+const RESERVED = [...SYSTEM_ACTORS, "unassigned"];
 const name = z
   .string()
   .trim()
   .min(1)
   .max(80)
-  .refine((n) => !RESERVED.includes(n.toLowerCase()), "Haley uses that name herself. Choose another.");
+  .refine((n) => !RESERVED.includes(n.toLowerCase()) && !/^schedule:/i.test(n), "Haley uses that name herself. Choose another.");
 const email = z.string().trim().toLowerCase().email().max(254);
 const slackUserId = z.string().trim().regex(/^[UW][A-Z0-9]{2,20}$/, "Slack user ids look like U0123ABCD");
 const teamsAadId = z.string().trim().uuid("Teams ids are Entra object ids (a GUID)");
