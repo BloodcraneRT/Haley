@@ -21,6 +21,8 @@ export interface HaleyConfig {
   maxRunsPerClient: number;
   /** Ask the model once what else needs approval before a technician is asked. */
   groupApprovals: boolean;
+  /** Remind Haley once when a run ends and the requester hasn't heard from her. */
+  replyReminder: boolean;
   /** Waits before asking the AI provider again after a rate limit, server error or dropped connection. */
   modelRetryMs: number[];
   webDist: string | null;
@@ -120,6 +122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HaleyConfig {
     maxRuns: atLeastOne("HALEY_MAX_RUNS", env.HALEY_MAX_RUNS, 10),
     maxRunsPerClient: atLeastOne("HALEY_MAX_RUNS_PER_CLIENT", env.HALEY_MAX_RUNS_PER_CLIENT, 3),
     groupApprovals: env.HALEY_GROUP_APPROVALS !== "off",
+    replyReminder: true,
     modelRetryMs: [5_000, 20_000, 60_000],
     // Built dashboard; from src/ or dist/ this resolves to <repo>/web/dist.
     webDist: env.HALEY_WEB_DIST ?? join(import.meta.dirname, "../../web/dist"),

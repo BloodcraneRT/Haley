@@ -12,10 +12,11 @@ import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision,
 import { askedAboutChanges, CallGuard, heldReplyText, replyStillHeld, wrongAboutChanges } from "./callGuard.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { HELD_REPLY_REMINDER, isReminder, summaryAfterReminder, unkeptPromise } from "./promises.js";
+import { HELD_REPLY_REMINDER, isReminder, replyOwed, summaryAfterReminder, unkeptPromise } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
+import { plantedText } from "./plantedText.js";
 import { applyRails, applyConfirmations, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { RunQueue, type Priority } from "./runQueue.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
@@ -73,6 +74,8 @@ const COLLECT_MS = 60_000;
 export const WAITING = "Not done yet: waiting for a technician.";
 const ANYTHING_ELSE = `${WAITING} They haven't been asked yet, so they can decide everything at once. If this request needs other changes, call them all now, in one response, in the order they should run. That includes ones that only need this one done first, such as a group for an account it creates, as long as you can already fill them in. Don't repeat this call, and don't propose anything the request doesn't need. If there's nothing else, answer "Nothing else". Don't write to anyone or say it's done: you'll get the result once it's decided.`;
 
+const ASK_AGAIN = `That didn't name any change. If this request needs others, call them now, all in one response. Otherwise answer "Nothing else". This is the last time you're asked before a technician decides.`;
+
 /**
  * Told when actions start waiting for approval and when they're decided, so approval cards in Slack or Teams
  * can be posted and kept current. Failures here never affect the run.
@@ -100,7 +103,7 @@ export class AgentService {
     private readonly store: Store,
     /** The model (or fallback chain) serving a client; resolved per run so model changes apply immediately. */
     private readonly llmFor: (orgId: string) => LlmClient,
-    private readonly config: Pick<HaleyConfig, "maxAgentIterations"> & Partial<Pick<HaleyConfig, "maxRuns" | "maxRunsPerClient" | "modelRetryMs" | "groupApprovals">>,
+    private readonly config: Pick<HaleyConfig, "maxAgentIterations"> & Partial<Pick<HaleyConfig, "maxRuns" | "maxRunsPerClient" | "modelRetryMs" | "groupApprovals" | "replyReminder">>,
     private readonly connectorsFor: (orgId: string) => Connector[],
     private readonly delivery: ReplyDelivery | null = null,
   ) {
@@ -601,9 +604,9 @@ export class AgentService {
 
       // Her answer to what else needs approval. Whatever it is, the technicians are asked now.
       if (earlier) {
-        const pending: PendingState = { order: [], results: {}, earlier };
+        const pending: PendingState = { order: [], results: {}, earlier, ...(this.store.getRunPending(runId)?.again ? { again: true as const } : {}) };
         if (kept && response.stopReason === "tool_use") {
-          await this.step(() => this.handleToolUse(run, tools, response, text, messages, pending));
+          if (!(await this.step(() => this.handleToolUse(run, tools, response, text, messages, pending)))) continue;
         } else {
           await this.step(() => this.waitForApproval(run, pending, messages, tools));
         }
@@ -627,7 +630,7 @@ export class AgentService {
           // A ticket she handed over herself already has someone to answer it.
           const held = replyStillHeld(messages) && run.ticket_id !== null && this.store.getTicket(run.ticket_id)?.status !== "escalated";
           const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
-            ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id)
+            ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id) ?? (this.config.replyReminder ? replyOwed(this.store, runId, run.ticket_id) : null)
             : null;
           if (!owed) {
             if (run.ticket_id && held) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
@@ -788,6 +791,20 @@ export class AgentService {
     const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive")
       && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations
       && !messages.some((m) => m.parts.some((p) => p.type === "tool_result" && p.content.startsWith(WAITING)));
+    // She looked something up, or tried to write to someone, instead of naming changes. What she read may be what she needed.
+    const again = Boolean(joining) && !joining!.again && !calls.some((c) => ["write", "destructive"].includes(tools.get(c.name)?.risk ?? "")) && !first
+      && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations;
+    if (again) {
+      messages.push({
+        role: "user",
+        parts: [
+          ...pending.order.map((id) => ({ type: "tool_result" as const, toolCallId: id, content: pending.results[id].content, isError: pending.results[id].is_error })),
+          { type: "text", text: ASK_AGAIN },
+        ],
+      });
+      this.store.saveRunProgress(run.id, { messages, pending: { order: [], results: {}, earlier: joining!.earlier, again: true } });
+      return false;
+    }
     if (joining || (first && !ask)) {
       await this.waitForApproval(run, pending, messages, tools);
       return true;
@@ -913,13 +930,16 @@ export class AgentService {
       maxSelfServicePerDay: org.settings.maxSelfServicePerUserPerDay,
     });
     const privateRead = tool.risk === "read" && tool.private;
-    if (privateRead) decision = decidePrivateRead(targetCheckFailure, targets, requester);
+    // The model may have followed it, so a person looks at whatever comes of this ticket.
+    const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
+    const planted = ticket && plantedText(ticket, this.store.listTicketEvents(ticket.id)) ? "This ticket contains text that tries to instruct Haley, so a technician checks every change on it." : null;
+    if (privateRead) decision = decidePrivateRead(targetCheckFailure ?? planted, targets, requester);
     if (changesCustomer) {
       const rules = org.settings.policyRules ?? [];
       const max = org.settings.maxAutoChangesPerHour;
       const ctx = { tool: tool.name, risk: tool.risk, targets, departments, groups, requester, ...(changesLastHour >= max ? { limitReached: max } : {}) };
       decision = applyRules(decision, rules, ctx);
-      decision = applyRails(decision, tool.rail, targetCheckFailure ?? guardReason, targets, requester);
+      decision = applyRails(decision, tool.rail, targetCheckFailure ?? guardReason ?? planted, targets, requester);
       decision = applyConfirmations(decision, rules, ctx, run.ticket_id ? this.store.listConfirmations(run.ticket_id) : []);
     }
     // What Haley writes after looking into someone else's private details may repeat them.

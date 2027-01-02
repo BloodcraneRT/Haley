@@ -121,6 +121,8 @@ export interface PendingState {
   results: Record<string, { content: string; is_error: boolean }>;
   /** Actions proposed a turn earlier that wait with these (see docs/specs/GROUP_APPROVALS.md). Their results are kept by action id. */
   earlier?: string[];
+  /** She was asked a second time what else there is, because her first answer named no change. */
+  again?: true;
 }
 
 export interface TicketFilter {

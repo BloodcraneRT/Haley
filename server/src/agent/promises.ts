@@ -1,5 +1,6 @@
 import { textOf, toolCallsOf, type ChatMessage } from "../ai/types.js";
 import { heldByPerson, type Store } from "../store.js";
+import { effectiveAssurance } from "../types.js";
 
 export const sentences = (text: string) => text.replace(/[\u2018\u2019]/g, "'").split(/(?<=[.!?])\s+|\n+/);
 /** A condition anywhere before the match, or a "not" in the same clause, means the text isn't saying it happened. */
@@ -50,6 +51,10 @@ export function unkeptPromise(store: Store, runId: string, ticketId: string): st
   if (events.some((e) => e.kind === "escalation" && e.meta.runId === runId)) return null;
   const replies = events.filter((e) => e.kind === "reply" && e.meta.runId === runId && !e.meta.auto).map((e) => e.body);
   const owed: string[] = [];
+  const asked = store.listTicketEvents(ticketId).findLast((e) => e.kind === "reply" && e.meta.runId === runId && !e.meta.auto);
+  if (ticket?.status === "in_progress" && asked && (asked.meta.delivery as { delivered?: boolean } | undefined)?.delivered && /\?\W*$/.test(asked.body) && !store.listConfirmations(ticketId).some((c) => c.state === "open")) {
+    owed.push("You asked the requester a question, but the ticket isn't waiting for them. If you can't go on without their answer, set its status to waiting_on_customer.");
+  }
   // True enough when a person has the ticket.
   if (!heldByPerson(ticket) && replies.some(saysHandedOver)) owed.push("You told the requester that someone on the team has this, but the ticket was never handed over, so nobody does. If a person should take it, call escalate_to_human.");
   const comesBack =
@@ -58,6 +63,24 @@ export function unkeptPromise(store: Store, runId: string, ticketId: string): st
     store.listConfirmations(ticketId).some((c) => c.state === "open");
   if (!comesBack && replies.some(promisesToWatch)) owed.push("You told the requester you'd check back, but nothing will bring you back to this ticket. Call schedule_follow_up if you meant to.");
   return owed.length ? `${REMINDER} ${owed.join(" ")} If you meant something else, change nothing. Don't send the requester another reply about this. Then write your full summary for the technicians again.` : null;
+}
+
+/**
+ * For a run that ends with nothing said to someone who is waiting for an answer: since they last wrote, neither
+ * Haley nor a technician has replied. Automatic messages don't count. Null when nobody is waiting.
+ */
+export function replyOwed(store: Store, runId: string, ticketId: string): string | null {
+  const ticket = store.getTicket(ticketId);
+  if (!ticket || !ticket.requester_email || ["monitoring", "portal"].includes(ticket.channel) || heldByPerson(ticket)) return null;
+  // Someone nobody has verified, on a ticket a person now looks at: what they're told is that person's call.
+  if (ticket.status === "escalated" && effectiveAssurance(ticket) === "none") return null;
+  const events = store.listTicketEvents(ticketId);
+  const wrote = events.findLastIndex((e) => e.kind === "comment" && e.meta.fromRequester === true);
+  if (events.slice(wrote + 1).some((e) => e.kind === "reply" && !e.meta.auto)) return null;
+  const refused = store.listActions({ runId }).some((a) => a.tool === "reply_to_requester" && ["rejected", "changes_requested"].includes(a.status));
+  return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${
+    refused ? "A technician turned your reply down, so don't send it again: leave out what they objected to, and if that's all there was, say kindly that you can't share or do this." : "Tell them in a short reply where their request stands, and set the ticket's status to match."
+  } Don't tell them about anything private or internal. If there's really nothing to tell them, change nothing. Then write your full summary for the technicians again.`;
 }
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);

@@ -36,7 +36,7 @@
 5. When the last pending action of a run is approved or rejected, `resume()` checks the kill switch and current policy before executing the approved ones. New blocks, failed verification and changed named approvers invalidate the old approval. Rejections become error results that carry the technician's note; all results return **in the order the model called them**, and the loop continues.
 6. The loop ends on `end_turn` (the final text becomes the technician summary on the ticket), on a refusal, context or iteration limit (the run fails and the ticket is escalated), or on an API error.
 
-**What she told the requester.** When a run ends, `agent/promises.ts` checks its replies. If one says that someone on the team has the request but the ticket wasn't handed over, or promises to check back with nothing booked, she is reminded once and can put it right. It matches common wording only. A ticket handed over in a run stays escalated for the rest of it, whatever status she sets.
+**What she told the requester.** When a run ends, `agent/promises.ts` checks its replies. If one says that someone on the team has the request but the ticket wasn't handed over, or promises to check back with nothing booked, she is reminded once and can put it right. It matches common wording only. She is also reminded once when the run ends and the requester has had no answer since they last wrote, or when she asked a question and left the ticket in progress. That skips alert tickets, tickets opened in the dashboard, tickets a technician holds, and escalated ones from an unverified sender. A ticket handed over in a run stays escalated for the rest of it, whatever status she sets.
 
 **Limits.** `RunQueue` (`agent/runQueue.ts`) lets `HALEY_MAX_RUNS` runs work at once, and `HALEY_MAX_RUNS_PER_CLIENT` for one client. The rest wait as `queued`: decided approvals go first, then people's tickets, then alerts, schedules and tasks. A run waiting for approval holds no place.
 
@@ -160,7 +160,7 @@ A tool can return `new SensitiveResult(visible, secrets, owners?)`. `owners` nam
 
 ### Prompt injection
 
-Ticket text comes from end users. The system prompt tells the model to treat it as data, and the real defenses are structural: customer changes are gated by policy and approvals regardless of what the model is convinced of, credentials never enter the model's context, and tools are scoped to the ticket's own organization.
+Ticket text comes from end users. The system prompt tells the model to treat it as data, and the real defenses are structural: customer changes are gated by policy and approvals regardless of what the model is convinced of, credentials never enter the model's context, and tools are scoped to the ticket's own organization. `agent/plantedText.ts` looks for common wording that is meant for a model. If it finds any, `policyFor` makes every change on the ticket wait, and `approvals/facts.ts` warns on the card.
 
 ## Monitoring alerts
 

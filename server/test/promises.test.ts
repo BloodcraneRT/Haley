@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { promisesToWatch, saysHandedOver } from "../src/agent/promises.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
@@ -99,4 +99,62 @@ it.each([
 it("doesn't take a check that depends on the requester for a promise", () => {
   expect(promisesToWatch("Once you've restarted, I'll check again.")).toBe(false);
   expect(promisesToWatch("I'll check again in an hour.")).toBe(true);
+});
+
+describe("when a run ends and the requester has heard nothing", () => {
+  const end = (...steps: ConstructorParameters<typeof ScriptedLlm>) => new ScriptedLlm(turn(text("You have a rule for that, Sam.")), ...steps);
+  async function ticketOn(llm: ScriptedLlm, patch: { channel?: "chat" | "portal" | "monitoring"; assurance?: "directory" | "none"; email?: string } = {}) {
+    const h = await makeApp(llm, { replyReminder: true });
+    const org = h.store.createOrg({ name: "Acme", autonomy: "autonomous" });
+    const ticket = h.store.createTicket({
+      orgId: org.id, title: "Newsletters", requesterEmail: patch.email ?? "sam@acme.example", channel: patch.channel ?? "chat", assurance: patch.assurance ?? "directory",
+      channelRef: { threadId: "t", simulated: "1", private: "1" },
+    });
+    const again = async () => { const run = h.agent.startTicketRun(ticket.id, "Dana"); await h.agent.settled(run.id); return h.store.getRun(run.id)!; };
+    return { ...h, ticket, again, last: () => JSON.stringify(llm.requests.at(-1)!.messages.at(-1)) };
+  }
+
+  it("is reminded once, and not again once they've heard from her", async () => {
+    const llm = end(turn(reply("A rule moves them.")), turn(text("Told Sam about the rule.")), turn(text("Nothing new.")));
+    const h = await ticketOn(llm);
+    expect(await h.again()).toMatchObject({ status: "completed" });
+    expect(JSON.stringify(llm.requests[1].messages.at(-1))).toContain("they don't see your summary");
+    expect(h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "reply").map((e) => e.body)).toEqual(["A rule moves them."]);
+    await h.again();
+    expect(llm.requests).toHaveLength(4);
+    // They wrote again, so they're waiting again. She may still decide there's nothing to say.
+    h.store.addTicketEvent(h.ticket.id, "comment", "Sam", "Thanks, and now?", { channel: "chat", fromRequester: true });
+    llm.push(turn(text("Done.")), turn(text("Still nothing.")));
+    expect((await h.again()).status).toBe("completed");
+    expect(llm.requests).toHaveLength(6);
+    await h.app.close();
+  });
+
+  it("isn't reminded when nobody waits, or a person decides what to say", async () => {
+    for (const patch of [{ channel: "portal" }, { channel: "monitoring" }, { email: "" }] as const) {
+      const llm = end();
+      await (await ticketOn(llm, patch)).again();
+      expect(llm.requests).toHaveLength(1);
+    }
+    const stranger = new ScriptedLlm(turn(handOff), turn(text("Possible impersonation.")));
+    await (await ticketOn(stranger, { assurance: "none" })).again();
+    expect(stranger.requests).toHaveLength(2);
+  });
+
+  it("is told not to repeat a reply that a technician turned down", async () => {
+    const llm = end(turn(text("OK.")));
+    const h = await ticketOn(llm);
+    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+    h.store.createAction({ runId: run.id, orgId: run.org_id, toolUseId: "r", tool: "reply_to_requester", input: { message: "He forwards it." }, risk: "internal", description: "Reply", rationale: "", status: "rejected" });
+    await h.agent.settled(run.id);
+    expect(h.last()).toContain("turned your reply down");
+  });
+
+  it("is reminded that an open question waits for the requester", async () => {
+    const asks = turn(reply("What isn't working?"), toolUse("update_ticket", { status: "in_progress" }));
+    const llm = new ScriptedLlm(asks, turn(text("Asked Sam.")), turn(toolUse("update_ticket", { status: "waiting_on_customer" })), turn(text("Asked Sam what isn't working.")));
+    const h = await ticketOn(llm);
+    await h.again();
+    expect(h.store.getTicket(h.ticket.id)!.status).toBe("waiting_on_customer");
+  });
 });
