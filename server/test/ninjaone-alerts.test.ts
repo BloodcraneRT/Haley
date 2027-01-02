@@ -47,7 +47,7 @@ it("adds the same condition on the same device to the open ticket, with what it'
   const again = await h.poll([alert("a1"), alert("a2", { subject: "Disk D: below 5%" }), alert("a3", { deviceId: 102 })]);
   expect(again.updated).toEqual([h.tickets().find((t) => t.title.startsWith("ACME-LT-01"))!.id]);
   expect(again.created).toHaveLength(1);
-  expect(h.store.listTicketEvents(again.updated[0]).some((e) => e.body.includes("raised this alert again (#a2)") && e.body.includes("Disk D:"))).toBe(true);
+  expect(h.store.listTicketEvents(again.updated[0]).some((e) => e.body.includes("raised this alert again at ") && e.body.includes("Disk D:"))).toBe(true);
 });
 
 it("is off unless the client turned it on", async () => {
@@ -85,6 +85,10 @@ it("turns alert tickets on and off without the credentials, and starts from now"
   expect(hudu).not.toHaveProperty("alert_tickets");
   expect((await set(true, hudu.id)).statusCode).toBe(400);
   expect((await set("yes")).statusCode).toBe(400);
+  h.store["db"].prepare("UPDATE integrations SET config_sealed = 'unreadable' WHERE id = ?").run(integration.id);
+  const unreadable = await set(true);
+  expect(unreadable.statusCode).toBe(409);
+  expect(unreadable.json().error).toContain("connect it again");
 });
 
 it("writes times people can read, and tells nobody about a sign-off", async () => {

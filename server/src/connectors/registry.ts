@@ -525,7 +525,7 @@ export function buildConnector(
         const org = await api.organization(orgId);
         const devices = await api.organizationDevices(orgId);
         const offline = devices.filter((d) => d.offline).length;
-        return `Connected to ${api.host}; organization "${org.name}" has ${devices.length} devices (${offline} offline).`;
+        return `Connected to ${api.host}; organization "${org.name}" has ${devices.length} device${devices.length === 1 ? "" : "s"} (${offline} offline).`;
       },
     };
   }
@@ -544,7 +544,7 @@ export function buildConnector(
       test: async () => {
         const assets = await api.customerAssets(customerId);
         const flagged = assets.filter((a) => Object.values(a.rmm_store?.triggers ?? {}).some((v) => String(v) === "true")).length;
-        return `Connected to ${api.base.replace("/api/v1", "")}; customer ${customerId} has ${assets.length} assets (${flagged} with health flags). ${scripts.length} script${scripts.length === 1 ? "" : "s"} allowed.`;
+        return `Connected to ${api.base.replace("/api/v1", "")}; customer ${customerId} has ${assets.length} asset${assets.length === 1 ? "" : "s"} (${flagged} with health flags). ${scripts.length} script${scripts.length === 1 ? "" : "s"} allowed.`;
       },
     };
   }

@@ -166,8 +166,7 @@ export class Scheduler {
       this.store.audit({ orgId: schedule.org_id, actor: "scheduler", action: "schedule.gave_up", target: schedule.id, detail: { title: schedule.title, tries, error: reason } });
       if (!ticket) return;
       // The work was promised, so even a resolved ticket goes back to a person. One a person already has stays theirs.
-      const withPerson = ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
-      this.store.updateTicket(ticket.id, { status: "escalated", ...(withPerson ? {} : { assignee: "unassigned" }) }, "scheduler");
+      this.store.escalateTicket(ticket.id, "scheduler");
       this.store.addTicketEvent(ticket.id, "escalation", "scheduler", `The scheduled follow-up "${schedule.title}" couldn't start after ${tries} tries, so Haley stopped trying. It still needs doing: ${schedule.instruction} Last error: ${reason}`, { scheduleGaveUp: schedule.id, error: true });
       return;
     }

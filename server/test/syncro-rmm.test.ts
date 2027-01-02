@@ -218,7 +218,7 @@ describe("alert-driven tickets", () => {
     store.updateTicket(tickets[0].id, { status: "in_progress" }, "haley");
     await scheduler.tick(start + 6 * 60_000);
     expect(store.listTickets({ orgId: org.id }).filter((t) => t.channel === "monitoring")).toHaveLength(1);
-    expect(store.listTicketEvents(tickets[0].id).some((e) => e.body.includes("#24"))).toBe(true);
+    expect(store.listTicketEvents(tickets[0].id).some((e) => e.body.includes("raised this alert again at "))).toBe(true);
   });
 
   it("caps tickets per check, and does nothing while off or paused", async () => {

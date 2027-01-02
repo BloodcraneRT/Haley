@@ -64,6 +64,8 @@ type Row = Record<string, unknown>;
 /** A card in a channel, the same card sent to someone directly, or a reminder posted under a card. */
 export type ApprovalPostKind = "card" | "dm" | "reminder";
 
+export const heldByPerson = (ticket: Pick<Ticket, "assignee"> | null) => ticket !== null && ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
+
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
@@ -859,6 +861,12 @@ export class Store {
 
   markSlaEscalated(id: string): void {
     this.db.prepare("UPDATE tickets SET sla_escalated = 1 WHERE id = ?").run(id);
+  }
+
+  /** Hands a ticket to the technicians. One that a person already has stays theirs. */
+  escalateTicket(id: string, actor: string): void {
+    const withPerson = heldByPerson(this.getTicket(id));
+    this.updateTicket(id, { status: "escalated", ...(withPerson ? {} : { assignee: "unassigned" }) }, actor);
   }
 
   updateTicket(

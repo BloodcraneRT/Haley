@@ -135,7 +135,7 @@ export class AlertTickets {
         const open = this.store.findOpenAlertTicket(org.id, key);
         if (open) {
           // With its title, since the same check can be about something else on the device this time, such as another disk.
-          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again (#${alert.id}) at ${readableTime(alert.createdAt)}: ${clip(source.describe(alert).title, 300)}`, { alertId: alert.id });
+          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again at ${readableTime(alert.createdAt)}: ${clip(source.describe(alert).title, 300)}`, { alertId: alert.id });
           result.updated.push(open.id);
           seen.add(alert.id);
         } else {

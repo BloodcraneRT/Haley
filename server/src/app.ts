@@ -550,6 +550,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (!integration) throw notFound("Integration");
     const { alertTickets } = body(z.object({ alertTickets: z.boolean() }).strict(), req);
     if (!ALERT_PROVIDERS.includes(integration.provider)) throw new HttpError(400, `${integration.label} has no alerts to open tickets for.`);
+    // The switch is kept with the credentials.
+    if (integration.alert_tickets === undefined) throw new HttpError(409, `Haley can't read this connection's saved credentials. Remove ${integration.label} and connect it again.`);
     if (store.setAlertTickets(integration.id, alertTickets)) {
       store.audit({ orgId: integration.org_id, actor: actor(req), action: alertTickets ? "integration.alert_tickets_on" : "integration.alert_tickets_off", target: integration.id, detail: { provider: integration.provider } });
     }

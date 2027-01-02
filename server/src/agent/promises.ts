@@ -1,4 +1,5 @@
-import type { Store } from "../store.js";
+import { textOf, toolCallsOf, type ChatMessage } from "../ai/types.js";
+import { heldByPerson, type Store } from "../store.js";
 
 export const sentences = (text: string) => text.replace(/[\u2018\u2019]/g, "'").split(/(?<=[.!?])\s+|\n+/);
 /** A condition anywhere before the match, or a "not" in the same clause, means the text isn't saying it happened. */
@@ -16,7 +17,17 @@ export function claims(text: string, pattern: RegExp): boolean {
 }
 
 const WATCHING = /\b(i'll|i will|i'm going to) (keep (an eye|watch|monitor|check)|watch|monitor|check (back|again|in)|follow up)/;
-const HANDED_OVER = /\b(flagged|passed|sent|handed|forwarded|escalated|referred|raised|reported|assigned)\b[^.!?]{0,50}?\b(to|with|for)\b(?! your\b)[^.!?]{0,25}?\b(team|technicians?|engineers?|specialists?|colleagues?)\b/;
+const PERSON = String.raw`\b(?:to|with)\b(?! your\b)[^.!?]{0,25}?\b(?:team|technicians?|engineers?|specialists?|colleagues?)\b`;
+const MATTER = String.raw`\b(?:this|it|that|(?:request|ticket|issue|report|case|problem|concern|question)s?)\b`;
+const HANDED_OVER = new RegExp(
+  [
+    String.raw`\b(?:flagged|handed|escalated|escalating|referred|raised|reported)\b[^.!?]{0,50}?${PERSON}`,
+    // People are assigned to teams and files are sent to them too, so these count only for the request itself.
+    String.raw`\b(?:passed|sent|forwarded|assigned)\b(?: on| over| along)? (?:(?:your|the) )?${MATTER}[^.!?]{0,20}?${PERSON}`,
+    String.raw`${MATTER}(?: has| have)?(?: now)? (?:been|was|is)(?: now)? (?:(?:passed|sent|forwarded|assigned)\b[^.!?]{0,20}?)?${PERSON}`,
+    String.raw`\b(?:technician|engineer|specialist) (?:has been|was|is) assigned\b`,
+  ].join("|"),
+);
 
 export const promisesToWatch = (reply: string) => claims(reply, WATCHING);
 export const saysHandedOver = (reply: string) => claims(reply, HANDED_OVER);
@@ -29,13 +40,15 @@ const REMINDER = "Before you finish:";
  * back. Null when everything holds. Matches common wording only, so the note leaves room for a harmless one.
  */
 export function unkeptPromise(store: Store, runId: string, ticketId: string): string | null {
-  if (store.getTicket(ticketId)?.status === "escalated") return null;
+  const ticket = store.getTicket(ticketId);
+  if (ticket?.status === "escalated") return null;
   const events = store.listTicketEvents(ticketId);
   // A person already took it on, or gave it back.
   if (events.some((e) => e.kind === "escalation" && e.meta.runId === runId)) return null;
   const replies = events.filter((e) => e.kind === "reply" && e.meta.runId === runId && !e.meta.auto).map((e) => e.body);
   const owed: string[] = [];
-  if (replies.some(saysHandedOver)) owed.push("You told the requester that someone on the team has this, but the ticket was never handed over, so nobody does. If a person should take it, call escalate_to_human.");
+  // True enough when a person has the ticket.
+  if (!heldByPerson(ticket) && replies.some(saysHandedOver)) owed.push("You told the requester that someone on the team has this, but the ticket was never handed over, so nobody does. If a person should take it, call escalate_to_human.");
   const comesBack =
     store.listSchedules({ ticketId }).some((s) => s.enabled && s.created_by === "haley") ||
     store.listFixChecks({ ticketId }).some((c) => c.state === "pending") ||
@@ -45,3 +58,12 @@ export function unkeptPromise(store: Store, runId: string, ticketId: string): st
 }
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);
+
+/** The run's summary. A short answer to the reminder, such as "OK.", doesn't replace the one written before it. */
+export function summaryAfterReminder(messages: ChatMessage[], text: string): string {
+  const at = messages.findIndex((m) => m.role === "user" && isReminder(textOf(m.parts)));
+  const earlier = at > 0 ? textOf(messages[at - 1].parts).trim() : "";
+  if (text.trim().length >= earlier.length) return text;
+  const acted = messages.slice(at).some((m) => m.role === "assistant" && toolCallsOf(m.parts).length > 0);
+  return acted && text.trim() ? `${earlier}\n\n${text}` : earlier;
+}

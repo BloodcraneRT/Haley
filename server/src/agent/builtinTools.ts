@@ -33,7 +33,7 @@ function verificationTools(store: Store, run: Run, ticketId: string, verifier: V
     }
     if (outcome === "denied") {
       // Someone asked for changes to this account and its owner said no (or kept guessing): treat as impersonation.
-      store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, AGENT);
+      store.escalateTicket(ticketId, AGENT);
       store.addTicketEvent(ticketId, "escalation", AGENT, `Verification failed (${verifier.method}): ${detail} Possible impersonation; no changes were made.`, {
         runId: run.id,
       });
@@ -387,7 +387,7 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
       input: z.object({ reason: z.string().min(1), handoffNote: z.string().min(1) }),
       risk: "internal",
       run: async ({ reason, handoffNote }) => {
-        store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, AGENT);
+        store.escalateTicket(ticketId, AGENT);
         store.addTicketEvent(ticketId, "escalation", AGENT, `${reason}\n\n${handoffNote}`, { runId: run.id });
         store.audit({ orgId: run.org_id, actor: AGENT, action: "ticket.escalated", target: ticketId, detail: { reason } });
         return { ok: true, status: "escalated" };

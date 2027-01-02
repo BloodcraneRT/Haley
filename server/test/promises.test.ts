@@ -41,6 +41,25 @@ it("is reminded once when she said someone has it and nobody does", async () => 
   expect(h.run).toMatchObject({ status: "completed", summary: "Handed over, liquid damage." });
 });
 
+it("leaves a ticket with the technician who has it", async () => {
+  const llm = new ScriptedLlm(turn(text("Done.")), turn(reply("I've passed this to our hardware team.")), turn(text("Dana has it.")), turn(handOff), turn(text("Handed over.")));
+  const h = await work(llm);
+  h.store.updateTicket(h.now().id, { status: "in_progress", assignee: "Dana" }, "Dana");
+  expect((await h.again()).summary).toBe("Dana has it.");
+  expect(llm.requests).toHaveLength(3);
+  await h.again();
+  expect(h.now()).toMatchObject({ status: "escalated", assignee: "Dana" });
+});
+
+it.each([
+  ["keeps her summary when she only says OK to the reminder", [turn(text("OK."))], "Cleaned the keyboard and tested it."],
+  ["adds to it when she did something first", [turn(handOff), turn(text("Handed over."))], "Cleaned the keyboard and tested it.\n\nHanded over."],
+  ["takes a fuller one", [turn(text("Cleaned the keyboard, tested it, and nothing else is needed."))], "Cleaned the keyboard, tested it, and nothing else is needed."],
+])("%s", async (_, after, summary) => {
+  const h = await work(new ScriptedLlm(turn(reply("I've flagged this to our hardware team.")), turn(text("Cleaned the keyboard and tested it.")), ...after));
+  expect(h.run).toMatchObject({ status: "completed", summary });
+});
+
 it("is reminded of a check she promised, and may leave it at that", async () => {
   const llm = new ScriptedLlm(turn(reply("I'll keep an eye on it.")), turn(text("Done.")), turn(text("Nothing to add.")));
   const h = await work(llm);
@@ -64,6 +83,17 @@ it.each([
   ["I haven't passed this to our team yet.", false],
   ["I've sent the file to your colleague.", false],
   ["The print job was sent again.", false],
+  ["I've passed your thanks to the team.", false],
+  ["I've assigned Megan to the Engineering team.", false],
+  ["I sent an email to the sales team group as a test.", false],
+  ["I've assigned the license to you, and the team can use it.", false],
+  ["I've passed your concern on to our security team.", true],
+  ["I've forwarded the report to a specialist.", true],
+  ["Your request has been sent to our hardware team.", true],
+  ["Your request is with our team now.", true],
+  ["A technician has been assigned.", true],
+  ["I'm escalating this to a technician.", true],
+  ["Is it working with the sales team's calendar?", false],
 ])("handed over: %s", (words, says) => expect(saysHandedOver(words)).toBe(says));
 
 it("doesn't take a check that depends on the requester for a promise", () => {
