@@ -1,3 +1,4 @@
+import { NOT_MADE_YET } from "../approvals/facts.js";
 import { incidentContext } from "../incidents.js";
 import { careContext } from "../frustration.js";
 import { attachmentParts, withImageData } from "../attachments.js";
@@ -860,8 +861,9 @@ export class AgentService {
     const toMake = this.accountsToMake(run, tools);
     const targets = tool.resolveTargets ? await tool.resolveTargets(input).catch((err) => {
       const named = targetsOf(input);
-      if (named.length && named.every((t) => toMake.has(t))) {
-        targetCheckFailure = `${named.join(", ")} doesn't exist yet: an earlier change on this request creates it.`;
+      // Only when the client's system says so. After a timeout, the address may well be someone's.
+      if (err instanceof ConnectorError && err.status === 404 && named.length && named.every((t) => toMake.has(t))) {
+        targetCheckFailure = `${named.join(", ")} ${NOT_MADE_YET}`;
         return named;
       }
       confirmed = false;

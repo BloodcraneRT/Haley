@@ -3,7 +3,9 @@ import { z } from "zod";
 import { AgentService } from "../src/agent/runner.js";
 import { LlmError, type Part } from "../src/ai/types.js";
 import { buildTranscript } from "../src/transcript.js";
+import { unusualAddress } from "../src/connectors/addressPattern.js";
 import { defineTool, type HaleyTool } from "../src/connectors/types.js";
+import { SandboxM365Api } from "../src/connectors/sandbox/m365.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 async function setup(...steps: ConstructorParameters<typeof ScriptedLlm>) {
@@ -220,4 +222,61 @@ it("takes a new account's department from the change that makes it", async () =>
     expect(actions.map((a) => a.policy_reason).join()).not.toContain("404");
     await app.close();
   }
+});
+
+it("points out an address of another kind than the client's others", () => {
+  const people = (...list: Array<[string, string]>) => list.map(([name, local]) => ({ name, address: `${local}@clinic.example` }));
+  const firsts = people(["Sam Chen", "sam"], ["Priya Nair", "Priya"], ["Tom Baker", "tom"], ["Front Desk", "reception"]);
+  const check = (local: string, name: string, others = firsts) => unusualAddress(`${local}@clinic.example`, name, others);
+  expect(check("dana.whitfield", "Dana Whitfield")).toContain("look like sam@clinic.example, so dana@clinic.example would be usual.");
+  for (const [local, name] of [["Dana", "Dana Whitfield"], ["dana2", "Dana Whitfield"], ["scanner", "Scanner"], ["sam.hill", "Sam Hill"]]) expect(check(local, name)).toBeNull();
+  // Too few people, no clear pattern, or another domain.
+  expect(check("dana.whitfield", "Dana Whitfield", firsts.slice(0, 2))).toBeNull();
+  expect(check("dana.whitfield", "Dana Whitfield", [...firsts, ...people(["Ana Diaz", "ana.diaz"], ["Bo Li", "bo.li"])])).toBeNull();
+  expect(unusualAddress("dana.whitfield@other.example", "Dana Whitfield", firsts)).toBeNull();
+  expect(check("zoe", "Zoe O'Brien", people(["Ann Lee", "alee"], ["Bo Li", "bli"], ["Cy Oz", "coz"]))).toContain("zobrien@");
+
+  // Names as directories really write them.
+  const dotted = people(["Sam Chen", "sam.chen"], ["Nair, Priya", "priya.nair"], ["Dr. Tom Baker (Clinic)", "tom.baker"]);
+  for (const [local, name] of [
+    ["dana.whitfield", "Whitfield, Dana"], ["dana.whitfield", "Dr. Dana Whitfield"], ["dana.whitfield", "Dana Whitfield (Contractor)"], ["john.smith", "John Smith Jr."], ["john.smith", "John Smith, MD"],
+    ["soren.kjaer", "Søren Kjær"], ["jorg.mueller", "Jörg Müller"], ["zoe", "Zoë Brown"], ["maria.garcia", "Maria Garcia Lopez"], ["maria.lopez", "Maria Garcia Lopez"],
+    ["ann.smith-jones", "Ann Smith-Jones"], ["ann.smith", "Ann Smith-Jones"], ["pat.obrien", "Pat O'Brien"], ["pat.obrien", "Pat O’Brien"],
+  ]) expect([name, check(local, name, dotted)]).toEqual([name, null]);
+  for (const name of ["Whitfield, Dana", "Dr. Dana Whitfield", "Dana Whitfield (Contractor)", "Dana Whitfield Jr.", "Whitfield, Dana, MD"]) expect(check("dana", name, dotted)).toContain("dana.whitfield@clinic.example would be usual");
+});
+
+it("says on the cards what's unusual about a new account, and doesn't warn about it twice", async () => {
+  const cardsFor = async (client: string, requesterEmail: string, ...calls: Part[]) => {
+    const { app, store, agent } = await makeApp(new ScriptedLlm(turn(...calls), turn(text("Nothing else."))), { groupApprovals: true });
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name.startsWith(client))!;
+    store.updateOrg(org.id, { autonomy: "supervised" });
+    const ticket = store.createTicket({ orgId: org.id, title: "New hire", requesterEmail, assurance: "directory" });
+    const run = agent.startTicketRun(ticket.id, "Dana");
+    await agent.settled(run.id);
+    const cards = (await app.inject({ url: "/api/approvals" })).json().filter((a: any) => a.run_id === run.id);
+    await app.close();
+    return cards.map((c: any) => ({ tool: c.tool, reason: c.policy_reason, facts: c.facts.map((f: any) => `${f.level}: ${f.text}`).join("\n") }));
+  };
+  const google = await cardsFor("Acme", "sam@acme-health.example", toolUse("gws_create_user", { givenName: "Dana", familyName: "Whitfield", primaryEmail: "dana.whitfield@acme-health.example" }), toolUse("gws_add_group_member", { groupEmail: "clinical@acme-health.example", userEmail: "dana.whitfield@acme-health.example" }));
+  expect(google).toHaveLength(2);
+  expect(google[0].reason).toContain("dana@acme-health.example would be usual");
+  expect(google[0].facts).toContain("warn: This creates an account for dana.whitfield@acme-health.example.");
+  expect(google[1].facts).toContain("info: This is for dana.whitfield@acme-health.example, the new account this request also creates.");
+  expect(google[1].facts).not.toContain("not the requester's own account");
+
+  // The address is someone's already, so the change would be theirs and the warning stays.
+  const taken = "alex.wilber@contoso.example";
+  const m365 = await cardsFor("Contoso", "megan.bowen@contoso.example", toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: taken }), toolUse("m365_add_group_member", { user: taken, group: "VPN Users" }));
+  expect(m365[0].reason).not.toContain("usual");
+  expect(m365[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
+
+  // So does it when the directory doesn't answer: that isn't the same as a free address.
+  const down = vi.spyOn(SandboxM365Api.prototype, "getUser").mockRejectedValue(new Error("timed out"));
+  const unsure = await cardsFor("Contoso", "megan.bowen@contoso.example", toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: taken }), toolUse("m365_add_group_member", { user: taken, group: "VPN Users" }));
+  down.mockRestore();
+  expect(unsure[1].reason).toContain("Couldn't confirm the affected account");
+  expect(unsure[1].facts).toContain("warn: Haley couldn't confirm whose account this changes.");
+  expect(unsure[1].facts).toContain(`warn: This changes ${taken}, not the requester's own account.`);
 });
