@@ -745,7 +745,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.post<{ Params: { id: string } }>("/api/actions/:id/undo", async (req) => {
     const action = store.getAction(req.params.id);
     if (!action) throw notFound("Action");
-    await undoAction(store, agent, connectorsFor, action, actor(req)).catch((err) => {
+    const options = body(z.object({ agreed: z.boolean().default(false), check: z.boolean().default(false) }), req);
+    await undoAction(store, agent, connectorsFor, action, actor(req), options).catch((err) => {
       throw err instanceof UndoError ? new HttpError(err.status, err.message) : err;
     });
     return { ok: true };

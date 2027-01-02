@@ -791,9 +791,10 @@ export class AgentService {
         });
         this.assertNotPaused(this.requireOrg(run.org_id));
       }
-      const timing = await this.prepareTiming(run, action, tool, input);
-      const undo = changesCustomer && !timing?.temporary ? await this.prepareUndo(run, tool, input) : null;
+      const saveUndo = changesCustomer ? await this.prepareUndo(run, tool, input) : null;
+      // Before the timing writes its record, which only the call below settles.
       this.assertNotPaused(this.requireOrg(run.org_id));
+      const timing = await this.prepareTiming(run, action, tool, input);
       this.store.markActionStarted(action.id);
       let output = await tool.run(input, ctx).catch((err) => {
         timing?.failed(err);
@@ -814,7 +815,7 @@ export class AgentService {
         }
       }
       this.store.finishAction(action.id, { status: "executed", result: output ?? { ok: true }, secrets });
-      await undo?.(action.id, output);
+      if (!timing?.temporary) await saveUndo?.(action.id, output);
       if (handedOver) this.store.markHandedOver(action.id);
       else if (secrets && run.ticket_id) this.reopenForHandover(run.ticket_id);
       if (changesCustomer) {
@@ -852,8 +853,12 @@ export class AgentService {
     if (!plan) return null;
     return async (actionId: string, output: unknown) => {
       if ((output as { changed?: boolean } | null)?.changed === false) return;
-      const data = undo.after ? await undo.after(plan.data).catch(() => null) : plan.data;
-      if (data) this.store.saveUndo(actionId, connector.integrationId, { ...plan, data });
+      try {
+        const data = undo.after ? await undo.after(plan.data) : plan.data;
+        this.store.saveUndo(actionId, connector.integrationId, { ...plan, data });
+      } catch {
+        // The change itself worked, and has to be reported that way.
+      }
     };
   }
 

@@ -163,6 +163,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       if ((await api.getUser(user)).licenses.includes(sku) !== has) throw new UndoRefused(has ? "They no longer have this license." : "They already have this license again.");
       await (has ? api.removeLicense(user, sku) : api.assignLicense(user, sku));
     },
+    gives: !has,
     tool: has ? "m365_remove_license" : "m365_assign_license",
   });
   const memberUndo = (member: boolean): Undo<{ user: string; group: string }> => {
@@ -182,6 +183,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
         if ((await isMember(user, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
         await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, user));
       },
+      gives: !member,
       tool: member ? "m365_remove_group_member" : "m365_add_group_member",
     };
   };
@@ -195,6 +197,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       if (!isDeepStrictEqual(withoutIdleDates(await api.getAutoReply(user)), withoutIdleDates(after))) throw new UndoRefused("The automatic replies were changed since.");
       await api.restoreAutoReply(user, before);
     },
+    gives: false,
     tool: "m365_set_auto_reply",
   };
 

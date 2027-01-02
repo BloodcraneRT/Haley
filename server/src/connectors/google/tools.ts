@@ -38,6 +38,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
         if ((await isMember(primaryEmail, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
         await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, primaryEmail, "MEMBER"));
       },
+      gives: !member,
       tool: member ? "gws_remove_group_member" : "gws_add_group_member",
     };
   };

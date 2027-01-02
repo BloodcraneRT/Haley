@@ -22,7 +22,7 @@ async function setup(...calls: Array<ReturnType<typeof toolUse>>) {
   await h.agent.settled(run.id);
   for (const a of h.store.listActions({ status: "pending_approval" })) { await h.agent.decideAction(a.id, "approve", "Dana"); await h.agent.settled(run.id); }
   const actions = h.store.listActions({ runId: run.id });
-  const undo = (i = 0, who = "Dana") => h.app.inject({ method: "POST", url: `/api/actions/${actions[i].id}/undo`, headers: { "x-haley-user": who } });
+  const undo = (i = 0, who = "Dana", payload = {}) => h.app.inject({ method: "POST", url: `/api/actions/${actions[i].id}/undo`, headers: { "x-haley-user": who }, payload });
   const user = async () => (await h.agent["toolsFor"](run).get("m365_get_user")!.run({ user: ALEX }, { orgId: org.id, runId: "", ticketId: null })) as { licenses: string[]; groups: Array<{ displayName: string }> };
   const inGroup = async () => (await user()).groups.some((g) => g.displayName === "VPN Users");
   return { ...h, org, set, ticket, actions, undo, user, inGroup, now: (i = 0) => h.store.getAction(actions[i].id)! };
@@ -34,6 +34,7 @@ describe("undoing a change", () => {
   it("takes someone back out of a group, once, and records who did", async () => {
     const h = await setup(add());
     expect(h.now().undo).toMatchObject({ text: `Remove ${ALEX} from "VPN Users".`, available: true, undone_by: null });
+    expect((await h.undo(0, "Dana", { check: true })).statusCode).toBe(200);
     expect(await h.inGroup()).toBe(true);
     expect((await h.undo()).statusCode).toBe(200);
     expect(await h.inGroup()).toBe(false);
@@ -142,5 +143,48 @@ describe("when it can't be undone", () => {
     expect((await h.undo(0, "Lee")).json().error).toContain("read-only");
     h.set({ paused: true });
     expect((await h.undo(0, "Lee")).statusCode).toBe(200);
+  });
+
+  it("asks the approver of a rule that an allow rule comes before, and who has to agree when it gives access", async () => {
+    const both = [rule({ tools: [], effect: "allow" }), rule({ id: "r2", tools: [], groups: ["vpn users"], effect: "approve", approvers: ["Lee"], confirmBy: ["megan.bowen@contoso.example"] })];
+    const added = await setup(add());
+    added.set({ policyRules: both });
+    expect((await added.undo()).json().error).toContain("Only Lee can undo this");
+    expect((await added.undo(0, "Lee")).statusCode).toBe(200);
+    const removed = await setup(add(), take());
+    removed.set({ policyRules: both });
+    const res = await removed.undo(1, "Lee");
+    expect([res.statusCode, res.json().error]).toEqual([428, expect.stringContaining("megan.bowen@contoso.example has to agree")]);
+    expect(await removed.inGroup()).toBe(false);
+    expect((await removed.undo(1, "Lee", { agreed: true })).statusCode).toBe(200);
+    expect(await removed.inGroup()).toBe(true);
+  });
+});
+
+describe("while the change runs", () => {
+  it("leaves no half-made access record when the client is paused", async () => {
+    const h = await setup();
+    const original = SandboxM365Api.prototype.getUserGroups;
+    vi.spyOn(SandboxM365Api.prototype, "getUserGroups").mockImplementationOnce(async function (this: SandboxM365Api, id: string) {
+      h.set({ paused: true });
+      return original.call(this, id);
+    });
+    const run = h.store.createRun({ orgId: h.org.id, ticketId: h.ticket.id, kind: "ticket", mode: "live", title: "x", instruction: "", createdBy: "Dana" });
+    const input = { user: ALEX, group: "VPN Users", until: new Date(Date.now() + 86_400_000).toISOString() };
+    const action = h.store.createAction({ runId: run.id, orgId: h.org.id, toolUseId: "u", tool: "m365_add_group_member", input, risk: "write", description: "x", rationale: "", status: "approved" });
+    const result = await h.agent["execute"](run, action, h.agent["toolsFor"](run).get(action.tool)!, input);
+    expect(result).toMatchObject({ is_error: true, content: expect.stringContaining("paused") });
+    expect(h.store.listAccessGrants({})).toEqual([]);
+    expect(await h.inGroup()).toBe(false);
+  });
+
+  it("still reports the change as done when its undo can't be saved", async () => {
+    const h = await setup();
+    vi.spyOn(h.store, "saveUndo").mockImplementation(() => { throw new Error("disk full"); });
+    const run = h.store.createRun({ orgId: h.org.id, ticketId: h.ticket.id, kind: "ticket", mode: "live", title: "x", instruction: "", createdBy: "Dana" });
+    const input = { user: ALEX, group: "VPN Users" };
+    const action = h.store.createAction({ runId: run.id, orgId: h.org.id, toolUseId: "u", tool: "m365_add_group_member", input, risk: "write", description: "x", rationale: "", status: "approved" });
+    await h.agent["execute"](run, action, h.agent["toolsFor"](run).get(action.tool)!, input);
+    expect(h.store.getAction(action.id)).toMatchObject({ status: "executed", undo: null });
   });
 });

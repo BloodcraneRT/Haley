@@ -1584,7 +1584,8 @@ export const api = {
 
   approvals: () => get<Approval[]>("/api/approvals"),
   handovers: () => get<HandoverItem[]>("/api/handovers"),
-  undoAction: (id: string) => post<{ ok: true }>(`/api/actions/${enc(id)}/undo`),
+  /** 428 when someone at the client has to agree first: `agreed` says that they did. `check` changes nothing. */
+  undoAction: (id: string, options: { agreed?: boolean; check?: boolean } = {}) => post<{ ok: true }>(`/api/actions/${enc(id)}/undo`, options),
   accessGrants: (q: { orgId?: string; ticketId?: string } = {}) => get<AccessGrant[]>("/api/access-grants", q),
   moveAccessGrant: (id: string, endsAt: string) => patch<{ ok: true }>(`/api/access-grants/${enc(id)}`, { endsAt }),
   keepAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/keep`),

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { api, type Action } from "../src/api";
+import { api, ApiError, type Action } from "../src/api";
 import { UndoChange } from "../src/components/UndoChange";
 import { renderView } from "./renderHook";
 
@@ -28,10 +28,29 @@ it("says what it will do, and only does it once confirmed", async () => {
   await act(async () => node.querySelector("button")!.click());
   const dialog = document.querySelector("dialog")!;
   expect(dialog.textContent).toContain("Remove Alex from VPN. Roles don't come back.");
-  expect(undo).not.toHaveBeenCalled();
+  expect(undo.mock.calls).toEqual([["a1", { check: true }]]);
   await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Undo")!.click());
-  expect(undo).toHaveBeenCalledWith("a1");
+  expect(undo).toHaveBeenLastCalledWith("a1", { agreed: false });
   expect(done).toHaveBeenCalled();
+});
+
+it("asks whether the person who has to agree did", async () => {
+  const undo = vi.spyOn(api, "undoAction").mockRejectedValueOnce(new ApiError(428, "Megan has to agree to this.")).mockResolvedValue({ ok: true });
+  const done = vi.fn();
+  const node = await show({}, done);
+  await act(async () => node.querySelector("button")!.click());
+  const press = (words: string) => act(async () => [...node.querySelectorAll("dialog button")].find((b) => b.textContent === words)!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(node.querySelector("dialog")!.textContent).toContain("Megan has to agree");
+  expect(done).not.toHaveBeenCalled();
+  await press("They agreed, undo");
+  expect(undo).toHaveBeenLastCalledWith("a1", { agreed: true });
+});
+
+it("doesn't ask when the server says they can't", async () => {
+  vi.spyOn(api, "undoAction").mockRejectedValue(new ApiError(403, "Only Lee can undo this."));
+  const node = await show({});
+  await act(async () => node.querySelector("button")!.click());
+  expect(node.querySelector("dialog")?.open ?? false).toBe(false);
 });
 
 it("shows who undid it, and no button to viewers or for other changes", async () => {

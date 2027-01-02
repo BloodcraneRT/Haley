@@ -58,6 +58,8 @@ export interface Undo<I = any> {
   after?: (data: any) => Promise<Record<string, unknown>>;
   /** Puts it back. Throws UndoRefused when someone changed it since. */
   run: (data: any) => Promise<void>;
+  /** It gives something back instead of taking it away. */
+  gives: boolean;
   /** The tool that makes the opposite change, which client rules may name. */
   tool: string;
 }
