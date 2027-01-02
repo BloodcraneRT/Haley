@@ -87,6 +87,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
         orgUnitPath: z.string().default("/"),
       }),
       risk: "write",
+      creates: (i) => i.primaryEmail,
       describe: (i) => `Create user ${i.givenName} ${i.familyName} <${i.primaryEmail}> in ${i.orgUnitPath}`,
       run: async (input) => {
         const password = generateTempPassword();

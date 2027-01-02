@@ -292,6 +292,7 @@ describe("the routes", () => {
     h.store.escalateTicket(late.id, "system");
     await h.poll(Date.now() + MIN);
     expect(h.woken()).toEqual(["dana", "dana"]);
+    expect(h.store.getTicket(late.id)!.assignee).toBe("Dana");
   });
 
   it("checks the plan, and limits test messages", async () => {

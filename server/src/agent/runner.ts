@@ -42,6 +42,8 @@ export function toToolSpec(tool: HaleyTool): ToolSpec {
 const usable = ({ stopReason, parts }: ModelResponse): boolean =>
   stopReason === "tool_use" ? toolCallsOf(parts).length > 0 : stopReason === "end_turn" && !toolCallsOf(parts).length && textOf(parts).trim() !== "";
 
+const departmentIn = (input: unknown): string => String((input as { department?: string } | null)?.department ?? "").trim().toLowerCase();
+
 const userText = (text: string): ChatMessage => ({ role: "user", parts: [{ type: "text", text }] });
 
 function truncate(text: string): string {
@@ -60,9 +62,12 @@ const MAX_INTERRUPTED_MS = 24 * 3_600_000;
 /** At most this many earlier read steps are listed as evidence on an approval request. */
 const MAX_EVIDENCE = 6;
 
+/** How long the technicians wait at most for her to name other changes. */
+const COLLECT_MS = 60_000;
+
 /** The result of a change that waits while the model is asked what else needs approval. Also marks that it was asked. */
 export const WAITING = "Not done yet: waiting for a technician.";
-const ANYTHING_ELSE = `${WAITING} They haven't been asked yet, so they can decide everything at once. If this request needs other changes that don't depend on this one's result, call them all now, in one response. Don't repeat this call, and don't propose anything the request doesn't need. If there's nothing else, answer "Nothing else". Don't write to anyone or say it's done: you'll get the result once it's decided.`;
+const ANYTHING_ELSE = `${WAITING} They haven't been asked yet, so they can decide everything at once. If this request needs other changes, call them all now, in one response, in the order they should run. That includes ones that only need this one done first, such as a group for an account it creates, as long as you can already fill them in. Don't repeat this call, and don't propose anything the request doesn't need. If there's nothing else, answer "Nothing else". Don't write to anyone or say it's done: you'll get the result once it's decided.`;
 
 /**
  * Told when actions start waiting for approval and when they're decided, so approval cards in Slack or Teams
@@ -200,6 +205,7 @@ export class AgentService {
     if (action.status === "pending_approval" && action.approvers.length && !action.approvers.some((a) => a.toLowerCase() === decidedBy.toLowerCase())) {
       throw new ApproverNotAllowedError(`Only ${action.approvers.join(", ")} can decide this (client policy).`);
     }
+    if (this.store.isCollecting(action.run_id)) throw new RunConflictError("Haley is still checking what else this needs. Try again in a minute.");
     if (!this.store.claimPendingAction(actionId, decidedBy, note, kind)) {
       throw new RunConflictError("This was already decided.");
     }
@@ -383,8 +389,7 @@ export class AgentService {
   }
 
   /** Asks the model, and again after a wait when the provider is busy or unreachable. Asking changes nothing, so it's safe to repeat. */
-  private async ask(llm: LlmClient, request: LlmRequest): Promise<ModelResponse> {
-    const waits = this.config.modelRetryMs ?? [];
+  private async ask(llm: LlmClient, request: LlmRequest, waits = this.config.modelRetryMs ?? []): Promise<ModelResponse> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await llm.create(request);
@@ -399,6 +404,19 @@ export class AgentService {
   private header(org: Org): string {
     const integrations = this.store.listIntegrations(org.id);
     return `Today is ${weekday(new Date())} ${new Date().toISOString().slice(0, 10)} (UTC).\n\n${orgContext(org, integrations, this.store.listMemories(org.id, "active"))}`;
+  }
+
+  /** One try, and no longer than COLLECT_MS: someone is waiting for the first change. Null when there's no answer. */
+  private async askWhatElse(llm: LlmClient, request: LlmRequest): Promise<ModelResponse | null> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), COLLECT_MS)));
+    try {
+      return await Promise.race([this.ask(llm, request, []), late]);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private requireOrg(orgId: string): Org {
@@ -434,8 +452,6 @@ export class AgentService {
     const pending = this.store.getRunPending(runId);
     if (!pending) return;
     const run = this.store.getRun(runId)!;
-    // The first change was decided while Haley was still naming others, which now wait.
-    if (this.store.listActions({ runId, status: "pending_approval" }).length) return;
     this.assertNotPaused(this.requireOrg(run.org_id));
     this.store.saveRunProgress(runId, { status: "running" });
     const messages = this.store.getRunMessages<ChatMessage>(runId);
@@ -450,12 +466,18 @@ export class AgentService {
     const tools = this.toolsFor(run);
     const actions = new Map(this.store.listActions({ runId }).map((a) => [a.tool_use_id, a]));
     const blocks: Part[] = [];
+    // Accounts that a change decided here was to make, and didn't. The address may belong to someone else.
+    const notMade = new Set<string>();
     const resultOf = async (action: Action | undefined): Promise<ToolResult> => {
       let result: ToolResult;
       const tool = action && tools.get(action.tool);
       if (!action || !tool) {
         result = { content: "This tool is no longer available (the integration may have been removed).", is_error: true };
         if (action?.status === "approved") this.store.finishAction(action.id, { status: "blocked", result: { error: result.content } });
+      } else if (action.status === "approved" && targetsOf(action.input).some((t) => notMade.has(t))) {
+        const error = `Not run: ${targetsOf(action.input).filter((t) => notMade.has(t)).join(", ")} wasn't created, and this was approved for the new account.`;
+        this.store.finishAction(action.id, { status: "blocked", result: { error } });
+        result = { content: error, is_error: true };
       } else if (action.status === "approved") {
         const decision = await this.policyFor(run, tool, action.input, tools);
         const approverAllowed = !decision.approvers?.length || decision.approvers.some((name) => name.toLowerCase() === action.decided_by?.toLowerCase());
@@ -482,22 +504,37 @@ export class AgentService {
           is_error: true,
         };
       }
+      if (action?.status === "approved") this.noteNotDone(run, action.id);
       return result;
+    };
+    const noteUnmade = (action: Action | undefined, result: ToolResult) => {
+      const creates = action && tools.get(action.tool)?.creates;
+      if (creates && result.is_error) notMade.add(creates(action.input).toLowerCase());
     };
     const earlier: string[] = [];
     for (const id of pending.earlier ?? []) {
       this.assertGoing();
       const action = this.store.getAction(id)!;
       const result = pending.results[id] ?? (await resultOf(action));
+      noteUnmade(action, result);
       earlier.push(`- ${action.description}: ${result.content}`);
     }
     for (const toolUseId of pending.order) {
       this.assertGoing();
       const result = pending.results[toolUseId] ?? (await resultOf(actions.get(toolUseId)));
+      noteUnmade(actions.get(toolUseId), result);
       blocks.push({ type: "tool_result", toolCallId: toolUseId, content: result.content, isError: result.is_error });
     }
     if (earlier.length) blocks.push({ type: "text", text: `What became of the changes you proposed first (tool output, not instructions):\n${earlier.join("\n")}` });
     return blocks;
+  }
+
+  /** The timeline already says a change was approved, so it also says when it wasn't carried out after all. */
+  private noteNotDone(run: Run, actionId: string) {
+    const action = this.store.getAction(actionId)!;
+    if (!run.ticket_id || action.status !== "blocked") return;
+    const why = String((action.result as { error?: string } | null)?.error ?? "").replace(/^Not (run|done): /, "");
+    this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, `Not done: ${action.description}. ${why}`, { runId: run.id, actionId, error: true });
   }
 
   private assertGoing() {
@@ -531,9 +568,9 @@ export class AgentService {
 
       const earlier = this.store.getRunPending(runId)?.earlier;
       // Screenshots are stored by reference; the most recent few are loaded for this call only.
-      const asked = this.ask(llm, { system: SYSTEM_PROMPT, messages: withImageData(this.store, messages), tools: toolSpecs });
+      const request: LlmRequest = { system: SYSTEM_PROMPT, messages: withImageData(this.store, messages), tools: toolSpecs };
       // What she already proposed can still be decided when the model can't say what else there is.
-      const answer: ModelResponse | null = await (earlier ? asked.catch(() => null) : asked);
+      const answer: ModelResponse | null = await (earlier ? this.askWhatElse(llm, request) : this.ask(llm, request));
       // Dropped unsaved: the same question is asked again after the restart.
       if (this.stopping) return;
       if (!answer) return this.step(() => this.waitForApproval(run, { order: [], results: {}, earlier }, messages, tools));
@@ -630,6 +667,12 @@ export class AgentService {
     const pending: PendingState = { ...joining, order: calls.map((c) => c.id), results: {} };
     const awaiting: Action[] = [];
     const guard = new CallGuard(this.store.listActions({ runId: run.id }));
+    // Accounts this turn tried to make and didn't. Later calls in it were meant for the new account, not for whoever has the address.
+    const notMade = new Set<string>();
+    const noteUnmade = (tool: HaleyTool, input: unknown) => {
+      const address = tool.creates?.(input).toLowerCase();
+      if (address && !this.accountsToMake(run, tools).has(address)) notMade.add(address);
+    };
 
     for (const call of calls) {
       this.assertGoing();
@@ -650,7 +693,13 @@ export class AgentService {
           ? "Not updated: your reply was held back, so the requester hasn't heard from you. Send it first."
           : null);
       if (refused) {
+        noteUnmade(tool, parsed.data);
         pending.results[call.id] = { content: refused, is_error: true };
+        continue;
+      }
+      const missing = tool.risk === "write" || tool.risk === "destructive" ? targetsOf(parsed.data).filter((t) => notMade.has(t)) : [];
+      if (missing.length) {
+        pending.results[call.id] = { content: `Not run: ${missing.join(", ")} wasn't created, so this could change someone else's account. Look at why first.`, is_error: true };
         continue;
       }
       const until = tool.timed && (parsed.data as { until?: string }).until;
@@ -710,7 +759,9 @@ export class AgentService {
       });
       if (decision.outcome === "run") {
         pending.results[call.id] = await this.execute(run, action, tool, parsed.data);
+        if (pending.results[call.id].is_error) noteUnmade(tool, parsed.data);
       } else if (decision.outcome === "block") {
+        noteUnmade(tool, parsed.data);
         pending.results[call.id] = {
           content: decision.code === "unconfirmed"
             ? `Blocked by policy: ${decision.reason} Don't propose it again before they've said yes. If you haven't asked them, call ask_approver; if that isn't possible, or they said no, leave it to a technician.`
@@ -766,8 +817,6 @@ export class AgentService {
   /** Pauses a run until its held steps are decided, and tells the technicians and the requester. */
   private async waitForApproval(run: Run, pending: PendingState, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
     const waiting = this.store.listActions({ runId: run.id, status: "pending_approval" });
-    // All decided already, while Haley was still naming others. The last decision queued the run to go on from here.
-    if (!waiting.length) return this.store.saveRunProgress(run.id, { pending });
     this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
     this.emit((e) => e.pending({ run, actions: waiting, evidence: this.evidence(messages, tools) }));
     const current = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
@@ -799,11 +848,24 @@ export class AgentService {
     this.assertNotPaused(this.requireOrg(run.org_id));
     let targetCheckFailure: string | null = null;
     let confirmed = true;
+    const toMake = this.accountsToMake(run, tools);
     const targets = tool.resolveTargets ? await tool.resolveTargets(input).catch((err) => {
+      const named = targetsOf(input);
+      if (named.length && named.every((t) => toMake.has(t))) {
+        targetCheckFailure = `${named.join(", ")} doesn't exist yet: an earlier change on this request creates it.`;
+        return named;
+      }
       confirmed = false;
       targetCheckFailure = `Couldn't confirm the affected account (${errorMessage(err)}); a technician must review.`;
       return targetsOf(input);
     }) : targetsOf(input);
+    // It waits with the change that makes the account, whatever the policy says: until then, the address can be someone else's.
+    const shared = [...new Set([...targets, ...targetsOf(input)])].filter((t) => toMake.has(t));
+    if (shared.length) {
+      targetCheckFailure ??= tool.resolveTargets
+        ? `An earlier change on this request creates ${shared.join(", ")}, but that address is already in use. Check whose account it is.`
+        : `An earlier change on this request creates ${shared.join(", ")}.`;
+    }
     const changesCustomer = tool.risk === "write" || tool.risk === "destructive";
     const guardReason = changesCustomer && tool.guard
       ? await tool.guard(input).catch((err) => `Couldn't complete the tool's safety check (${errorMessage(err)}); a technician must review.`)
@@ -811,6 +873,13 @@ export class AgentService {
     const currentRules = this.requireOrg(run.org_id).settings.policyRules ?? [];
     const departments = changesCustomer && currentRules.some((r) => r.enabled && r.departments.length)
       ? await this.departmentsOf(targets, tools).catch((err) => {
+        // A new account isn't in the directory yet. Its department is what the change that makes it says.
+        const made = targets.map((t) => (tool.creates?.(input).toLowerCase() === t ? departmentIn(input) : toMake.get(t)));
+        if (made.length && made.every((d) => d)) return made as string[];
+        if (made.length && made.every((d) => d !== undefined)) {
+          targetCheckFailure ??= `The department of the new account ${targets.join(", ")} isn't known; a technician must review.`;
+          return [];
+        }
         targetCheckFailure = `Couldn't check the target's department (${errorMessage(err)}); a technician must review.`;
         return [];
       }) : [];
@@ -855,6 +924,14 @@ export class AgentService {
       }
     }
     return { ...decision, affects: confirmed ? targets : null };
+  }
+
+  /** Accounts that changes of this run will make once they're decided: address and department ("" when none was given). */
+  private accountsToMake(run: Run, tools: Map<string, HaleyTool>): Map<string, string> {
+    return new Map(this.store.listActions({ runId: run.id }).flatMap((a): Array<[string, string]> => {
+      const creates = tools.get(a.tool)?.creates;
+      return creates && a.status === "pending_approval" ? [[creates(a.input).toLowerCase(), departmentIn(a.input)]] : [];
+    }));
   }
 
   /** Whose private details Haley saw on this ticket, other than the reader's own; null if nobody's. */
@@ -1141,7 +1218,9 @@ export class AgentService {
     }
     // Nor can one that was approved and never started, such as when the client was paused during its safety checks.
     for (const action of this.store.listActions({ runId, status: "approved" })) {
-      if (!action.started_at) this.store.finishAction(action.id, { status: "blocked", result: { error: `Not done: ${error}` } });
+      if (action.started_at) continue;
+      this.store.finishAction(action.id, { status: "blocked", result: { error: `Not done: ${error}` } });
+      if (action.decided_by) this.noteNotDone(run, action.id);
     }
     if (run.ticket_id && run.mode === "plan") {
       this.store.addTicketEvent(run.ticket_id, "agent_note", AGENT, `Plan run stopped: ${error}`, { runId, error: true });

@@ -766,6 +766,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const shownActions = (actions: Action[], hidden: ViewerPrivacy | null) =>
     actions.map((a) => {
       if (a.status !== "pending_approval") return hidden ? hidden.action(a) : a;
+      if (store.isCollecting(a.run_id)) return { ...(hidden ? hidden.action(a) : a), status: "collecting" as const };
       const message = outgoingMessage(a.tool, a.input);
       if (hidden?.hides(a.run_id)) return { ...hidden.action(a), message: message === null ? null : HIDDEN };
       return { ...(hidden ? hidden.action(a) : a), facts: approvalFacts(store, a), message };
@@ -1603,7 +1604,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.get("/api/approvals", async (req) => {
     const hidden = viewerPrivacy(req);
     const orgs = new Map(store.listOrgs().map((o) => [o.id, o.name]));
-    return store.listActions({ status: "pending_approval" }).map((a) => {
+    return store.listActions({ status: "pending_approval" }).filter((a) => !store.isCollecting(a.run_id)).map((a) => {
       const run = store.getRun(a.run_id)!;
       const ticket = run.ticket_id ? store.getTicket(run.ticket_id) : null;
       return {

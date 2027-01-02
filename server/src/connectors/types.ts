@@ -85,6 +85,8 @@ export interface HaleyTool<I = any> {
    * Leave it off anything that gives access, costs money, changes policy, or does different things by input, such as scripts.
    */
   routine?: true;
+  /** For a tool that makes an account: its address. Changes approved with it count on that account being made. */
+  creates?: (input: I) => string;
   /** One-line, human-readable summary shown to technicians in the approval queue. */
   describe?: (input: I) => string;
   /** Accounts the call affects when the input doesn't name them, e.g. a device's primary user. */
@@ -125,6 +127,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   /** Takes a license or access away from someone, so it waits for a technician (see decide). */
   takesAway?: boolean;
   routine?: true;
+  creates?: (input: z.infer<S>) => string;
   describe?: (input: z.infer<S>) => string;
   resolveTargets?: (input: z.infer<S>) => Promise<string[]>;
   groupNames?: (input: z.infer<S>) => Promise<string[]>;

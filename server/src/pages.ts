@@ -116,6 +116,13 @@ export class Pages {
       page = this.store.getPage(ticket.id, night)!;
     }
 
+    if (page.state === "taken" && page.taken_by && need.kind === "escalated") {
+      // Whoever is deciding its change has the ticket too, now that it needs a person.
+      this.store.updateTicket(ticket.id, { assignee: page.taken_by }, "system");
+      this.store.updatePage(page.id, { kind: "escalated" });
+      return this.note(ticket, `${page.taken_by} already had its change, so the ticket is theirs too.`);
+    }
+
     if (page.state === "waiting") {
       const wakes = plan.wakePriorities.includes(ticket.priority) || (plan.wakeVip && Boolean(ticket.flags.vip));
       if (!wakes) return this.tell(now, ticket, page, "waiting");

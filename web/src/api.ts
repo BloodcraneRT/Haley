@@ -52,7 +52,7 @@ export const TICKET_PRIORITIES: TicketPriority[] = ["low", "normal", "high", "ur
 export type RunStatus = "queued" | "running" | "awaiting_approval" | "completed" | "failed";
 export type RunKind = "ticket" | "task";
 export type Risk = "read" | "internal" | "write" | "destructive";
-export type ActionStatus = "executed" | "failed" | "pending_approval" | "approved" | "rejected" | "changes_requested" | "blocked" | "planned";
+export type ActionStatus = "executed" | "failed" | "pending_approval" | "collecting" | "approved" | "rejected" | "changes_requested" | "blocked" | "planned";
 
 export interface SlaTarget {
   responseMinutes: number;

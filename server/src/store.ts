@@ -66,6 +66,9 @@ import type { ModelProfile } from "./ai/providers.js";
 import { DEFAULT_PSA_OPTIONS, type PsaConnection, type PsaKind, type PsaOptions, type TicketLink } from "./psa/types.js";
 
 type Row = Record<string, unknown>;
+
+/** Runs in which Haley is being asked what else needs approval, so nothing of theirs can be decided yet. */
+const COLLECTING = "SELECT id FROM runs WHERE status IN ('queued', 'running') AND json_extract(pending, '$.earlier') IS NOT NULL";
 /** A card in a channel, the same card sent to someone directly, or a reminder posted under a card. */
 export type ApprovalPostKind = "card" | "dm" | "reminder";
 
@@ -1538,7 +1541,7 @@ export class Store {
 
   /** Changes on this ticket that wait for approval, newest first. */
   pendingForTicket(ticketId: string): Action[] {
-    return this.listActions({ status: "pending_approval" }).filter((a) => this.getRun(a.run_id)?.ticket_id === ticketId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return this.listActions({ status: "pending_approval" }).filter((a) => this.getRun(a.run_id)?.ticket_id === ticketId && !this.isCollecting(a.run_id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
   // ------------------------------------------------------------- technicians
@@ -2066,13 +2069,18 @@ export class Store {
     this.db.prepare("UPDATE runs SET restarts = restarts + 1 WHERE id = ?").run(runId);
   }
 
+  /** Whether Haley is still being asked what else needs approval (docs/specs/GROUP_APPROVALS.md). */
+  isCollecting(runId: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM runs WHERE id = ? AND id IN (${COLLECTING})`).get(runId) !== undefined;
+  }
+
   /** Atomically moves an action out of pending_approval; returns false if someone else already decided. */
   claimPendingAction(id: string, decidedBy: string, note: string, decision: ApprovalDecision): boolean {
     const status: ActionStatus = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "changes_requested";
     const res = this.db
       .prepare(
         `UPDATE actions SET status = ?, decided_by = ?, decision_note = ?, decided_at = ?
-         WHERE id = ? AND status = 'pending_approval'`,
+         WHERE id = ? AND status = 'pending_approval' AND run_id NOT IN (${COLLECTING})`,
       )
       .run(status, decidedBy, note, now(), id);
     return res.changes > 0;
@@ -2773,7 +2781,7 @@ export class Store {
       orgs: one("SELECT COUNT(*) AS n FROM orgs"),
       integrations: one("SELECT COUNT(*) AS n FROM integrations"),
       openTickets: one("SELECT COUNT(*) AS n FROM tickets WHERE status NOT IN ('resolved', 'closed')"),
-      awaitingApproval: one("SELECT COUNT(*) AS n FROM actions WHERE status = 'pending_approval'"),
+      awaitingApproval: one(`SELECT COUNT(*) AS n FROM actions WHERE status = 'pending_approval' AND run_id NOT IN (${COLLECTING})`),
       escalated: one("SELECT COUNT(*) AS n FROM tickets WHERE status = 'escalated'"),
       resolvedThisWeek: one(
         "SELECT COUNT(*) AS n FROM tickets WHERE status IN ('resolved', 'closed') AND resolved_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')",

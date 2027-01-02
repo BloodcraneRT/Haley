@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AgentService } from "../src/agent/runner.js";
 import { LlmError, type Part } from "../src/ai/types.js";
@@ -81,28 +81,75 @@ it("doesn't ask when several were proposed together", async () => {
   await h.app.close();
 });
 
-it("handles a decision made while she's still answering", async () => {
-  for (const more of [true, false]) {
-    let decide = async () => {};
-    const h = await setup(
-      turn(toolUse("one", {})),
-      async (req) => { await decide(); return (more ? turn(toolUse("two", {})) : turn(text("Nothing else")))(req); },
+it("lets nobody decide, and wakes nobody, while she's still answering", async () => {
+  const seen: unknown[] = [];
+  let look = async () => {};
+  const h = await setup(
+    turn(toolUse("one", {})),
+    async (req) => { await look(); return turn(toolUse("two", {}))(req); },
+    turn(text("Done.")),
+  );
+  look = async () => {
+    const [one] = h.waiting();
+    seen.push(
+      await h.agent.decideAction(one.id, true, "Dana").catch((e: Error) => e.message),
+      (await h.app.inject({ url: "/api/approvals" })).json().length,
+      (await h.app.inject({ url: `/api/tickets/${h.ticket.id}` })).json().actions[0].status,
+      h.store.pendingForTicket(h.ticket.id).length,
+      h.store.stats().awaitingApproval,
+    );
+    // A technician closes the ticket meanwhile, and it stays closed.
+    h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
+  };
+  const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+  await h.agent.settled(run.id);
+  expect(seen).toEqual([expect.stringContaining("still checking"), 0, "collecting", 0, 0]);
+  expect([h.asked, h.store.pendingForTicket(h.ticket.id).length, h.store.getTicket(h.ticket.id)!.status]).toEqual([[["one", "two"]], 2, "closed"]);
+  for (const a of h.waiting()) await h.agent.decideAction(a.id, true, "Dana");
+  await h.agent.settled(run.id);
+  expect(h.ran).toEqual(["one", "two"]);
+  await h.app.close();
+});
+
+it("doesn't keep technicians waiting for a model that hangs", async () => {
+  const h = await setup(turn(toolUse("one", {})), () => new Promise<never>(() => {}));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(h.asked).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await h.agent.settled(run.id);
+    expect(h.asked).toEqual([["one"]]);
+  } finally { vi.useRealTimers(); }
+  await h.app.close();
+});
+
+it("puts a new account and its group on one card, and adds nobody when the account wasn't made", async () => {
+  const email = "nina.park@contoso.example";
+  for (const make of [true, false]) {
+    const llm = new ScriptedLlm(
+      turn(toolUse("m365_create_user", { displayName: "Nina Park", userPrincipalName: email })),
+      turn(toolUse("m365_add_group_member", { user: email, group: "VPN Users" })),
       turn(text("Done.")),
     );
-    decide = async () => {
-      if (more) h.store.updateTicket(h.ticket.id, { status: "closed" }, "Dana");
-      await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
-    };
-    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
-    await h.agent.settled(run.id);
-    if (more) {
-      expect([h.ran, h.asked, h.store.getRun(run.id)!.status]).toEqual([[], [["two"]], "awaiting_approval"]);
-      expect(h.store.getTicket(h.ticket.id)!.status).toBe("closed");
-      await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
-      await h.agent.settled(run.id);
-    }
-    expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([more ? ["one", "two"] : ["one"], "completed"]);
-    await h.app.close();
+    const { app, store, agent } = await makeApp(llm, { groupApprovals: true });
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+    store.updateOrg(org.id, { autonomy: "supervised" });
+    const ticket = store.createTicket({ orgId: org.id, title: "New hire", requesterEmail: "megan.bowen@contoso.example", assurance: "technician" });
+    const run = agent.startTicketRun(ticket.id, "Dana");
+    await agent.settled(run.id);
+    const [create, group] = store.listActions({ runId: run.id });
+    const card = (await app.inject({ url: "/api/approvals" })).json().find((a: { id: string }) => a.id === group.id);
+    expect(card.policy_reason).toContain("an earlier change on this request creates it");
+    expect(JSON.stringify(card.facts)).not.toContain("couldn't confirm whose account");
+    await agent.decideAction(group.id, true, "Dana");
+    await agent.decideAction(create.id, make, "Dana");
+    await agent.settled(run.id);
+    expect(store.listActions({ runId: run.id }).map((a) => a.status)).toEqual(make ? ["executed", "executed"] : ["rejected", "blocked"]);
+    expect(store.listTicketEvents(ticket.id).some((e) => e.body.includes("wasn't created, and this was approved"))).toBe(!make);
+    await app.close();
   }
 });
 
@@ -121,4 +168,51 @@ it("sends what was proposed to the technicians after a restart in between", asyn
   await next.settled(run.id);
   expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["one"], "completed"]);
   await h.app.close();
+});
+
+it("never changes whoever already has a new account's address", async () => {
+  const email = "alex.wilber@contoso.example";
+  const create = () => toolUse("m365_create_user", { displayName: "Alex Wilber", userPrincipalName: email });
+  const add = () => toolUse("m365_add_group_member", { user: email, group: "VPN Users" });
+  const rule = { name: "r", enabled: true, risks: [], targets: [], departments: [], requesters: [], approvers: [], minAssurance: "directory" as const };
+  const waits = { ...rule, id: "r1", tools: ["m365_create_user"], effect: "approve" as const };
+  const allow = { ...rule, id: "r2", tools: ["m365_add_group_member"], effect: "allow" as const };
+  for (const [policyRules, steps, expected] of [
+    [[waits, allow], [turn(create()), turn(add())], ["pending_approval", "pending_approval"]],
+    [[waits, allow], [turn(create(), add())], ["pending_approval", "pending_approval"]],
+    // Making it runs by itself and fails.
+    [[], [turn(create(), add()), turn(text("Done."))], ["failed"]],
+  ] as const) {
+    const { app, store, agent } = await makeApp(new ScriptedLlm(...steps, turn(text("Done."))), { groupApprovals: true });
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+    store.updateOrg(org.id, { autonomy: "autonomous", settings: { ...org.settings, policyRules: [...policyRules] } });
+    const run = agent.startTaskRun(org.id, "New hire", "Set up Alex", "Dana");
+    await agent.settled(run.id);
+    const actions = store.listActions({ runId: run.id });
+    expect(actions.map((a) => a.status)).toEqual(expected);
+    if (actions[1]) expect(actions[1].policy_reason).toContain("already in use");
+    for (const a of actions.filter((x) => x.status === "pending_approval")) await agent.decideAction(a.id, true, "Dana");
+    await agent.settled(run.id);
+    expect(store.listActions({ runId: run.id }).some((a) => a.status === "executed")).toBe(false);
+    await app.close();
+  }
+});
+
+it("takes a new account's department from the change that makes it", async () => {
+  const email = "nina.park@contoso.example";
+  for (const department of ["Finance", undefined]) {
+    const llm = new ScriptedLlm(turn(toolUse("m365_create_user", { displayName: "Nina Park", userPrincipalName: email, department }), toolUse("m365_add_group_member", { user: email, group: "VPN Users" })));
+    const { app, store, agent } = await makeApp(llm);
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const org = store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+    const rule = { id: "r", name: "Finance needs Lee", enabled: true, tools: [], risks: [], targets: [], departments: ["Finance"], requesters: [], approvers: ["Lee"], effect: "approve" as const, minAssurance: "directory" as const };
+    store.updateOrg(org.id, { autonomy: "autonomous", settings: { ...org.settings, policyRules: [rule] } });
+    const run = agent.startTaskRun(org.id, "New hire", "Set up Nina", "Dana");
+    await agent.settled(run.id);
+    const actions = store.listActions({ runId: run.id });
+    expect(actions.map((a) => [a.status, a.approvers])).toEqual(Array(2).fill(["pending_approval", department ? ["Lee"] : []]));
+    expect(actions.map((a) => a.policy_reason).join()).not.toContain("404");
+    await app.close();
+  }
 });

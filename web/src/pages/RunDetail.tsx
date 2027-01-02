@@ -324,7 +324,7 @@ export function ToolCall({
   onDecided: () => void;
 }) {
   // Haley being told no isn't something that broke.
-  const refused = Boolean(result?.isError) && /^(Error: )?(Status not changed|Not closed):/.test(result!.content);
+  const refused = Boolean(result?.isError) && /^(Error: )?(Status not changed:|Not closed:|Not repeated:|Not sent yet:|Not updated:|Not asked:|Not run:)/.test(result!.content);
   const isError = !refused && (result?.isError || action?.status === "failed");
   const pending = action?.status === "pending_approval";
   const planned = action?.status === "planned";
@@ -342,7 +342,7 @@ export function ToolCall({
         </span>
         {action && <RiskPill risk={action.risk} />}
         {refused ? (
-          <Pill tone="neutral" dot>Not changed</Pill>
+          <Pill tone="neutral" dot>{/^(Error: )?(Status|Not closed)/.test(result!.content) ? "Not changed" : "Not done"}</Pill>
         ) : action ? (
           <ActionStatusPill status={action.status} />
         ) : result ? (
@@ -363,7 +363,7 @@ export function ToolCall({
         </div>
       )}
       {live && <div className="planned-note">{live}</div>}
-      {action?.policy_reason?.trim() && (action.status === "pending_approval" || action.status === "blocked" || action.decided_by || planned) && (
+      {action?.policy_reason?.trim() && (action.status === "pending_approval" || (action.status === "blocked" && !action.decided_by) || (action.decided_by && !refused) || planned) && (
         <div style={{ padding: "0 10px 8px" }}>
           <PolicyReason
             reason={action.policy_reason}
