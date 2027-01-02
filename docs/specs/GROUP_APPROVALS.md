@@ -19,7 +19,7 @@ When a ticket needs three changes, Haley is told to propose them together. Some 
 - During that turn her own tools, such as replying, resolving, asking an approver and booking follow-ups, are refused. Nothing has been approved yet, so she could only get it wrong.
 - Each change still has its own policy check, approver rules and audit entry. Policy is checked again before anything runs.
 - Nothing can be decided while she's answering. The change shows as "Checking what else is needed", isn't on the approvals page yet and doesn't wake anyone. She gets one try of at most a minute.
-- Changes run in the order she proposed them. If an account wasn't created, changes approved for it don't run: its address may belong to someone else. The card says when an account doesn't exist yet because an earlier change creates it.
+- Changes run in the order she proposed them. If an account wasn't created, changes approved for it don't run: its address may belong to someone else. A change for an account that a waiting change creates always waits with it, and no client rule waives that. Its card says that the account doesn't exist yet, or that the address is already in use.
 - Proposing a change again that already waits is refused.
 - If the model fails, refuses or is cut off at that point, its answer isn't kept and the first change still goes to the approvers.
 - A restart in between loses nothing: what was proposed goes to the approvers as it stands.
