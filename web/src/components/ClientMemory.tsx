@@ -1,6 +1,7 @@
 import { Brain, Check, Pencil, Plus, Trash } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Allow } from "./Access";
 import { api, errorMessage, type ClientMemory } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -69,7 +70,7 @@ function ClientMemoryEditor({ orgId }: { orgId: string }) {
           {m.reviewed_by && m.status === "active" && m.source !== "technician" && ` · confirmed by ${m.reviewed_by}`}
         </p>
       </div>
-      <div className="memory-actions">
+      <Allow role="technician"><div className="memory-actions">
         {m.status === "pending" && (
           <button
             className="btn btn-sm btn-primary"
@@ -91,7 +92,7 @@ function ClientMemoryEditor({ orgId }: { orgId: string }) {
         >
           <Trash className="icon-sm" aria-hidden="true" />
         </button>
-      </div>
+      </div></Allow>
     </li>
   );
 
@@ -103,9 +104,9 @@ function ClientMemoryEditor({ orgId }: { orgId: string }) {
         {pending.length > 0 && <Pill tone="amber">{pending.length} to review</Pill>}
         {(busy || (memories.loading && !memories.data)) && <Spinner />}
         <span className="spacer" />
-        <button className="btn btn-sm" disabled={busy !== null} onClick={() => setEditing("new")}>
+        <Allow role="technician"><button className="btn btn-sm" disabled={busy !== null} onClick={() => setEditing("new")}>
           <Plus className="icon-sm" aria-hidden="true" /> Add note
-        </button>
+        </button></Allow>
       </div>
       <div className="card">
         <p className="rules-intro secondary">

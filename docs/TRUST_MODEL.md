@@ -157,6 +157,7 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 - **Integration keys** can open tickets and nothing else. Only a key marked for it can say a requester is verified.
 - **The simulator** can pose as any end user, so it refuses clients with live connections.
 - **Recovery.** `HALEY_RECOVERY=on` lets the shared token open the Technicians page only. Turning it on needs access to the server.
+- **The dashboard loads nothing from other sites.** Articles, notes and drafts can carry ticket text, so their remote pictures are replaced with a note, and a Content-Security-Policy blocks outside images, inline scripts and framing.
 - **Chat identity is verified too.** In Slack and Teams, a decision is accepted only when all of these hold:
   - the click is signed by Slack (signing secret) or by Bot Framework (JWT);
   - it comes from the MSP's own workspace or tenant;

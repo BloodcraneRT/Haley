@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Ban, CircleCheck, ListChecks, Lock, Pencil, Plus, Trash, UserCheck } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Allow } from "./Access";
 import { api, errorMessage, type OrgDetail, type PolicyEffect, type PolicyRule, type PolicyRuleInput, type RuleSuggestion } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -146,9 +147,9 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
         {rules.length > 0 && <span className="count">{rules.length}</span>}
         {busy && <Spinner />}
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={() => setEditing("new")}>
+        <Allow role="admin"><button className="btn btn-sm" onClick={() => setEditing("new")}>
           <Plus className="icon-sm" aria-hidden="true" /> Add rule
-        </button>
+        </button></Allow>
       </div>
       {(suggestions.data ?? []).length > 0 && (
         <div className="card rule-suggestions" aria-label="Rules suggested by Haley">
@@ -177,10 +178,10 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
                   </p>
                 </div>
                 <div className="memory-actions">
-                  <button className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => void decideSuggestion(s, true)}>
+                  <Allow role="admin"><button className="btn btn-sm btn-primary" disabled={busy !== null} onClick={() => void decideSuggestion(s, true)}>
                     Add rule
-                  </button>
-                  <button
+                  </button></Allow>
+                  <Allow role="admin"><button
                     className="btn btn-sm"
                     disabled={busy !== null}
                     onClick={() => {
@@ -189,10 +190,10 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
                     }}
                   >
                     Edit first
-                  </button>
-                  <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void decideSuggestion(s, false)}>
+                  </button></Allow>
+                  <Allow role="technician"><button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void decideSuggestion(s, false)}>
                     Dismiss
-                  </button>
+                  </button></Allow>
                 </div>
               </li>
             ))}
@@ -209,9 +210,9 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
             title="No rules yet"
             compact
             actions={
-              <button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>
+              <Allow role="admin"><button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>
                 <Plus className="icon-sm" aria-hidden="true" /> Add rule
-              </button>
+              </button></Allow>
             }
           >
             For example: block device wipes, or send finance account changes to one approver.
@@ -237,7 +238,7 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
                       {ruleSummary(r)}
                     </p>
                   </div>
-                  <div className="rule-actions">
+                  <Allow role="admin"><div className="rule-actions">
                     <Switch
                       checked={r.enabled}
                       onChange={(v) => toggle(r, v)}
@@ -276,7 +277,7 @@ export function PolicyRulesSection({ org, onSaved }: { org: OrgDetail; onSaved: 
                     >
                       <Trash className="icon-sm" aria-hidden="true" />
                     </button>
-                  </div>
+                  </div></Allow>
                 </li>
               );
             })}

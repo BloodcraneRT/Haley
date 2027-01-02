@@ -1,6 +1,7 @@
 import { ChevronRight, CircleCheck, Download, Hourglass, Lightbulb, Plus, Printer, Sparkles, Ticket as TicketIcon, Trash2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import {
   api,
   ApiError,
@@ -61,9 +62,9 @@ export function InsightsPage() {
         title="What would Haley handle?"
         subtitle="Groups 30–90 days of closed PSA tickets and estimates how many Haley could take each month: for your own help desk, or a prospect's."
         actions={
-          <button className="btn btn-primary" onClick={() => setCreating(true)}>
+          <Allow role="admin"><button className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus className="icon-sm" aria-hidden="true" /> New report
-          </button>
+          </button></Allow>
         }
       />
       {reports.error && <ErrorBanner error={reports.error} onRetry={reports.reload} />}
@@ -75,9 +76,9 @@ export function InsightsPage() {
             icon={<Lightbulb className="icon" />}
             title="No reports yet"
             actions={
-              <button className="btn btn-primary" onClick={() => setCreating(true)}>
+              <Allow role="admin"><button className="btn btn-primary" onClick={() => setCreating(true)}>
                 <Plus className="icon-sm" aria-hidden="true" /> New report
-              </button>
+              </button></Allow>
             }
           >
             Point Haley at a PSA (yours, or a prospect's with a read-only API user) to see which tickets she could take and the hours that frees up. Only totals and a few
@@ -122,9 +123,9 @@ export function InsightsPage() {
                       <div className="cell-sub">{r.created_by}</div>
                     </td>
                     <td className="col-actions">
-                      <button className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete the report for ${r.params.source.label}`} title="Delete" onClick={() => void remove(r)}>
+                      <Allow role="admin"><button className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete the report for ${r.params.source.label}`} title="Delete" onClick={() => void remove(r)}>
                         <Trash2 className="icon-sm" aria-hidden="true" />
-                      </button>
+                      </button></Allow>
                     </td>
                   </tr>
                 ))}

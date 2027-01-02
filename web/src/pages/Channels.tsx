@@ -1,6 +1,7 @@
 import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, CircleCheck, CircleDashed, Hash, Mail, MessageCircle, MessagesSquare, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, ASSURANCE_LEVELS, type Assurance, type ChannelInfo } from "../api";
 import { IntakeKeysCard } from "../components/IntakeKeys";
 import { useApp } from "../lib/app-context";
@@ -292,9 +293,9 @@ function PsaSources() {
               <span className="chip">
                 <ProviderLogo provider="dynamics" /> Dynamics 365
               </span>
-              <Link to="/psa?connect=1" className="btn btn-sm">
+              <Allow role="admin"><Link to="/psa?connect=1" className="btn btn-sm">
                 Connect a PSA
-              </Link>
+              </Link></Allow>
             </>
           ) : (
             list.map((c) => (

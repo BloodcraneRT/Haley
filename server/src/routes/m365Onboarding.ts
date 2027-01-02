@@ -7,6 +7,7 @@ import type { M365Discovery } from "../connectors/m365/discovery.js";
 import type { Connector } from "../connectors/types.js";
 import type { Store } from "../store.js";
 import type { Integration } from "../types.js";
+import { inputError } from "../inputError.js";
 
 /** How long an admin-consent link stays valid. */
 export const CONSENT_STATE_TTL_MS = 30 * 60_000;
@@ -83,7 +84,7 @@ export function registerM365Onboarding(app: FastifyInstance, deps: OnboardingDep
     const parsed = z
       .object({ tenant: z.string().trim().toLowerCase().regex(/^([0-9a-f-]{36}|[a-z0-9-]+(\.[a-z0-9-]+)+)$/, "Use the tenant ID or a verified domain.").optional() })
       .safeParse(req.body ?? {});
-    if (!parsed.success) throw new OnboardingError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new OnboardingError(400, inputError(parsed.error));
     const authority = parsed.data.tenant || "organizations";
     const state = signConsentState(config.secretKey, { orgId: org.id, expiresAt: Date.now() + CONSENT_STATE_TTL_MS, nonce: randomBytes(8).toString("hex") });
     const url = new URL(`https://login.microsoftonline.com/${encodeURIComponent(authority)}/v2.0/adminconsent`);
@@ -172,7 +173,7 @@ export function registerM365Onboarding(app: FastifyInstance, deps: OnboardingDep
     const parsed = z
       .object({ emailDomains: z.boolean().default(false), teamsTenantId: z.boolean().default(false), protectedAccounts: z.boolean().default(false) })
       .safeParse(req.body ?? {});
-    if (!parsed.success) throw new OnboardingError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new OnboardingError(400, inputError(parsed.error));
     const org = store.getOrg(req.params.id);
     if (!org) throw new OnboardingError(404, "Organization not found");
     const integration = store.listIntegrations(org.id).find((i) => i.provider === "m365");

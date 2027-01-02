@@ -1,6 +1,7 @@
 import { CheckCheck, ChevronRight, Send, Siren, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, ApiError, errorMessage } from "../api";
 import { EmptyState, ErrorBanner, Loading } from "../components/Feedback";
 import { ConfirmModal } from "../components/Modal";
@@ -86,12 +87,12 @@ export function IncidentDetailPage() {
         actions={
           i.status === "open" && (
             <div className="row" style={{ gap: 8 }}>
-              <button className="btn" onClick={() => setConfirm("dismiss")} disabled={busy !== null}>
+              <Allow role="technician"><button className="btn" onClick={() => setConfirm("dismiss")} disabled={busy !== null}>
                 <X className="icon-sm" aria-hidden="true" /> Not an outage
-              </button>
-              <button className="btn btn-primary" onClick={() => setConfirm("resolve")} disabled={busy !== null || open.length === 0}>
+              </button></Allow>
+              <Allow role="technician"><button className="btn btn-primary" onClick={() => setConfirm("resolve")} disabled={busy !== null || open.length === 0}>
                 <CheckCheck className="icon-sm" aria-hidden="true" /> Resolve all
-              </button>
+              </button></Allow>
             </div>
           )
         }
@@ -99,7 +100,7 @@ export function IncidentDetailPage() {
 
       <div className="stack">
         {i.status === "open" && (
-          <section className="card" aria-labelledby="broadcast-title">
+          <Allow role="technician"><section className="card" aria-labelledby="broadcast-title">
             <div className="card-header">
               <h2 id="broadcast-title">Update everyone affected</h2>
               <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
@@ -124,7 +125,7 @@ export function IncidentDetailPage() {
                 </button>
               </div>
             </div>
-          </section>
+          </section></Allow>
         )}
 
         <section className="card" aria-labelledby="affected-title">

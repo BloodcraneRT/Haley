@@ -1,6 +1,7 @@
 import { Building, OctagonPause, Plus, Ticket as TicketIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Allow, can } from "../components/Access";
 import { api, errorMessage, type Autonomy } from "../api";
 import { AutonomyPicker } from "../components/AutonomyPicker";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
@@ -15,7 +16,8 @@ import { INTEGRATION_STATUS_META, PROVIDER_NAMES } from "../lib/format";
 export function ClientsPage() {
   const orgs = usePoll(() => api.orgs(), []);
   const [params, setParams] = useSearchParams();
-  const creating = params.get("new") === "1";
+  const { role } = useApp();
+  const creating = params.get("new") === "1" && can(role, "admin");
   const setCreating = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set("new", "1");
@@ -29,9 +31,9 @@ export function ClientsPage() {
         title="Clients"
         subtitle="Each client organization has its own connected tenants, autonomy policy and knowledge base."
         actions={
-          <button className="btn btn-primary" onClick={() => setCreating(true)}>
+          <Allow role="admin"><button className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus className="icon-sm" aria-hidden="true" /> Add client
-          </button>
+          </button></Allow>
         }
       />
       {orgs.error && <ErrorBanner error={orgs.error} onRetry={orgs.reload} />}
@@ -43,9 +45,9 @@ export function ClientsPage() {
             icon={<Building className="icon" />}
             title="No clients yet"
             actions={
-              <button className="btn btn-primary" onClick={() => setCreating(true)}>
+              <Allow role="admin"><button className="btn btn-primary" onClick={() => setCreating(true)}>
                 <Plus className="icon-sm" aria-hidden="true" /> Add your first client
-              </button>
+              </button></Allow>
             }
           >
             Add a client organization, then connect its Microsoft 365 or Google Workspace so Haley can work its tickets.

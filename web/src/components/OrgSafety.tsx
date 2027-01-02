@@ -1,6 +1,7 @@
 import { CirclePause, CirclePlay, OctagonPause, Plus, X } from "lucide-react";
 import { useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
+import { Allow, Locked } from "./Access";
 import { api, errorMessage, TICKET_PRIORITIES, type OrgDetail, type OrgSettings, type TicketPriority } from "../api";
 import { useApp } from "../lib/app-context";
 import { useDraft } from "../hooks/useDraft";
@@ -328,12 +329,13 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
             {pause.busy ? <Spinner /> : <CirclePlay className="icon-sm" aria-hidden="true" />} Resume Haley
           </button>
         ) : (
-          <button type="button" className="btn btn-danger" onClick={pause.askToPause} disabled={pause.busy}>
+          <Allow role="technician"><button type="button" className="btn btn-danger" onClick={pause.askToPause} disabled={pause.busy}>
             <OctagonPause className="icon-sm" aria-hidden="true" /> Pause Haley
-          </button>
+          </button></Allow>
         )}
       </div>
 
+      <Locked role="admin">
       <div className="card-body stack settings-groups">
         <div className="settings-group" role="group" aria-labelledby="sg-who">
           <h3 id="sg-who" className="settings-legend">Who can ask for what</h3>
@@ -494,6 +496,8 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
           </p>
         )}
       </div>
+      </Locked>
+      <Allow role="admin" otherwise={<div className="card-footer muted">Only an admin can change these settings.</div>}>
       <div className="card-footer">
         <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
           {dirty ? "Unsaved changes" : ""}
@@ -508,6 +512,7 @@ export function SafetySettingsForm({ org, onSaved, pause }: { org: OrgDetail; on
           {busy && <Spinner />} Save settings
         </button>
       </div>
+      </Allow>
     </form>
   );
 }

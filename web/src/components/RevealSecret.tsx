@@ -1,5 +1,6 @@
 import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
 import { useState } from "react";
+import { Allow } from "./Access";
 import { api, errorMessage } from "../api";
 import { useApp } from "../lib/app-context";
 import { copyText } from "../lib/clipboard";
@@ -31,10 +32,10 @@ export function RevealSecretButton({ actionId, size = "sm" }: { actionId: string
 
   return (
     <>
-      <button className={`btn ${size === "sm" ? "btn-sm" : ""}`} onClick={reveal} disabled={busy}>
+      <Allow role="technician"><button className={`btn ${size === "sm" ? "btn-sm" : ""}`} onClick={reveal} disabled={busy}>
         {busy ? <Spinner /> : <KeyRound className="icon-sm" aria-hidden="true" />}
         Reveal credentials
-      </button>
+      </button></Allow>
       <Modal
         open={secrets !== null}
         onClose={close}

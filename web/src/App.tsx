@@ -1,6 +1,7 @@
 import { RefreshCw, ServerCrash } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
+import { RolePage } from "./components/Access";
 import { api, ApiError, errorMessage, session, UNAUTHORIZED_EVENT, type Health, type Me } from "./api";
 import { Loading } from "./components/Feedback";
 import { Layout } from "./components/Layout";
@@ -160,22 +161,22 @@ export function App() {
             <Route path="clients/:id" element={<Keyed><ClientDetailPage /></Keyed>} />
             <Route path="clients/:id/report" element={<Keyed><ClientReportPage /></Keyed>} />
             <Route path="channels" element={<ChannelsPage />} />
-            <Route path="simulate" element={<SimulatorPage />} />
+            <Route path="simulate" element={<RolePage role="admin"><SimulatorPage /></RolePage>} />
             <Route path="psa" element={<PsaPage />} />
-            <Route path="psa/:id/customers" element={<Keyed><PsaMappingPage /></Keyed>} />
+            <Route path="psa/:id/customers" element={<RolePage role="admin"><Keyed><PsaMappingPage /></Keyed></RolePage>} />
             <Route path="models" element={<ModelsPage />} />
             <Route path="technicians" element={<TechniciansPage />} />
             <Route path="tickets" element={<TicketsPage />} />
             <Route path="tickets/:id" element={<Keyed><TicketDetailPage /></Keyed>} />
-            <Route path="tasks" element={<TasksPage />} />
+            <Route path="tasks" element={<RolePage role="technician"><TasksPage /></RolePage>} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:id" element={<Keyed><RunDetailPage /></Keyed>} />
             <Route path="kb" element={<KbPage />} />
-            <Route path="kb/new" element={<KbNewPage />} />
+            <Route path="kb/new" element={<RolePage role="technician"><KbNewPage /></RolePage>} />
             <Route path="kb/drafts/:id" element={<Keyed><KbDraftPage /></Keyed>} />
             <Route path="kb/:id" element={<Keyed><KbArticlePage /></Keyed>} />
-            <Route path="audit" element={<AuditPage />} />
-            <Route path="usage" element={<UsagePage />} />
+            <Route path="audit" element={<RolePage role="admin"><AuditPage /></RolePage>} />
+            <Route path="usage" element={<RolePage role="admin"><UsagePage /></RolePage>} />
             <Route path="insights" element={<InsightsPage />} />
             <Route path="insights/:id" element={<Keyed><InsightReportPage /></Keyed>} />
             <Route path="incidents/:id" element={<Keyed><IncidentDetailPage /></Keyed>} />

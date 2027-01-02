@@ -5,6 +5,7 @@ import { SLACK_TOKEN_SECRET, type SlackApprovals } from "../approvals/slack.js";
 import { verifySlackSignature } from "../channels/slack.js";
 import type { Store } from "../store.js";
 import type { ApprovalSettings } from "../types.js";
+import { inputError } from "../inputError.js";
 
 class ApprovalRouteError extends Error {
   constructor(
@@ -83,7 +84,7 @@ export function registerApprovalRoutes(
         teamsConversation: z.null().optional(),
       })
       .safeParse(req.body ?? {});
-    if (!parsed.success) throw new ApprovalRouteError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new ApprovalRouteError(400, inputError(parsed.error));
     const { slackBotToken, ...patch } = parsed.data;
     const before = store.getApprovalSettings();
     const next: Partial<ApprovalSettings> = { ...patch };

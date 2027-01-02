@@ -4,6 +4,7 @@ import { ROLES } from "../auth/access.js";
 import type { Store } from "../store.js";
 import { WEEKDAYS } from "../types.js";
 import { isTime, isTimeZone, isWorking, nextOn } from "../workingHours.js";
+import { inputError } from "../inputError.js";
 
 class TechnicianRouteError extends Error {
   constructor(
@@ -46,13 +47,13 @@ const isUnique = (err: unknown) => err instanceof Error && /UNIQUE constraint fa
 export function registerTechnicianRoutes(app: FastifyInstance, store: Store, actor: (req: FastifyRequest) => string): void {
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.infer<S> => {
     const parsed = schema.safeParse(value ?? {});
-    if (!parsed.success) throw new TechnicianRouteError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new TechnicianRouteError(400, inputError(parsed.error));
     return parsed.data;
   };
   const conflict = (err: unknown): never => {
     const column = isUnique(err);
     if (column) {
-      const what = column === "name" ? "name" : column === "email" ? "email" : column === "slack_user_id" ? "Slack account" : "Teams account";
+      const what = column === "name" ? "name" : column === "email" ? "email" : column === "slack_user_id" ? "Slack account" : "Microsoft account";
       throw new TechnicianRouteError(409, `Another technician already has that ${what}.`);
     }
     throw err;

@@ -1,6 +1,7 @@
 import { Ticket as TicketIcon, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Run } from "../api";
+import { runStarter } from "../lib/format";
 import { RunModeBadge, RunStatusPill } from "./Pill";
 import { RelativeTime } from "./RelativeTime";
 
@@ -17,7 +18,7 @@ export function RunRow({ run, showOrg = true, showModel }: { run: Run & { org_na
         </span>
         <span className="meta truncate" style={{ display: "block" }}>
           {showOrg && run.org_name ? `${run.org_name} · ` : ""}
-          {run.created_by} · <RelativeTime iso={run.created_at} />
+          {runStarter(run.created_by)} · <RelativeTime iso={run.created_at} />
           {showModel && run.model && (
             <span title={`Served by ${run.model}`}>
               {" "}

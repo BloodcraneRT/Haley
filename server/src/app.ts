@@ -70,6 +70,7 @@ import { nextOccurrence, Scheduler } from "./scheduler.js";
 import { slaFor } from "./sla.js";
 import { buildTranscript } from "./transcript.js";
 import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
+import { inputError } from "./inputError.js";
 
 export interface AppDeps {
   config: HaleyConfig;
@@ -94,13 +95,13 @@ const notFound = (what: string) => new HttpError(404, `${what} not found`);
 
 function body<S extends z.ZodType>(schema: S, req: FastifyRequest): z.infer<S> {
   const parsed = schema.safeParse(req.body ?? {});
-  if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+  if (!parsed.success) throw new HttpError(400, inputError(parsed.error));
   return parsed.data;
 }
 
 function query<S extends z.ZodType>(schema: S, req: FastifyRequest): z.infer<S> {
   const parsed = schema.safeParse(req.query ?? {});
-  if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+  if (!parsed.success) throw new HttpError(400, inputError(parsed.error));
   return parsed.data;
 }
 
@@ -121,6 +122,10 @@ export interface HaleyApp {
   /** Builds "What would Haley handle?" reports in the background (exposed for tests to await). */
   insights: InsightService;
 }
+
+/** The dashboard loads nothing from other sites, runs no inline script, and can't be framed (a hidden Approve button). */
+const DASHBOARD_CSP =
+  "default-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, psaFactory }: AppDeps): Promise<HaleyApp> {
   const db = openDb(config.dbPath);
@@ -1043,7 +1048,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (patch.options) {
       const merged = Object.fromEntries(Object.entries({ ...current.options, ...patch.options }).filter(([, v]) => v !== null && v !== undefined));
       const valid = modelOptions.safeParse(merged);
-      if (!valid.success) throw new HttpError(400, z.prettifyError(valid.error));
+      if (!valid.success) throw new HttpError(400, inputError(valid.error));
       options = valid.data;
     }
     const profile = store.updateModelProfile(req.params.id, { ...patch, options, apiKey: patch.apiKey === undefined ? undefined : patch.apiKey || null });
@@ -1645,7 +1650,14 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   const webDist = config.webDist ? resolve(config.webDist) : null;
   if (webDist && existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      setHeaders: (reply) => {
+        reply.header("content-security-policy", DASHBOARD_CSP);
+        reply.header("x-content-type-options", "nosniff");
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api/")) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");

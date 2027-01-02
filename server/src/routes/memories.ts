@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Store } from "../store.js";
+import { inputError } from "../inputError.js";
 
 class MemoryRouteError extends Error {
   constructor(
@@ -20,7 +21,7 @@ const content = z.string().trim().min(3).max(400);
 export function registerMemoryRoutes(app: FastifyInstance, store: Store, actor: (req: FastifyRequest) => string): void {
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.infer<S> => {
     const parsed = schema.safeParse(value ?? {});
-    if (!parsed.success) throw new MemoryRouteError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new MemoryRouteError(400, inputError(parsed.error));
     return parsed.data;
   };
   const memory = (id: string) => {

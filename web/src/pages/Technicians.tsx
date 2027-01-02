@@ -63,13 +63,23 @@ export function TechniciansPage() {
         !directory.error && <Loading />
       ) : (
         <div className="stack" style={{ gap: 16 }}>
-          {!me && user.trim() && !recovery && (
+          {canEdit && !me && user.trim() && !recovery && (
             <div className="banner banner-info" role="status">
               <UserPlus className="icon-sm" aria-hidden="true" />
               <span style={{ flex: 1 }}>You're signed in as {user.trim()}, who isn't in the directory yet.</span>
               <button className="btn btn-sm" onClick={() => setEditing({ name: user.trim() })}>
                 Add yourself
               </button>
+            </div>
+          )}
+
+          {!microsoft && health.authRequired && (
+            <div className="banner banner-info" role="status">
+              <span>
+                Everyone shares one access token, so the names on approvals and the audit log aren't verified. Microsoft sign-in fixes that.
+                {!d.technicians.some((t) => t.active && t.role === "admin" && t.teams_aad_id) &&
+                  " Before you turn it on, make at least one person here an Admin and fill in their Microsoft account."}
+              </span>
             </div>
           )}
 
@@ -134,7 +144,7 @@ export function TechniciansPage() {
                         <td>
                           <span className="row row-wrap" style={{ gap: 6 }}>
                             <Pill tone={t.slack_user_id ? "green" : "neutral"}>{t.slack_user_id ? "Slack linked" : "Slack"}</Pill>
-                            <Pill tone={t.teams_aad_id ? "green" : "neutral"}>{t.teams_aad_id ? "Teams linked" : "Teams"}</Pill>
+                            <Pill tone={t.teams_aad_id ? "green" : "neutral"}>{t.teams_aad_id ? "Microsoft linked" : "Microsoft"}</Pill>
                           </span>
                           {!t.email && !t.slack_user_id && !t.teams_aad_id && t.active && <div className="cell-sub">Add an email to link chat accounts</div>}
                         </td>
@@ -238,7 +248,8 @@ function TechnicianModal({
   onSave: (input: TechnicianInput) => void;
 }) {
   const existing = target && "id" in target ? target : null;
-  const microsoft = useApp().health.signIn === "microsoft";
+  const { health, recovery } = useApp();
+  const microsoft = health.signIn === "microsoft";
   const [draft, setDraft] = useState<{ name: string; email: string; slack: string; teams: string; role: Role }>({ name: "", email: "", slack: "", teams: "", role: "technician" });
   const [hours, setHours] = useState<WorkingHours | null>(null);
   const [refs, setRefs] = useState<Record<string, string>>({});
@@ -250,7 +261,7 @@ function TechnicianModal({
     setHours(existing?.working_hours ?? null);
     setRefs(existing?.psa_refs ?? {});
   }
-  const connections = usePoll(() => (existing ? api.psaConnections() : Promise.resolve([])), [existing?.id]);
+  const connections = usePoll(() => (existing && !recovery ? api.psaConnections() : Promise.resolve([])), [existing?.id]);
   const name = draft.name.trim();
   const email = draft.email.trim();
   const slack = draft.slack.trim();

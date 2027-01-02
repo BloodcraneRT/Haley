@@ -1,6 +1,7 @@
 import { Check, ChevronRight, Eye, Globe, Pencil, Sparkles, Trash } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, ApiError, errorMessage, type KbArticle } from "../api";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { Changes } from "../components/Changes";
@@ -290,12 +291,12 @@ export function KbArticlePage() {
                   <Check className="icon-sm" aria-hidden="true" /> Mark as reviewed
                 </button>
               )}
-              <button className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+              <Allow role="technician"><button className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
                 <Trash className="icon-sm" aria-hidden="true" /> Delete
-              </button>
-              <button className="btn" onClick={() => setEditing(true)}>
+              </button></Allow>
+              <Allow role="technician"><button className="btn" onClick={() => setEditing(true)}>
                 <Pencil className="icon-sm" aria-hidden="true" /> Edit
-              </button>
+              </button></Allow>
             </>
           )
         }

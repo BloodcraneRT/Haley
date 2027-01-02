@@ -1,6 +1,7 @@
 import { Send, Unplug } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Allow, Locked } from "./Access";
 import { api, errorMessage, type ApprovalSettingsInput, type ApprovalSettingsView, type ReminderMinutes } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -112,17 +113,17 @@ export function ChatApprovalsModal({ open, onClose, onSaved }: { open: boolean; 
         s && (
           <>
             {s.slackConnected && s.slackChannel && (
-              <button className="btn" type="button" onClick={() => void run("test", async () => `Test message sent to ${(await api.testApprovals()).channel}.`)} disabled={busy !== null}>
+              <Allow role="admin"><button className="btn" type="button" onClick={() => void run("test", async () => `Test message sent to ${(await api.testApprovals()).channel}.`)} disabled={busy !== null}>
                 <Send className="icon-sm" aria-hidden="true" /> {busy === "test" ? "Sending…" : "Send test message"}
-              </button>
+              </button></Allow>
             )}
             <span className="spacer" />
             <button className="btn" type="button" onClick={close} disabled={busy !== null}>
               Close
             </button>
-            <button className="btn btn-primary" type="submit" form="chat-approvals-form" disabled={busy !== null}>
+            <Allow role="admin"><button className="btn btn-primary" type="submit" form="chat-approvals-form" disabled={busy !== null}>
               {busy === "save" ? "Saving…" : "Save"}
-            </button>
+            </button></Allow>
           </>
         )
       }
@@ -133,6 +134,7 @@ export function ChatApprovalsModal({ open, onClose, onSaved }: { open: boolean; 
         <Loading />
       ) : (
         <form id="chat-approvals-form" className="stack" onSubmit={save}>
+          <Locked role="admin">
           <p className="secondary" style={{ margin: 0 }}>
             Haley posts each approval to your team's channel with the change, why it needs approval and what she checked. Technicians in the{" "}
             <Link to="/technicians">directory</Link> can approve, reject or ask for changes right from the card, and every card updates when it's
@@ -290,6 +292,7 @@ export function ChatApprovalsModal({ open, onClose, onSaved }: { open: boolean; 
               {error}
             </p>
           )}
+        </Locked>
         </form>
       )}
     </Modal>

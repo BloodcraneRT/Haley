@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Allow, Locked, can } from "../components/Access";
 import { PsaProbeModal } from "../components/PsaProbe";
 import {
   api,
@@ -79,7 +80,8 @@ export function PsaPage() {
   const providers = usePoll(() => api.psaProviders(), []);
   const [results, setResults] = useState<Record<string, { result: SyncResult; at: string }>>({});
 
-  const connectOpen = params.get("connect") === "1";
+  const { role } = useApp();
+  const connectOpen = params.get("connect") === "1" && can(role, "admin");
   const setConnectOpen = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set("connect", "1");
@@ -95,9 +97,9 @@ export function PsaPage() {
         title="PSA sync"
         subtitle="Keep Haley and your PSA or service desk in step: customer tickets flow in for Haley to work, her replies and notes flow back, and status stays in sync both ways."
         actions={
-          <button className="btn btn-primary" onClick={() => setConnectOpen(true)} disabled={!providers.data}>
+          <Allow role="admin"><button className="btn btn-primary" onClick={() => setConnectOpen(true)} disabled={!providers.data}>
             <Plug className="icon-sm" aria-hidden="true" /> Connect PSA
-          </button>
+          </button></Allow>
         }
       />
 
@@ -113,9 +115,9 @@ export function PsaPage() {
             icon={<ArrowLeftRight className="icon" />}
             title="No PSA connected"
             actions={
-              <button className="btn btn-primary" onClick={() => setConnectOpen(true)} disabled={!providers.data}>
+              <Allow role="admin"><button className="btn btn-primary" onClick={() => setConnectOpen(true)} disabled={!providers.data}>
                 <Plug className="icon-sm" aria-hidden="true" /> Connect SyncroMSP or Dynamics 365
-              </button>
+              </button></Allow>
             }
           >
             Connect your PSA so customer tickets reach Haley without anyone copying them over, and your technicians see her work where they already
@@ -145,7 +147,7 @@ export function PsaPage() {
       )}
 
       {/* Also serves Syncro RMM alert tickets, which don't need a PSA connection. */}
-      {(list.some((c) => c.kind === "syncro") || providers.data?.some((p) => p.id === "syncro")) && <SyncroWebhookCard />}
+      {(list.some((c) => c.kind === "syncro") || providers.data?.some((p) => p.id === "syncro")) && <Allow role="admin"><SyncroWebhookCard /></Allow>}
 
       {list.length > 0 && (
         <p className="muted" style={{ fontSize: "var(--text-sm)", marginTop: 16 }}>
@@ -186,7 +188,7 @@ function PsaCard({
   onDismissResult: () => void;
   onChanged: () => void;
 }) {
-  const { toast, refreshStats } = useApp();
+  const { toast, refreshStats, role } = useApp();
   const [busy, setBusy] = useState<"test" | "sync" | "enabled" | "options" | "remove" | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -258,7 +260,7 @@ function PsaCard({
           <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
             {c.enabled ? "Syncing" : "Paused"}
           </span>
-          <Switch checked={c.enabled} onChange={(v) => void setEnabled(v)} label={c.enabled ? `Pause ${c.name} sync` : `Resume ${c.name} sync`} disabled={busy !== null} />
+          <Switch checked={c.enabled} onChange={(v) => void setEnabled(v)} label={c.enabled ? `Pause ${c.name} sync` : `Resume ${c.name} sync`} disabled={busy !== null || !can(role, "admin")} />
         </label>
       </header>
 
@@ -296,6 +298,7 @@ function PsaCard({
 
       {lastResult && <SyncResultPanel result={lastResult.result} at={lastResult.at} connectionId={c.id} onDismiss={onDismissResult} />}
 
+      <Locked role="admin">
       <div className="psa-options">
         {OPTION_ROWS.map((o) => (
           <div key={o.key} className="psa-option">
@@ -325,27 +328,28 @@ function PsaCard({
         </div>
         {provider?.timeEntries && <TimeEntriesOption value={options.timeEntries} onChange={(v) => setOption({ timeEntries: v })} disabled={busy === "options"} />}
       </div>
+      </Locked>
 
       <div className="integration-actions">
-        <button className="btn btn-sm" onClick={() => void test()} disabled={busy !== null}>
+        <Allow role="admin"><button className="btn btn-sm" onClick={() => void test()} disabled={busy !== null}>
           {busy === "test" ? <Spinner /> : <RefreshCw className="icon-sm" aria-hidden="true" />} Test
-        </button>
-        <button className="btn btn-sm btn-primary" onClick={() => void sync()} disabled={busy !== null || !c.enabled} title={c.enabled ? "Sync now" : "Resume sync first"}>
+        </button></Allow>
+        <Allow role="technician"><button className="btn btn-sm btn-primary" onClick={() => void sync()} disabled={busy !== null || !c.enabled} title={c.enabled ? "Sync now" : "Resume sync first"}>
           {busy === "sync" ? <Spinner /> : <ArrowLeftRight className="icon-sm" aria-hidden="true" />} {busy === "sync" ? "Syncing…" : "Sync now"}
-        </button>
-        <Link to={`/psa/${c.id}/customers`} className="btn btn-sm">
+        </button></Allow>
+        <Allow role="admin"><Link to={`/psa/${c.id}/customers`} className="btn btn-sm">
           <Users className="icon-sm" aria-hidden="true" /> Map customers
-        </Link>
-        <button className="btn btn-sm" onClick={() => setEditOpen(true)}>
+        </Link></Allow>
+        <Allow role="admin"><button className="btn btn-sm" onClick={() => setEditOpen(true)}>
           <KeyRound className="icon-sm" aria-hidden="true" /> Edit credentials
-        </button>
-        <button className="btn btn-sm" onClick={() => setProbeOpen(true)} title="Read-only: which fields this PSA returns">
+        </button></Allow>
+        <Allow role="admin"><button className="btn btn-sm" onClick={() => setProbeOpen(true)} title="Read-only: which fields this PSA returns">
           <ScanSearch className="icon-sm" aria-hidden="true" /> Check fields
-        </button>
+        </button></Allow>
         <span className="spacer" />
-        <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setConfirmRemove(true)} aria-label={`Remove ${c.name}`} title="Remove">
+        <Allow role="admin"><button className="btn btn-sm btn-ghost btn-icon" onClick={() => setConfirmRemove(true)} aria-label={`Remove ${c.name}`} title="Remove">
           <Trash className="icon-sm" aria-hidden="true" />
-        </button>
+        </button></Allow>
       </div>
 
       <PsaProbeModal connection={c} open={probeOpen} onClose={() => setProbeOpen(false)} />
@@ -511,7 +515,7 @@ function SyncResultPanel({ result: r, at, connectionId, onDismiss }: { result: S
           <span>
             Skipped tickets from {r.unmappedCustomers.length} unmapped customer{r.unmappedCustomers.length === 1 ? "" : "s"}:{" "}
             <strong>{r.unmappedCustomers.slice(0, 6).join(", ")}</strong>
-            {r.unmappedCustomers.length > 6 ? ` and ${r.unmappedCustomers.length - 6} more` : ""}. <Link to={`/psa/${connectionId}/customers`}>Map them</Link>
+            {r.unmappedCustomers.length > 6 ? ` and ${r.unmappedCustomers.length - 6} more` : ""}. <Allow role="admin"><Link to={`/psa/${connectionId}/customers`}>Map them</Link></Allow>
           </span>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { ArrowDown, BrainCircuit, ChevronRight, CircleAlert, ClipboardList, Coins, FileText, Play, Repeat, RotateCcw, ShieldCheck, Sparkles, Ticket as TicketIcon, User, Zap } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, ApiError, errorMessage, type Action, type RunDetail, type RunMode, type TranscriptStep } from "../api";
 import { ApprovalCard, PolicyReason } from "../components/ApprovalCard";
 import { Avatar } from "../components/Avatar";
@@ -13,7 +14,7 @@ import { RelativeTime } from "../components/RelativeTime";
 import { RevealSecretButton } from "../components/RevealSecret";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
-import { formatNumber, formatTokens, formatUsd, isRunActive } from "../lib/format";
+import { runStarter, formatNumber, formatTokens, formatUsd, isRunActive } from "../lib/format";
 
 type ToolResult = Extract<TranscriptStep, { type: "tool_result" }>;
 
@@ -79,7 +80,7 @@ export function RunDetailPage() {
             <RunModeBadge mode={run.mode} />
             <Pill tone="neutral">{run.kind === "ticket" ? "Ticket run" : "Task"}</Pill>
             <span>
-              Started by {run.created_by} <RelativeTime iso={run.created_at} />
+              Started by {runStarter(run.created_by)} <RelativeTime iso={run.created_at} />
             </span>
           </span>
         }
@@ -91,15 +92,15 @@ export function RunDetailPage() {
               </Link>
             )}
             {done && (
-              <button className="btn" onClick={() => void retry(run.mode)} disabled={retrying !== null}>
+              <Allow role="technician"><button className="btn" onClick={() => void retry(run.mode)} disabled={retrying !== null}>
                 {retrying === run.mode ? <Spinner /> : run.status === "failed" ? <RotateCcw className="icon-sm" aria-hidden="true" /> : <Repeat className="icon-sm" aria-hidden="true" />}
                 {run.status === "failed" ? "Try again" : plan ? "Plan again" : run.ticket_id ? "Follow-up run" : "Run again"}
-              </button>
+              </button></Allow>
             )}
             {plan && run.status === "completed" && (
-              <button className="btn btn-primary" onClick={() => void retry("live")} disabled={retrying !== null}>
+              <Allow role="technician"><button className="btn btn-primary" onClick={() => void retry("live")} disabled={retrying !== null}>
                 {retrying === "live" ? <Spinner /> : <Play className="icon-sm" aria-hidden="true" />} Run for real
-              </button>
+              </button></Allow>
             )}
           </>
         }
@@ -138,7 +139,7 @@ export function RunDetailPage() {
           </span>
         )}
         <span>
-          <User className="icon-sm" aria-hidden="true" /> {run.created_by}
+          <User className="icon-sm" aria-hidden="true" /> {runStarter(run.created_by)}
         </span>
         <span>
           Updated <RelativeTime iso={run.updated_at} />
@@ -155,9 +156,9 @@ export function RunDetailPage() {
               {run.ticket_id ? " The requester wasn't contacted." : ""}
             </span>
             {run.status === "completed" && (
-              <button className="btn btn-primary btn-sm" onClick={() => void retry("live")} disabled={retrying !== null}>
+              <Allow role="technician"><button className="btn btn-primary btn-sm" onClick={() => void retry("live")} disabled={retrying !== null}>
                 {retrying === "live" ? <Spinner /> : <Play className="icon-sm" aria-hidden="true" />} Run for real
-              </button>
+              </button></Allow>
             )}
           </div>
         )}

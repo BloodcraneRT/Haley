@@ -1,5 +1,6 @@
 import { Inbox, Zap } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, type RunKind, type RunStatus } from "../api";
 import { EmptyState, ErrorBanner, Loading } from "../components/Feedback";
 import { OrgSelect } from "../components/OrgSelect";
@@ -72,9 +73,9 @@ export function RunsPage() {
             title={runs.data?.length ? "No runs match" : "No runs yet"}
             actions={
               !runs.data?.length && (
-                <Link to="/tasks" className="btn btn-primary">
+                <Allow role="technician"><Link to="/tasks" className="btn btn-primary">
                   <Zap className="icon-sm" aria-hidden="true" /> Ask Haley
-                </Link>
+                </Link></Allow>
               )
             }
           >

@@ -1,6 +1,7 @@
 import { CircleAlert, Info, Laptop, Link2, RefreshCw, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Allow } from "./Access";
 import { api, errorMessage } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -172,9 +173,9 @@ function StatusLinkButton({ ticketId }: { ticketId: string }) {
     }
   };
   return (
-    <button className="btn btn-ghost btn-sm" onClick={() => void copy()} disabled={busy} title="Copy the requester's status page link">
+    <Allow role="technician"><button className="btn btn-ghost btn-sm" onClick={() => void copy()} disabled={busy} title="Copy the requester's status page link">
       <Link2 className="icon-sm" aria-hidden="true" /> Status link
-    </button>
+    </button></Allow>
   );
 }
 

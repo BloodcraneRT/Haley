@@ -93,8 +93,8 @@ If some but not all are set, Haley refuses to start.
 
 ## Turning it on
 
-1. With no `HALEY_SSO_*` settings, everything works as it does today, and the dashboard shows a notice that names aren't verified. Local development and Codespaces stay as they are.
-2. Before switching, an admin fills in Microsoft ids on the Technicians page. Migration 22 makes every existing technician a Technician, and the page asks for at least one Admin.
+1. With no `HALEY_SSO_*` settings, everything works as it does today, and the Technicians and Settings pages say that names aren't verified. Local development and Codespaces stay as they are.
+2. Before switching, an admin fills in Microsoft ids on the Technicians page. Migration 22 makes every existing technician a Technician, and the page asks for at least one Admin with a Microsoft account.
 3. Once the settings are present, the shared token and `x-haley-user` stop working for the dashboard.
 4. **Recovery.** Starting the server with `HALEY_RECOVERY=on` lets the shared token open the Technicians page and nothing else. That needs access to the server itself, every use is audited, and the dashboard shows a warning while it's on.
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Store } from "../store.js";
+import { inputError } from "../inputError.js";
 
 const fail = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
 
@@ -8,7 +9,7 @@ const fail = (statusCode: number, message: string) => Object.assign(new Error(me
 export function registerIntakeKeyRoutes(app: FastifyInstance, store: Store, actor: (req: FastifyRequest) => string): void {
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.infer<S> => {
     const parsed = schema.safeParse(value ?? {});
-    if (!parsed.success) throw fail(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw fail(400, inputError(parsed.error));
     return parsed.data;
   };
 

@@ -1,6 +1,7 @@
 import { BookOpen, Globe, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, type KbDraft } from "../api";
 import { EmptyState, ErrorBanner, Loading } from "../components/Feedback";
 import { PageHeader } from "../components/PageHeader";
@@ -43,9 +44,9 @@ export function KbPage() {
         title="Knowledge base"
         subtitle="Runbooks and client documentation. Haley searches it before troubleshooting. What she writes from tickets waits here for your review."
         actions={
-          <Link to={`/kb/new${scope && scope !== "global" ? `?orgId=${scope}` : ""}`} className="btn btn-primary">
+          <Allow role="technician"><Link to={`/kb/new${scope && scope !== "global" ? `?orgId=${scope}` : ""}`} className="btn btn-primary">
             <Plus className="icon-sm" aria-hidden="true" /> New article
-          </Link>
+          </Link></Allow>
         }
       />
       <div className="segmented" role="group" aria-label="Show" style={{ marginBottom: 14 }}>
@@ -109,9 +110,9 @@ export function KbPage() {
               icon={<BookOpen className="icon" />}
               title="The knowledge base is empty"
               actions={
-                <Link to="/kb/new" className="btn btn-primary">
+                <Allow role="technician"><Link to="/kb/new" className="btn btn-primary">
                   <Plus className="icon-sm" aria-hidden="true" /> Write the first article
-                </Link>
+                </Link></Allow>
               }
             >
               Add your MSP's runbooks (password resets, onboarding, offboarding) so Haley follows your procedures. She'll add client docs as she works.

@@ -1,6 +1,7 @@
 import { CalendarClock, ClipboardList, Play, Plus, Repeat, Ticket as TicketIcon, Trash } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Allow } from "./Access";
 import { api, ApiError, CADENCES, errorMessage, type Cadence, type RunMode, type Schedule, type ScheduleListItem } from "../api";
 import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
@@ -200,7 +201,7 @@ export function ScheduleRow({ schedule: s, onChanged }: { schedule: Schedule | S
           {s.instruction}
         </p>
       </div>
-      <div className="schedule-actions">
+      <Allow role="technician"><div className="schedule-actions">
         <Switch checked={s.enabled} onChange={toggle} label={s.enabled ? `Disable ${s.title}` : `Enable ${s.title}`} disabled={busy !== null} />
         <button className="btn btn-sm" onClick={runNow} disabled={busy !== null} title="Start this now without changing its schedule">
           {busy === "run" ? <Spinner /> : <Play className="icon-sm" aria-hidden="true" />} Run now
@@ -208,7 +209,7 @@ export function ScheduleRow({ schedule: s, onChanged }: { schedule: Schedule | S
         <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setConfirmDelete(true)} disabled={busy !== null} aria-label={`Delete ${s.title}`} title="Delete">
           <Trash className="icon-sm" aria-hidden="true" />
         </button>
-      </div>
+      </div></Allow>
       <ConfirmModal
         open={confirmDelete}
         title={`Delete "${s.title}"?`}
@@ -235,9 +236,9 @@ export function SchedulesSection({ orgId, orgName, paused }: { orgId: string; or
         <h2 id="sched-title">Schedules</h2>
         {list.length > 0 && <span className="count">{list.length}</span>}
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={() => setCreating(true)}>
+        <Allow role="technician"><button className="btn btn-sm" onClick={() => setCreating(true)}>
           <Plus className="icon-sm" aria-hidden="true" /> New schedule
-        </button>
+        </button></Allow>
       </div>
       {schedules.error && <ErrorBanner error={schedules.error} onRetry={schedules.reload} />}
       <div className="card">
@@ -252,9 +253,9 @@ export function SchedulesSection({ orgId, orgName, paused }: { orgId: string; or
             title="Nothing scheduled"
             compact
             actions={
-              <button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
+              <Allow role="technician"><button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
                 <Plus className="icon-sm" aria-hidden="true" /> New schedule
-              </button>
+              </button></Allow>
             }
           >
             Recurring audits and checks Haley runs on her own, like a monthly license review. Follow-ups she sets on tickets show up here too.
