@@ -83,6 +83,24 @@ export interface OrgSettings {
   vipRequesters: string[];
   /** Numbers callers dial for this client, when the MSP has a line per client. */
   phoneNumbers?: string[];
+  /** Who is woken outside support hours; null until someone sets it up. */
+  afterHours?: AfterHoursPlan | null;
+}
+
+export interface AfterHoursPlan {
+  enabled: boolean;
+  hours: Pick<WorkingHours, "tz" | "days">;
+  /** Dates (YYYY-MM-DD) support is closed. */
+  holidays: string[];
+  /** Technician ids, first asked first. */
+  onCall: string[];
+  wakePriorities: TicketPriority[];
+  wakeVip: boolean;
+  waitMinutes: number;
+  phone: string;
+  /** What the requester is told; empty uses Haley's own words. */
+  wakingText: string;
+  waitingText: string;
 }
 
 /** deny: blocked; approve: goes to the approval queue; allow: runs without a sign-off the autonomy level would have asked for. */
@@ -607,6 +625,8 @@ export interface Technician {
   psa_refs: Record<string, string>;
   /** Null: always available. */
   working_hours: WorkingHours | null;
+  /** Where messages outside support hours go; null uses their work email. */
+  pager_email?: string | null;
   /** What they may do in Haley. */
   role: Role;
   active: boolean;
@@ -1151,6 +1171,8 @@ export interface TicketDetail {
   runs: Run[];
   actions: Action[];
   handover?: TicketHandover;
+  /** Needs someone outside support hours, and nobody has it yet. */
+  page?: { state: "waiting" | "asking" | "unanswered" | "unreached"; kind: "escalated" | "approval" } | null;
   /** What Haley asked the client's approvers, oldest first. */
   questions?: Array<{ approver: string; state: string; answer: "yes" | "no" | null; askedAt: string }>;
 }
@@ -1534,12 +1556,15 @@ export const api = {
   addTechnician: (input: { name: string; email?: string; role?: Role; teamsAadId?: string }) => post<Technician>("/api/technicians", input),
   updateTechnician: (
     id: string,
-    input: { name?: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null; active?: boolean; role?: Role; workingHours?: WorkingHours | null; psaRefs?: Record<string, string> },
+    input: { name?: string; email?: string | null; slackUserId?: string | null; teamsAadId?: string | null; active?: boolean; role?: Role; workingHours?: WorkingHours | null; pagerEmail?: string | null; psaRefs?: Record<string, string> },
   ) =>
     patch<Technician>(`/api/technicians/${enc(id)}`, input),
+  testPage: (id: string) => post<{ ways: string[] }>(`/api/technicians/${enc(id)}/test-page`),
   deleteTechnician: (id: string) => del<Technician>(`/api/technicians/${enc(id)}`),
 
   tickets: (q: { orgId?: string; status?: string; search?: string; flag?: "frustrated" | "vip" } = {}) => get<TicketWithOrg[]>("/api/tickets", q),
+  /** "I've got it", for a ticket that needed someone outside support hours. */
+  takeTicket: (id: string) => post<{ ok: true }>(`/api/tickets/${enc(id)}/take`),
   assigneeSuggestions: (id: string) => get<Array<AssigneeSuggestion & { score: number }>>(`/api/tickets/${enc(id)}/assignee-suggestions`),
   clearTicketFlag: (id: string, flag: "frustrated" | "vip") => del<Ticket>(`/api/tickets/${enc(id)}/flags/${flag}`),
   ticket: (id: string) => get<TicketDetail>(`/api/tickets/${enc(id)}`),

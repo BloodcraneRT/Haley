@@ -81,6 +81,10 @@ The client's page also shows a **track record**: how often each kind of change w
 
 Technicians can **undo** simple changes for 30 days: licences, group members and automatic replies. Haley can't undo anything herself. Undoing follows the client's "deny" rules, and the people a rule names as approvers are the only ones who can. See `docs/specs/UNDO.md`.
 
+## Waking someone at night
+
+With an after-hours plan, the server decides who is woken, from the client's settings and the ticket's priority. Haley sets that priority from what the ticket says, so text in a ticket can wake someone. Limits over 24 hours keep that in bounds: 5 tickets per client, 2 per requester, and 5 alert tickets. Messages leave out the ticket's title and details. Being on call gives no extra rights, and opening the link takes nothing: only the button does. See `docs/specs/AFTER_HOURS.md`.
+
 ## Hard rails
 
 These are enforced in code for every client, in every mode. No rule or setting can relax them.

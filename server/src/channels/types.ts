@@ -15,6 +15,8 @@ export interface ChannelAdapter {
   /** Whether a message can be shown only to the verified requester (a DM), which is required for secrets. */
   supportsPrivate: boolean;
   send(ticket: Ticket, text: string, options?: { private?: boolean }): Promise<DeliveryResult>;
+  /** A message to anyone, outside a ticket's conversation. Only email has one. */
+  sendTo?(address: string, subject: string, text: string): Promise<void>;
 }
 
 /** What the runner needs from the channel layer. */

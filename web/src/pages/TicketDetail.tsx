@@ -67,6 +67,7 @@ import { UndoChange } from "../components/UndoChange";
 import { RevealSecretButton } from "../components/RevealSecret";
 import { HandoverBox, hasHandover } from "../components/Handover";
 import { Reviews } from "../components/Reviews";
+import { NightBanner } from "../components/AfterHours";
 import { AccessGrants } from "../components/AccessGrants";
 import { RunProgress } from "../components/RunProgress";
 import { usePoll } from "../hooks/usePoll";
@@ -247,6 +248,7 @@ export function TicketDetailPage() {
               </button></Allow>
             </div>
           )}
+          <NightBanner ticketId={ticket.id} page={detail.data.page} onChanged={() => void detail.reload()} />
           {hasHandover(detail.data.handover) && (
             <HandoverBox handover={detail.data.handover} requester={ticket.requester_name || ticket.requester_email} onChanged={() => void detail.reload()} />
           )}

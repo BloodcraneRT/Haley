@@ -53,7 +53,8 @@ import { handleCall, PhoneDirectory } from "./channels/phone.js";
 import { registerHooks } from "./routes/hooks.js";
 import { registerM365Onboarding } from "./routes/m365Onboarding.js";
 import { registerMemoryRoutes } from "./routes/memories.js";
-import { registerTechnicianRoutes } from "./routes/technicians.js";
+import { Pages, type SendPage } from "./pages.js";
+import { registerTechnicianRoutes, supportHours } from "./routes/technicians.js";
 import { FixChecks } from "./fixChecks.js";
 import { psaTimeIssues, qaChecks, qaReview } from "./qa.js";
 import { policyRuleInput } from "./policyRuleSchema.js";
@@ -251,7 +252,20 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   store.onTicketStatusChanged((ticket, from, who) => approvalNotifier.escalated(ticket, from, who));
   const alertTickets = new AlertTickets(store, agent, [syncroAlertSource(fetchImpl), sentinelOneAlertSource(fetchImpl), ninjaOneAlertSource(fetchImpl)]);
   const accessGrants = new AccessGrants(store, agent, connectorsFor);
-  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor), accessGrants);
+  /** Chat and the pager address at once: which of them makes a sound is the technician's choice. */
+  const sendPage: SendPage = async (technician, subject, text) => {
+    const address = technician.pager_email ?? technician.email;
+    const emailed = address
+      ? await hub.emailTechnician(address, subject, text).catch((err) => {
+        store.audit({ orgId: null, actor: "system", action: "page.send_failed", target: technician.id, detail: { channel: "email", error: err instanceof Error ? err.message : String(err) } });
+        return false;
+      })
+      : false;
+    return [...(await approvalNotifier.message(technician, text)), ...(emailed ? ["email"] : [])];
+  };
+  const pageLink = (path: string) => (ch.publicUrl ? `${ch.publicUrl.replace(/\/+$/, "")}${path}` : null);
+  const pages = new Pages(store, sendPage, hub, (ticket, reason) => approvalNotifier.postNotice(ticket, reason, true), pageLink);
+  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor), accessGrants, pages);
 
   const withSla = (ticket: Ticket, org: Org | null | undefined) => ({ ...ticket, sla: org ? slaFor(ticket, org.settings.sla) : null });
 
@@ -310,7 +324,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const syncroWebhook = registerSyncroWebhook(app, { store, psa, alerts: alertTickets, publicUrl: ch.publicUrl, actor, log: (err) => app.log.error(err) });
   app.addHook("onClose", async () => syncroWebhook.stop());
   registerMemoryRoutes(app, store, actor);
-  registerTechnicianRoutes(app, store, actor);
+  registerTechnicianRoutes(app, store, actor, sendPage);
   registerIntakeKeyRoutes(app, store, actor);
   registerApprovalRoutes(app, {
     store,
@@ -382,6 +396,21 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   // --------------------------------------------------------------- orgs
 
   const emails = z.array(z.string().trim().toLowerCase().email());
+  const afterHoursInput = z
+    .object({
+      enabled: z.boolean(),
+      hours: supportHours,
+      holidays: z.array(z.iso.date()).max(60).default([]),
+      onCall: z.array(z.string().refine((id) => store.getTechnician(id) !== null, "Unknown technician")).max(10),
+      wakePriorities: z.array(z.enum(["urgent", "high", "normal", "low"])),
+      wakeVip: z.boolean().default(false),
+      waitMinutes: z.number().int().min(5).max(120).default(15),
+      phone: z.string().trim().max(30).regex(/^(\+?[\d\s().-]{3,30})?$/, "That doesn't look like a phone number").default(""),
+      wakingText: z.string().trim().max(500).default(""),
+      waitingText: z.string().trim().max(500).default(""),
+    })
+    .refine((p) => !p.enabled || p.onCall.length > 0, "Choose at least one person on call")
+    .refine((p) => !p.enabled || Object.values(p.hours.days).some((d) => d?.length), "Set support hours for at least one day");
   const settingsInput = z
     .object({
       emailDomains: z.array(z.string().trim().toLowerCase().min(3)),
@@ -398,6 +427,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       ),
       policyRules: z.array(policyRuleInput).max(100),
       vipRequesters: emails.max(200),
+      afterHours: afterHoursInput.nullable(),
       phoneNumbers: z.array(z.string().trim().regex(/^\+?[\d\s().-]{7,20}$/, "Phone numbers look like +1 425 555 0100")).max(20),
       approvalSlackChannel: z.union([z.literal(""), z.string().trim().regex(/^[CG][A-Z0-9]{2,20}$/, "Slack channel ids look like C0123ABCD")]),
     })
@@ -829,6 +859,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
         replySince: ticket.untold_since,
         credentials: store.listUndeliveredSecrets(ticket.id).map((a) => ({ actionId: a.id, description: (hidden ? hidden.action(a) : a).description })),
       },
+      page: pages.shown(ticket.id),
       // Without the question, which viewers may not be allowed to read.
       questions: store.listConfirmations(ticket.id).map((c) => ({ approver: c.approver, state: c.state, answer: c.answer, askedAt: c.created_at })),
       attachments: store.listAttachments(ticket.id),
@@ -869,6 +900,15 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       store.audit({ orgId: current.org_id, actor: actor(req), action: "ticket.assigned", target: current.id, detail: { from: current.assignee, to: changes.assignee } });
     }
     return ticket;
+  });
+
+  /** "I've got it", for someone woken outside support hours. */
+  app.post<{ Params: { id: string } }>("/api/tickets/:id/take", async (req) => {
+    if (!store.getTicket(req.params.id)) throw notFound("Ticket");
+    const taken = pages.take(req.params.id, actor(req));
+    if (!taken) throw new HttpError(409, "Nobody is being asked about this ticket any more.");
+    if ("takenBy" in taken) throw new HttpError(409, `${taken.takenBy} already has this.`);
+    return taken;
   });
 
   /** Looks for a lasting lesson in technicians' corrections on this ticket; suggestions wait for a technician. */

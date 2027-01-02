@@ -4,6 +4,7 @@ import type { AccessGrants } from "./accessGrants.js";
 import type { FixChecks } from "./fixChecks.js";
 import type { AgentService } from "./agent/runner.js";
 import type { PsaSync } from "./psa/sync.js";
+import type { Pages } from "./pages.js";
 import { slaFor } from "./sla.js";
 import type { AlertTickets } from "./monitoring/alerts.js";
 import type { Store } from "./store.js";
@@ -52,6 +53,8 @@ export class Scheduler {
     private readonly fixChecks: FixChecks | null = null,
     /** Takes back access that was given until a date. */
     private readonly accessGrants: AccessGrants | null = null,
+    /** Wakes the person on call outside support hours. */
+    private readonly pages: Pages | null = null,
   ) {}
 
   start(intervalMs = 30_000): void {
@@ -78,6 +81,7 @@ export class Scheduler {
       // Attachment retention (a cheap delete; 0 keeps them forever).
       const keepDays = this.store.getHelpdeskSettings().attachmentRetentionDays;
       if (keepDays > 0) this.store.purgeAttachmentsBefore(new Date(nowMs - keepDays * 86_400_000).toISOString());
+      if (this.pages) await this.pages.poll(nowMs);
       if (this.accessGrants) result.escalated.push(...(await this.accessGrants.poll(nowMs)));
       if (this.fixChecks) await this.fixChecks.poll(nowMs);
       if (this.psa) await this.psa.syncAll();

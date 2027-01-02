@@ -33,9 +33,10 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
           ...(member ? {} : { limit: "They come back as a member. If they were a manager or owner, set that in the admin console." }),
         };
       },
-      run: async ({ user, group }: { user: string; group: string }) => {
+      run: async ({ user, group }: { user: string; group: string }, check) => {
         const { primaryEmail } = await api.getUser(user);
         if ((await isMember(primaryEmail, group)) !== member) throw new UndoRefused(member ? "They're no longer in this group." : "They're already in this group again.");
+        if (check) return;
         await (member ? api.removeGroupMember(group, user) : api.addGroupMember(group, primaryEmail, "MEMBER"));
       },
       gives: !member,

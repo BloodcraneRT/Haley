@@ -79,6 +79,10 @@ export class EmailAdapter implements ChannelAdapter {
     this.transport = typeof smtpUrlOrTransport === "string" ? createTransport(smtpUrlOrTransport) : smtpUrlOrTransport;
   }
 
+  async sendTo(address: string, subject: string, text: string): Promise<void> {
+    await this.transport.sendMail({ from: this.from, to: address, subject, text });
+  }
+
   async send(ticket: Ticket, text: string): Promise<DeliveryResult> {
     if (!ticket.requester_email) return { delivered: false, detail: "The requester has no email address." };
     const root = ticket.channel_ref.messageId;

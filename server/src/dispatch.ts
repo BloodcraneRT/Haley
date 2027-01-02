@@ -1,3 +1,4 @@
+import { afterHours } from "./pages.js";
 import { rankSimilar } from "./similar.js";
 import type { Store } from "./store.js";
 import type { AssigneeSuggestion, Technician, Ticket, TicketStatus } from "./types.js";
@@ -95,6 +96,9 @@ export function onEscalated(store: Store, ticket: Ticket, from: TicketStatus, ac
   const suggestion = suggestTechnician(store, ticket, nowMs);
   store.setSuggestedAssignee(ticket.id, suggestion);
   if (!suggestion) return;
+  // At night the person on call is asked. Assigning someone who's asleep would look as if they had it.
+  const org = store.getOrg(ticket.org_id);
+  if (org && afterHours(org, nowMs)) return;
   // Never auto-assign to someone who is off; the suggestion still shows.
   if (store.getHelpdeskSettings().autoAssignOnEscalation === "suggested" && !suggestion.offNow) {
     store.updateTicket(ticket.id, { assignee: suggestion.name }, "haley");

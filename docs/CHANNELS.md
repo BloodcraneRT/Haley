@@ -213,6 +213,10 @@ A technician's Slack account is linked the first time they click a card, by matc
 
 **What can be approved from chat:** everything by default. Choose *Routine changes only* to keep sensitive changes (password resets, sign-in blocks, wipes) in the dashboard; their cards then show only **Approve in Haley**. Client rules that name approvers apply in chat as well, and hard rails are never approvable.
 
+## After hours
+
+On a client's page, under **After hours**, an admin sets the support hours, who's on call and what wakes them. Haley then sends the first person a Slack DM (`im:write` scope), a Teams chat message (they need the Haley app) and an email, and asks the next one if nobody presses **I've got it**. Haley doesn't call or text. To get a real call, give the technician a **pager address** from your paging service under **Technicians**, and use **Send a test**. Email needs `HALEY_SMTP_URL`, and links need `HALEY_PUBLIC_URL`.
+
 ## PSA / API intake
 
 `POST /api/intake` with `Authorization: Bearer <key>`. An admin creates keys under **Channels → Integration keys**. Each is shown once, can be limited to one client, can be revoked, and can only open tickets.

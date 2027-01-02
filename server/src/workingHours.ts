@@ -1,4 +1,4 @@
-import { WEEKDAYS, type Weekday, type WorkingHours } from "./types.js";
+import { WEEKDAYS, type AfterHoursPlan, type Weekday, type WorkingHours } from "./types.js";
 
 const DAY = 86_400_000;
 const LABEL: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
@@ -55,4 +55,28 @@ export function nextOn(hours: WorkingHours | null, nowMs = Date.now()): string |
     if (starts.length) return `${d === 0 ? "today" : d === 1 ? "tomorrow" : LABEL[at.day]} ${starts[0]}`;
   }
   return null;
+}
+
+/** Whether they're marked as away today, in their own time zone. */
+export const isAway = (hours: WorkingHours | null, nowMs = Date.now()): boolean => Boolean(hours?.awayUntil && local(nowMs, hours.tz).date <= hours.awayUntil);
+
+/**
+ * Whether support is open. When it isn't, `night` names the closed stretch by when it ends, in local time, so a
+ * weekend is one night and a clock change makes no difference. Holidays are closed all day.
+ */
+export function supportState(plan: Pick<AfterHoursPlan, "hours" | "holidays">, nowMs = Date.now()): { open: true } | { open: false; night: string; opens: string } {
+  const hours = { ...plan.hours, awayUntil: null };
+  const now = local(nowMs, hours.tz);
+  if (!plan.holidays.includes(now.date) && isWorking(hours, nowMs)) return { open: true };
+  const today = Date.parse(`${now.date}T00:00:00Z`);
+  for (let d = 0; d < 60; d++) {
+    // Calendar days, not 24 hours on from now, which a clock change could make skip a day.
+    const date = new Date(today + d * DAY);
+    const iso = date.toISOString().slice(0, 10);
+    if (plan.holidays.includes(iso)) continue;
+    const day = WEEKDAYS[(date.getUTCDay() + 6) % 7];
+    const [start] = (hours.days[day] ?? []).map(([s]) => s).filter((s) => d > 0 || s > now.time).sort();
+    if (start) return { open: false, night: `${iso} ${start}`, opens: `${date.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })} at ${start} (${hours.tz})` };
+  }
+  return { open: false, night: "none", opens: "later" };
 }

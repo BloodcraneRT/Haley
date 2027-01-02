@@ -92,6 +92,14 @@ export class ChannelHub implements ReplyDelivery {
     }
   }
 
+  /** False when no email is set up. Throws when sending fails. */
+  async emailTechnician(address: string, subject: string, text: string): Promise<boolean> {
+    const email = this.adapters.get("email");
+    if (!email?.sendTo) return false;
+    await email.sendTo(address, subject, text);
+    return true;
+  }
+
   async askApprover(ticket: Ticket, approver: string, question: string, token: string): Promise<DeliveryResult> {
     const email = this.adapters.get("email");
     if (!email || !this.publicUrl) return { delivered: false, detail: "no email is configured to reach them." };

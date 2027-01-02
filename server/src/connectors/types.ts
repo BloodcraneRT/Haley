@@ -56,8 +56,8 @@ export interface Undo<I = any> {
   plan: (input: I) => Promise<UndoPlan | null>;
   /** Reads what the change left behind, when `run` has to compare with it. */
   after?: (data: any) => Promise<Record<string, unknown>>;
-  /** Puts it back. Throws UndoRefused when someone changed it since. */
-  run: (data: any) => Promise<void>;
+  /** Puts it back. Throws UndoRefused when someone changed it since; with `check`, that's all it does. */
+  run: (data: any, check?: boolean) => Promise<void>;
   /** It gives something back instead of taking it away. */
   gives: boolean;
   /** The tool that makes the opposite change, which client rules may name. */

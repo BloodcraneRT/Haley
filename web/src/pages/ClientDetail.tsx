@@ -46,6 +46,7 @@ import { ConfirmModal, Modal } from "../components/Modal";
 import { PausedBanner, SafetySettingsForm, usePauseControl } from "../components/OrgSafety";
 import { PageHeader } from "../components/PageHeader";
 import { ClientMemorySection } from "../components/ClientMemory";
+import { AfterHours } from "../components/AfterHours";
 import { PolicyRulesSection } from "../components/PolicyRules";
 import { IntegrationStatusPill, ModePill, Pill, RiskPill } from "../components/Pill";
 import { ProviderLogo } from "../components/ProviderLogo";
@@ -290,6 +291,8 @@ export function ClientDetailPage() {
           <ClientMemorySection orgId={o.id} />
 
           <SafetySettingsForm org={o} onSaved={() => void org.reload()} pause={pause} />
+
+          <AfterHours org={o} onSaved={() => void org.reload()} />
 
           <AccessGrants orgId={o.id} />
 

@@ -71,7 +71,7 @@ describe("a reply that denies a change", () => {
   const made = [{ description: "Remove license SPB from Alex" }];
 
   it("is questioned only when something was changed", () => {
-    for (const said of ["His Business Premium licence is untouched.", "I haven't removed anything from Alex.", "Nothing was changed on his account.", "I didn\u2019t take his licence."]) {
+    for (const said of ["His Business Premium licence is untouched.", "I haven't removed anything from Alex.", "Nothing was changed on his account.", "Nothing else was changed.", "I didn\u2019t take his licence."]) {
       expect(wrongAboutChanges(said, made, false)).toContain("Remove license SPB from Alex");
       expect(wrongAboutChanges(said, [], false)).toBeNull();
       expect(wrongAboutChanges(said, made, true)).toBeNull();
@@ -90,6 +90,14 @@ describe("a reply that denies a change", () => {
     expect(h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "reply" && !e.meta.auto)).toHaveLength(1);
     expect(h.results(4)[1]).not.toContain("held back");
     expect(h.store.listTicketEvents(h.ticket.id).some((e) => e.kind === "escalation")).toBe(false);
+  });
+
+  it("adds nothing when Haley handed the ticket over herself", async () => {
+    const said = toolUse("reply_to_requester", { message: "Nothing was changed." });
+    const llm = new ScriptedLlm(turn(toolUse("m365_set_auto_reply", { user: ALEX, enabled: true, internalMessage: "Away" })), turn(said), turn(toolUse("escalate_to_human", { reason: "Unsure", handoffNote: "See above" })), turn(text("Done.")));
+    const h = await setup(llm);
+    expect(llm.requests).toHaveLength(4);
+    expect(h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "escalation")).toHaveLength(1);
   });
 
   it("goes to a technician, unsent, when the model ignores the reminder", async () => {

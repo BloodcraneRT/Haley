@@ -113,6 +113,27 @@ export interface OrgSettings {
   vipRequesters: string[];
   /** Numbers callers dial for this client (when the MSP has a line per client); a call to one is this client's. */
   phoneNumbers: string[];
+  /** Who is woken outside support hours, and for what; null until someone sets it up. */
+  afterHours: AfterHoursPlan | null;
+}
+
+export interface AfterHoursPlan {
+  enabled: boolean;
+  /** When support is open. */
+  hours: Pick<WorkingHours, "tz" | "days">;
+  /** Dates (YYYY-MM-DD) support is closed. */
+  holidays: string[];
+  /** Technician ids, first asked first. */
+  onCall: string[];
+  wakePriorities: TicketPriority[];
+  wakeVip: boolean;
+  /** Before the next person is asked. */
+  waitMinutes: number;
+  /** For requesters who can't wait; empty when there's none. */
+  phone: string;
+  /** What the requester is told; empty uses Haley's own words. */
+  wakingText: string;
+  waitingText: string;
 }
 
 export type PolicyEffect = "allow" | "approve" | "deny";
@@ -165,6 +186,7 @@ export const DEFAULT_ORG_SETTINGS: OrgSettings = {
   approvalSlackChannel: "",
   vipRequesters: [],
   phoneNumbers: [],
+  afterHours: null,
   sla: {
     urgent: { responseMinutes: 15, resolutionMinutes: 240 },
     high: { responseMinutes: 60, resolutionMinutes: 480 },
@@ -535,6 +557,8 @@ export interface Technician {
   psa_refs: Record<string, string>;
   /** When they work; null means always available. */
   working_hours: WorkingHours | null;
+  /** Where messages outside support hours go, such as a paging service's address; null uses their work email. */
+  pager_email: string | null;
   /** What they may do in Haley (see auth/access.ts). */
   role: Role;
   active: boolean;
