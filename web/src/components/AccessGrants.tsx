@@ -10,17 +10,20 @@ import { ErrorBanner } from "./Feedback";
 import { ConfirmModal } from "./Modal";
 import { Pill } from "./Pill";
 import { RelativeTime } from "./RelativeTime";
-import { defaultStartLocal, localInputToIso } from "./Schedules";
+import { defaultStartLocal, localInputToIso, timeZone } from "./Schedules";
 
 const SOON_MS = 3 * 86_400_000;
 const overdue = (g: AccessGrant) => g.state === "active" && Date.parse(g.ends_at) <= Date.now();
 
-const ENDED: Record<NonNullable<AccessGrant["end_reason"]>, string> = {
-  removed: "Removed",
-  already_gone: "Was already gone",
-  kept: "Kept for good",
-  replaced: "Given again without this end date",
-};
+function endedText(g: AccessGrant): string {
+  const who = g.ended_by === "haley" ? "Haley" : g.ended_by;
+  // Nobody took anything away, so "by" would be wrong.
+  if (g.end_reason === "already_gone") return `They didn't have it${who ? `, checked by ${who}` : ""}`;
+  const what = { removed: "Removed", kept: "Kept for good", replaced: "Given again without this end date" }[g.end_reason ?? "removed"];
+  return who ? `${what} by ${who}` : what;
+}
+
+const names = (g: AccessGrant) => new Intl.ListFormat("en", { type: "disjunction" }).format(g.more_time_from);
 
 type Ask = { grant: AccessGrant; what: "remove" | "keep" | "move" | "gone" };
 
@@ -79,7 +82,7 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version, onCha
               <strong>{g.account}</strong>{g.resource && ` in ${g.resource}`}
               <span className="meta" style={{ display: "block" }}>
                 {g.state === "ended" ? (
-                  <>{ENDED[g.end_reason ?? "removed"]}{g.ended_by ? ` by ${g.ended_by === "haley" ? "Haley" : g.ended_by}` : ""} {g.ended_at && <RelativeTime iso={g.ended_at} />}</>
+                  <>{endedText(g)} {g.ended_at && <RelativeTime iso={g.ended_at} />}</>
                 ) : (
                   <>{overdue(g) ? "Should have ended" : "Ends"} {absoluteTime(g.ends_at)}{g.approved_by ? ` · approved by ${g.approved_by}` : ""}</>
                 )}
@@ -95,9 +98,11 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version, onCha
               <Allow role="technician">
                 <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <button className="btn btn-sm" onClick={() => open(g, "remove")}>Remove now</button>
-                  {g.state === "active" && <button className="btn btn-sm btn-ghost" onClick={() => open(g, "move")}>Change date</button>}
+                  {/* An earlier date is anyone's to set, but there's none once the date has passed. */}
+                  {g.state === "active" && <button className="btn btn-sm btn-ghost" disabled={g.more_time_from.length > 0 && overdue(g)} onClick={() => open(g, "move")}>Change date</button>}
                   {g.state === "check" && <button className="btn btn-sm btn-ghost" onClick={() => open(g, "gone")}>They don't have it</button>}
-                  <button className="btn btn-sm btn-ghost" onClick={() => open(g, "keep")}>Keep</button>
+                  <button className="btn btn-sm btn-ghost" disabled={g.more_time_from.length > 0} onClick={() => open(g, "keep")}>Keep</button>
+                  {g.more_time_from.length > 0 && <span className="meta">Only {names(g)} can give more time (client policy).</span>}
                 </span>
               </Allow>
             )}
@@ -122,6 +127,7 @@ export function AccessGrants({ orgId, ticketId, soonOnly = false, version, onCha
               <label className="field">
                 <span>{ask.grant.account} has {ask.grant.resource} until</span>
                 <input className="input" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+                <span className="help">{timeZone}{ask.grant.more_time_from.length > 0 && `. Only an earlier date: ${names(ask.grant)} can give more time.`}</span>
               </label>
             )}
           </>

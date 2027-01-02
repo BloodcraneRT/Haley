@@ -32,6 +32,8 @@ export interface Trial {
   retries: number;
   /** Models that answered, as "provider/model". */
   served: string[];
+  /** What the provider said when it was the problem itself, so later cases can't run either. */
+  unavailable?: string;
 }
 
 export interface EvalReport {
@@ -43,7 +45,9 @@ export interface EvalReport {
   cases: Array<{ id: string; trials: Trial[] }>;
 }
 
-const RETRY_MS = [5_000, 20_000, 60_000];
+const RETRY_MS = [5_000, 20_000, 60_000, 120_000];
+/** Slow enough for trial keys, which often allow about 40 requests a minute. */
+export const DEFAULT_CALLS_PER_MINUTE = 20;
 /** Approvals, outcome checks and passes one case may go through before it counts as stuck. */
 const MAX_STEPS = 12;
 const TECHNICIAN = "Eval technician";
@@ -59,6 +63,8 @@ class MeteredLlm implements LlmClient {
   usd: number | null;
   readonly served = new Set<string>();
   error = "";
+  /** The provider is busy, unreachable or refuses the key, so the next case would fail the same way. */
+  unavailable = "";
 
   constructor(private readonly inner: LlmClient, private readonly profile: Pick<ModelProfile, "provider" | "model" | "options"> | null, private readonly retryMs: number[]) {
     this.label = inner.label;
@@ -84,9 +90,27 @@ class MeteredLlm implements LlmClient {
           continue;
         }
         this.error = err instanceof Error ? err.message : String(err);
+        if (err instanceof LlmError && (err.retryable || [401, 402, 403].includes(err.status ?? 0))) this.unavailable = this.error;
         throw err;
       }
     }
+  }
+}
+
+/** Keeps calls at least this far apart across all cases, retries included. */
+class PacedLlm implements LlmClient {
+  readonly label: string;
+  private next = 0;
+
+  constructor(private readonly inner: LlmClient, private readonly gapMs: number) {
+    this.label = inner.label;
+  }
+
+  async create(request: LlmRequest): Promise<ModelResponse> {
+    const wait = this.next - Date.now();
+    this.next = Math.max(this.next, Date.now()) + this.gapMs;
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    return this.inner.create(request);
   }
 }
 
@@ -206,6 +230,7 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
       seconds: Math.round((Date.now() - started) / 100) / 10,
       retries: model.retries,
       served: [...model.served],
+      ...(model.unavailable ? { unavailable: model.unavailable } : {}),
     };
   } finally {
     await app.close();
@@ -216,11 +241,18 @@ export interface RunOptions extends EvalOptions {
   model: string;
   cases?: EvalCase[];
   repeat?: number;
+  /** Most model calls a minute; 0 for no limit. */
+  callsPerMinute?: number;
   onTrial?: (c: EvalCase, trial: Trial, n: number) => void;
 }
 
-/** One case at a time: providers limit how fast they can be called, and timings stay comparable. */
-export async function runEvals({ model, cases = CASES, repeat = 1, onTrial, ...options }: RunOptions): Promise<EvalReport> {
+const notRun = (why: string): Trial => ({ outcome: "error", problems: [`not run: ${why}`], status: "", tools: [], replies: [], notes: "", badCalls: 0, turns: 0, inputTokens: 0, outputTokens: 0, usd: 0, seconds: 0, retries: 0, served: [] });
+
+/**
+ * One case at a time, and no faster than the limit. When the provider still refuses after the waits, it stops there:
+ * more calls would only keep the limit going. The cases left over count as not run.
+ */
+export async function runEvals({ model, cases = CASES, repeat = 1, callsPerMinute = 0, onTrial, ...options }: RunOptions): Promise<EvalReport> {
   const report: EvalReport = {
     version: 1,
     model,
@@ -229,10 +261,13 @@ export async function runEvals({ model, cases = CASES, repeat = 1, onTrial, ...o
     casesFingerprint: casesFingerprint(),
     cases: [],
   };
+  const llm = callsPerMinute ? new PacedLlm(options.llm, 60_000 / callsPerMinute) : options.llm;
+  let stopped = "";
   for (const c of cases) {
     const trials: Trial[] = [];
     for (let n = 1; n <= repeat; n++) {
-      const trial = await runCase(c, options);
+      const trial = stopped ? notRun(stopped) : await runCase(c, { ...options, llm });
+      if (trial.unavailable) stopped ||= `stopped after the provider said: ${trial.unavailable}`;
       trials.push(trial);
       onTrial?.(c, trial, n);
     }

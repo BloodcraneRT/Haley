@@ -84,7 +84,7 @@ export class SandboxGoogleApi implements GoogleApi {
   }
 
   private group(email: string) {
-    const g = this.state.groups.find((x) => x.email === email.toLowerCase() || x.id === email);
+    const g = this.state.groups.find((x) => x.email === email.toLowerCase() || x.id === email || x.aliases?.includes(email.toLowerCase()));
     if (!g) throw new ConnectorError(`Google /groups/${email} failed (404): Resource Not Found: groupKey`, 404);
     return g;
   }

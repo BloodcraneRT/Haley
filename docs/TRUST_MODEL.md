@@ -50,7 +50,7 @@ These rules hold in every mode:
 - **Volume limits**: in unattended mode, at most N automatic changes per client per hour (default 20) and M security-sensitive self-service changes per person per day (default 3). Past either, requests fall back to approval.
 - **Kill switch**: pausing Haley for a client stops new runs, stops in-flight runs before their next step, and routes every new message to technicians.
 - **Monitoring-alert tickets** have no requester, so there's no identity to verify and no "own account" to act on.
-  - Only Haley's Syncro alert intake creates them. It's opt-in per client, and no channel or API call can mark a ticket as one.
+  - Only Haley's own alert intake (Syncro, NinjaOne, SentinelOne) creates them. It's opt-in per client, and no channel or API call can mark a ticket as one.
   - In Unattended mode they're treated like Autonomous: routine (write) changes such as an allowed script or clearing the alert run within the hourly limit, while security-sensitive changes and access grants wait for a technician.
   - The other modes apply as usual.
 

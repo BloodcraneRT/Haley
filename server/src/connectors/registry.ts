@@ -164,6 +164,13 @@ export const PROVIDERS: ProviderInfo[] = [
       { key: "clientSecret", label: "Client secret", secret: true },
       { key: "region", label: "Instance", placeholder: "app, us2, eu, ca or oc", help: "The first part of your NinjaOne URL: app.ninjarmm.com → app, eu.ninjarmm.com → eu." },
       { key: "organizationId", label: "NinjaOne organization ID", placeholder: "123", help: "The number in the organization's URL in NinjaOne (…/#/customerDashboard/123/overview)." },
+      {
+        key: "alertTickets",
+        label: "Open a ticket for each new alert",
+        optional: true,
+        placeholder: "false",
+        help: "\"true\" makes Haley open and work a ticket for each new NinjaOne alert on this client. Alerts NinjaOne already opened a PSA ticket for are left out.",
+      },
     ],
     setupSteps: [
       "In NinjaOne go to Administration → Apps → API → Client app IDs → Add.",
@@ -306,6 +313,7 @@ export function validateProviderConfig(provider: string, config: Record<string, 
     if (provider === "ninjaone") {
       ninjaHost(config.region);
       if (!/^\d+$/.test(config.organizationId?.trim() ?? "")) return "NinjaOne organization ID must be a number.";
+      if (config.alertTickets && !/^(true|false)$/i.test(config.alertTickets.trim())) return "Open a ticket for each new alert must be true or false.";
     } else if (provider === "syncro_rmm") {
       syncroSubdomain(config.subdomain);
       if (!/^\d+$/.test(config.customerId?.trim() ?? "")) return "Syncro customer ID must be a number.";

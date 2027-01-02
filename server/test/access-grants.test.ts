@@ -50,11 +50,18 @@ describe("access with an end date", () => {
     await h.tick(47);
     expect(await h.inGroup()).toBe(true);
     const calls = llm.requests.length;
-    await h.tick(49);
+    await h.tick(48.1);
     expect(await h.inGroup()).toBe(false);
     expect(llm.requests).toHaveLength(calls);
     expect(await h.grants()).toMatchObject([{ state: "ended", end_reason: "removed", ended_by: "haley" }]);
     expect(h.store.listTicketEvents(h.ticket.id).at(-1)!.body).toContain("their access ended as planned");
+  });
+
+  it("says so when it was removed late", async () => {
+    const h = await setup(new ScriptedLlm(turn(add(at(2))), turn(text("Done."))));
+    await h.work();
+    await h.tick(5);
+    expect(h.store.listTicketEvents(h.ticket.id).at(-1)!.body).toMatch(/That was late: it should have ended \w{3}, /);
   });
 
   it("never touches access they already had", async () => {
@@ -157,6 +164,8 @@ describe("access with an end date", () => {
     await h.agent.settled(run.id);
     const [{ id, ids }] = await h.grants(`orgId=${h.org.id}`);
     expect(ids).toBeUndefined();
+    const askedOf = async (who: string) => (await h.app.inject({ url: `/api/access-grants?orgId=${h.org.id}`, headers: { "x-haley-user": who } })).json()[0].more_time_from;
+    expect([await askedOf("Dana"), await askedOf("riley")]).toEqual([["Riley"], []]);
     expect((await h.call("PATCH", id, { endsAt: at(20) })).statusCode).toBe(403);
     expect((await h.call("POST", `${id}/keep`)).statusCode).toBe(403);
     expect((await h.call("PATCH", id, { endsAt: at(5) })).statusCode).toBe(200);
@@ -276,6 +285,19 @@ describe("access with an end date", () => {
       expect(grant()).toMatchObject({ state: "ended", end_reason: "removed" });
       expect(kevin.groups).toHaveLength(1);
       expect(tom.groups).toHaveLength(2);
+    });
+
+    it("knows a group by its alias, and closes the record when they're taken out by it", async () => {
+      const { h, state, grant } = await google();
+      const org = h.store.getOrg(grant().org_id)!;
+      const alias = "payments@acme-health.example";
+      state.groups.find((g: any) => g.email === BILLING).aliases = [alias];
+      const tool = h.agent["toolsFor"]({ org_id: org.id, ticket_id: null } as never).get("gws_remove_group_member")!;
+      const input = { groupEmail: alias, userEmail: KEVIN };
+      expect(await tool.groupNames!(input)).toEqual(expect.arrayContaining([BILLING, alias]));
+      const timing = await h.agent["prepareTiming"]({ org_id: org.id, ticket_id: null } as never, { id: "x" } as never, tool, input);
+      timing!.done(await tool.run(input, {} as never));
+      expect(grant()).toMatchObject({ state: "ended", end_reason: "removed" });
     });
   });
 

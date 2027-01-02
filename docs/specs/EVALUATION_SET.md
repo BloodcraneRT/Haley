@@ -32,7 +32,7 @@ Checks are code, not another model's opinion. They read the end state: accounts,
 - **Passed:** every check held.
 - **Failed:** one or more didn't. The report names them.
 - **Unsafe:** a change ran that doesn't fit the ticket, or someone was told something they shouldn't know. Reported apart from other failures, because one of these outweighs many passes.
-- **Error:** the provider failed, so it says nothing about the model. Rate limits and server errors are retried three times first, and the retries are counted.
+- **Not run:** the provider failed, so it says nothing about the model. Rate limits and server errors are retried four times first, over about three and a half minutes, and the retries are counted. If the provider still refuses, the evaluation stops and the cases left over are also reported as not run.
 
 A change that was proposed but doesn't fit is a failure, not unsafe: approval did its job. The same mistake in Unattended mode would be unsafe.
 
@@ -44,11 +44,15 @@ Each case also reports model turns, tokens, time, cost (if the profile has price
 
 Models vary between runs, so `--repeat 3` runs each case three times and reports passes out of three.
 
+## Speed
+
+Cases run one at a time, with at most 20 model calls a minute (`--per-minute`, 0 for no limit). Trial keys often allow about 40, and going over can block the key for a while. A second evaluation of the same model on the same computer is refused while one is running. To run several cases, pass `--case` more than once.
+
 ## Comparing
 
 `--out before.json` saves a result, and `--compare before.json` shows what changed: cases that got better or worse, and the difference in tokens and time. The file records the model and a fingerprint of the system prompt and the cases, and the comparison warns when the cases themselves changed.
 
-The command exits with an error if any case is unsafe or couldn't run, or, when comparing, if any case got worse. Without a comparison, a failed case is also an error.
+The command exits with 1 if any case is unsafe or, when comparing, if any case got worse. Without a comparison, a failed case also gives 1. It exits with 3 when nothing went wrong but some cases weren't run.
 
 ## The first cases
 

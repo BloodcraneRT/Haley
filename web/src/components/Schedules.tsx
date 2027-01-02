@@ -30,7 +30,7 @@ export function localInputToIso(value: string): string | null {
   return Number.isNaN(t.getTime()) ? null : t.toISOString();
 }
 
-const timeZone = (() => {
+export const timeZone = (() => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   } catch {

@@ -1,4 +1,5 @@
 import { FOLLOW_UP_PREFIX } from "./agent/runner.js";
+import { outgoingMessage } from "./approvals/message.js";
 import type { AccessGrant, Store } from "./store.js";
 import type { Action, Run, Schedule, TicketEvent } from "./types.js";
 
@@ -35,7 +36,7 @@ export class ViewerPrivacy {
 
   action<A extends Action>(a: A): A {
     if (!this.hides(a.run_id)) return a;
-    return { ...a, input: {}, targets: null, description: a.tool, rationale: "", result: null, decision_note: null, check: a.check && { ...a.check, output: "" } };
+    return { ...a, input: {}, targets: null, description: outgoingMessage(a.tool, a.input) === null ? a.tool : "Message to someone at the client", rationale: "", result: null, decision_note: null, check: a.check && { ...a.check, output: "" } };
   }
 
   events(ticketId: string, events: TicketEvent[]): TicketEvent[] {

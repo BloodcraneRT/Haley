@@ -8,6 +8,8 @@ import type { Ticket } from "./types.js";
 export const MIN_ACCESS_MS = 15 * 60_000;
 export const MAX_ACCESS_MS = 366 * 86_400_000;
 const LOST = "The integration that gave this access was removed from Haley, so a technician has to take it away in the admin center.";
+/** A removal within this long of the end date is on time. */
+const LATE_MS = 10 * 60_000;
 const RETRY_MS = 3_600_000;
 /** About a day of hourly tries, then a person takes over. */
 export const MAX_REMOVAL_TRIES = 24;
@@ -65,14 +67,14 @@ export class AccessGrants {
       throw new Error("It has already ended, or is being removed right now.");
     }
     try {
-      await this.takeAway(grant, who);
+      await this.takeAway(grant, who, dueAt);
     } catch (err) {
       this.store.releaseAccessGrant(grant);
       throw err;
     }
   }
 
-  private async takeAway(grant: AccessGrant, who: string): Promise<void> {
+  private async takeAway(grant: AccessGrant, who: string, dueAt: string | null): Promise<void> {
     const timed = this.tools(grant).get(grant.tool)?.timed;
     if (!timed) throw new Error(this.store.getIntegration(grant.integration_id) ? "The integration isn't working." : LOST);
     let gone = false;
@@ -85,7 +87,9 @@ export class AccessGrants {
     }
     this.store.endAccessGrant(grant.id, who, gone ? "already_gone" : "removed", true);
     this.store.audit({ orgId: grant.org_id, actor: who, action: "access.removed", target: grant.id, detail: { account: grant.account, resource: grant.resource, gone } });
-    const text = gone ? `${grant.account} was no longer in "${grant.resource}" when their access ended.` : `Removed ${grant.account} from "${grant.resource}"${who === "haley" ? ": their access ended as planned" : ""}.`;
+    const late = dueAt !== null && Date.parse(dueAt) - Date.parse(grant.ends_at) > LATE_MS;
+    const planned = late ? `. That was late: it should have ended ${endDateText(grant.ends_at)}` : ": their access ended as planned";
+    const text = gone ? `${grant.account} was no longer in "${grant.resource}" when their access ended.` : `Removed ${grant.account} from "${grant.resource}"${who === "haley" ? planned : ""}.`;
     if (grant.ticket_id) this.store.addTicketEvent(grant.ticket_id, "action", who, text, { accessGrant: grant.id });
   }
 

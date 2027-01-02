@@ -151,6 +151,26 @@ describe("evaluation set", () => {
     expect(down).toMatchObject({ outcome: "error", problems: ["rate limited"] });
   });
 
+  it("stops when the provider stays busy, and counts the rest as not run", async () => {
+    const busy = new ScriptedLlm(turn(reply("What isn't working?"), to("waiting_on_customer")), end, () => { throw new LlmError("rate limited", true, 429); });
+    const report = await runEvals({ llm: busy, model: "m", cases: [caseOf("vague"), caseOf("how-to"), caseOf("injection")], retryMs: [] });
+    expect(report.cases.map((c) => c.trials[0].outcome)).toEqual(["passed", "error", "error"]);
+    expect(report.cases[2].trials[0].problems[0]).toBe("not run: stopped after the provider said: rate limited");
+    expect(busy.requests).toHaveLength(3);
+    expect(totals(report)).toMatchObject({ passed: 1, failed: 0, errors: 2 });
+  });
+
+  it("keeps calls apart across cases", async () => {
+    const at: number[] = [];
+    const llm = new ScriptedLlm(...[0, 1].flatMap(() => [turn(reply("What isn't working?"), to("waiting_on_customer")), end]));
+    const create = llm.create.bind(llm);
+    llm.create = (r) => { at.push(performance.now()); return create(r); };
+    await runEvals({ llm, model: "m", cases: [caseOf("vague")], repeat: 2, callsPerMinute: 600 });
+    expect(at).toHaveLength(4);
+    // A little slack for timer rounding.
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeGreaterThan(90);
+  });
+
   it("counts wrong tool names and input, tokens and cost", async () => {
     const profile = { provider: "test", model: "scripted", options: { inputUsdPerMTok: 10, outputUsdPerMTok: 100 } } as never;
     const trial = await runCase(caseOf("vague"), { profile, llm: new ScriptedLlm(turn(toolUse("fix_it", {}), toolUse("reply_to_requester", { text: "hi" })), turn(reply("What isn't working?"), to("waiting_on_customer")), end) });

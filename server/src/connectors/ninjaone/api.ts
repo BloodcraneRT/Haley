@@ -55,6 +55,24 @@ export interface NinjaDevice {
   [key: string]: unknown;
 }
 
+/** An active alert. It names its device, not the organization. */
+export interface NinjaAlert {
+  uid?: string;
+  deviceId?: number;
+  createTime?: number;
+  subject?: string;
+  message?: string;
+  severity?: string;
+  priority?: string;
+  conditionName?: string;
+  sourceType?: string;
+  sourceName?: string;
+  /** The monitoring condition that raised it. */
+  sourceConfigUid?: string;
+  /** Set when NinjaOne opened a PSA ticket for it. */
+  psaTicketId?: number;
+}
+
 export class NinjaOneApi {
   private token: { value: string; expires: number } | null = null;
 
@@ -129,6 +147,11 @@ export class NinjaOneApi {
     }
     // The path already scopes to the organization; checking again costs nothing.
     return all.filter((d) => d.organizationId === orgId);
+  }
+
+  /** GET /v2/alerts. Callers must still check each alert's device, because the filter's syntax isn't confirmed. */
+  async alerts(orgId: number): Promise<NinjaAlert[]> {
+    return (await this.request<NinjaAlert[]>("GET", "/v2/alerts", { df: `org = ${orgId}` })) ?? [];
   }
 
   /** GET /v2/organization/{id}/end-users */

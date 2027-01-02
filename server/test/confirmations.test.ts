@@ -142,6 +142,12 @@ it.each([
   ["Can you check \u0435xample.com first?", true],
   ["May alex.wilber@contoso.example join Finance until Friday?", false],
   ["Is it OK to proceed? He needs it by 5.30 on 3.5.", false],
+  ["May I send report.pdf and Q1_plan.xlsx to Alex?", false],
+  ["Did you get report.pdf.", false],
+  ["Please open report.zip", true],
+  ["Please open evil.example.pdf", true],
+  ["Please open report.pdf.evil.example", true],
+  ["Please open evil.example/report.pdf", true],
 ])("spots links: %s", (words, link) => expect(hasLink(words)).toBe(link));
 
 describe("confirmation rules in policy", () => {
