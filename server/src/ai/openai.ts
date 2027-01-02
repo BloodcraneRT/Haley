@@ -24,6 +24,17 @@ export interface OpenAICompatibleOptions {
 
 type Json = Record<string, any>;
 
+/** Extra data a server attached to its own turn, sent back unchanged. Gemini signs its reasoning this way. */
+interface Extras {
+  message?: unknown;
+  /** By tool call id. */
+  calls: Record<string, unknown>;
+}
+
+/** What Google documents for a call that Gemini didn't make itself, such as one by another model in the fallback chain. */
+const NO_SIGNATURE = { google: { thought_signature: "skip_thought_signature_validator" } };
+const signature = (extra: unknown) => (extra as { google?: { thought_signature?: unknown } } | undefined)?.google?.thought_signature;
+
 const FINISH: Record<string, StopReason> = {
   stop: "end_turn",
   tool_calls: "tool_use",
@@ -32,18 +43,32 @@ const FINISH: Record<string, StopReason> = {
   content_filter: "refusal",
 };
 
-/** Converts neutral messages to chat-completions messages (tool results become role "tool" messages). */
-export function toOpenAIMessages(system: string, messages: ChatMessage[]): Json[] {
+/**
+ * Converts neutral messages to chat-completions messages (tool results become role "tool" messages). `to` is the model
+ * they're for: it gets back what it attached to its own turns, and no other model does.
+ */
+export function toOpenAIMessages(system: string, messages: ChatMessage[], to?: { provider: string; model: string }): Json[] {
+  // From version 3 on, Gemini refuses a turn whose first tool call has no signature.
+  const signed = to?.provider === "google_gemini" && !/gemini-[12]\b/.test(to.model);
   const out: Json[] = [{ role: "system", content: system }];
   for (const message of messages) {
     if (message.role === "assistant") {
       const text = message.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("\n");
       const calls = message.parts.filter((p) => p.type === "tool_call") as Array<Extract<Part, { type: "tool_call" }>>;
+      const own = to && message.native?.provider === to.provider && message.native.model === to.model ? (message.native.content as Extras) : null;
+      const extraOf = (id: string, first: boolean) => {
+        const extra = own?.calls[id];
+        return signed && first && !signature(extra) ? { ...(extra as object | undefined), ...NO_SIGNATURE } : extra;
+      };
       out.push({
         role: "assistant",
         content: text || null,
+        ...(own?.message ? { extra_content: own.message } : {}),
         ...(calls.length
-          ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } })) }
+          ? { tool_calls: calls.map((c, i) => {
+              const extra = extraOf(c.id, i === 0);
+              return { id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) }, ...(extra ? { extra_content: extra } : {}) };
+            }) }
           : {}),
       });
       continue;
@@ -97,7 +122,7 @@ export class OpenAICompatibleLlm implements LlmClient {
     const o = this.options;
     const body: Json = {
       model: o.model,
-      messages: toOpenAIMessages(system, this.options.vision ? messages : withoutImages(messages)),
+      messages: toOpenAIMessages(system, this.options.vision ? messages : withoutImages(messages), o),
       tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
       tool_choice: "auto",
       [o.tokenParam ?? "max_tokens"]: o.maxTokens ?? 8192,
@@ -123,7 +148,9 @@ export class OpenAICompatibleLlm implements LlmClient {
     } catch (err) {
       throw new LlmError(`${this.label}: could not reach ${new URL(o.endpoint).host} (${err instanceof Error ? err.message : String(err)}).`, true);
     }
-    const data = (await res.json().catch(() => ({}))) as Json;
+    const answer = (await res.json().catch(() => ({}))) as Json;
+    // Gemini wraps its errors in a list.
+    const data: Json = Array.isArray(answer) ? (answer[0] ?? {}) : answer;
     if (!res.ok) {
       const detail = data?.error?.message ?? data?.message ?? res.statusText;
       const auth = res.status === 401 || res.status === 403;
@@ -139,10 +166,13 @@ export class OpenAICompatibleLlm implements LlmClient {
     const message = choice.message ?? {};
     const parts: Part[] = [];
     if (typeof message.content === "string" && message.content.trim()) parts.push({ type: "text", text: message.content });
+    const extras: Extras = { ...(message.extra_content ? { message: message.extra_content } : {}), calls: {} };
     for (const call of message.tool_calls ?? []) {
+      const id = call.id || `call_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      if (call.extra_content) extras.calls[id] = call.extra_content;
       parts.push({
         type: "tool_call",
-        id: call.id || `call_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+        id,
         name: call.function?.name ?? "",
         input: parseArguments(call.function?.arguments),
       });
@@ -154,6 +184,7 @@ export class OpenAICompatibleLlm implements LlmClient {
       stopReason: hasCalls ? "tool_use" : (FINISH[choice.finish_reason] ?? "end_turn"),
       model: data.model ?? o.model,
       provider: o.provider,
+      ...(extras.message || Object.keys(extras.calls).length ? { native: { provider: o.provider, model: o.model, content: extras } } : {}),
       usage: { inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 },
     };
   }

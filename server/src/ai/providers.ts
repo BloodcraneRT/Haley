@@ -64,7 +64,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     license: "closed",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     needsKey: true,
-    exampleModels: ["gemini-2.5-pro", "gemini-2.5-flash"],
+    exampleModels: ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
     notes: "Uses Gemini's OpenAI-compatible endpoint.",
   },
   {

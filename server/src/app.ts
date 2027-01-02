@@ -10,7 +10,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { PROVIDER_PRESETS, presetFor } from "./ai/providers.js";
 import { ModelRegistry } from "./ai/registry.js";
-import type { ChatMessage, LlmClient } from "./ai/types.js";
+import { toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest } from "./ai/types.js";
 import { SECRET_LIKE } from "./agent/builtinTools.js";
 import { AgentService, ApproverNotAllowedError, RunConflictError } from "./agent/runner.js";
 import { TASK_TEMPLATES, templateAvailability } from "./agent/templates.js";
@@ -1207,7 +1207,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (!profile) throw notFound("Model");
     const started = Date.now();
     try {
-      const response = await models.clientForProfile(profile, false).create({
+      const client = models.clientForProfile(profile, false);
+      const request: LlmRequest = {
         system: "You are a connectivity check. Call the tool exactly once.",
         messages: [{ role: "user", parts: [{ type: "text", text: "Call the ping tool with message set to \"pong\"." }] }],
         tools: [
@@ -1217,14 +1218,31 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
             inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
           },
         ],
-      });
-      const call = response.parts.find((p) => p.type === "tool_call");
+      };
+      const response = await client.create(request);
+      const calls = toolCallsOf(response.parts);
+      const call = calls[0];
+      if (call) {
+        // Every ticket goes on after a tool's result, and some servers only refuse that second request.
+        await client
+          .create({
+            ...request,
+            messages: [
+              ...request.messages,
+              { role: "assistant", parts: response.parts, ...(response.native ? { native: response.native } : {}) },
+              { role: "user", parts: calls.map((c) => ({ type: "tool_result" as const, toolCallId: c.id, content: "pong", isError: false })) },
+            ],
+          })
+          .catch((err) => {
+            throw new Error(`Called a tool, but failed when it got the result, so Haley can't work tickets with it. ${err instanceof Error ? err.message : String(err)}`);
+          });
+      }
       return {
         ok: true,
         toolCalling: Boolean(call),
         latencyMs: Date.now() - started,
         servedBy: `${response.provider}/${response.model}`,
-        detail: call ? "Responded and called a tool: ready for Haley." : "Responded but did not call the tool. Haley needs a model with tool calling.",
+        detail: call ? "Called a tool and went on with its result: ready for Haley." : "Responded but did not call the tool. Haley needs a model with tool calling.",
       };
     } catch (err) {
       return { ok: false, toolCalling: false, latencyMs: Date.now() - started, servedBy: null, detail: err instanceof Error ? err.message : String(err) };

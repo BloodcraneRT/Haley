@@ -18,7 +18,10 @@ export type Part =
 export interface NativeContent {
   provider: string;
   model: string;
-  /** The assistant turn exactly as the provider returned it (e.g. Claude's thinking blocks), replayed only to the same model. */
+  /**
+   * What the provider needs back with this turn, replayed only to the same model: Claude's whole turn with its thinking
+   * blocks, or what an OpenAI-compatible server attached to it (Gemini's thought signatures).
+   */
   content: unknown;
 }
 
