@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/builtinTools.js";
+import { qaChecks } from "../src/qa.js";
 import { makeApp } from "./helpers.js";
 
 describe("requester confirmation evidence", () => {
@@ -30,6 +31,17 @@ describe("requester confirmation evidence", () => {
       store.addTicketEvent(ticket.id, "comment", "Megan", "yes that worked, thanks", { fromRequester: true });
       store.addTicketEvent(ticket.id, "comment", "Megan", "Actually it stopped again.", { fromRequester: true });
       await expect(call("yes that worked, thanks")).rejects.toThrow(/latest.*reply|evidence/i);
+    } finally { await app.close(); }
+  });
+
+  it("doesn't take an automatic reply for the requester's words", async () => {
+    const { app, store, ticket, call } = await setup();
+    try {
+      store.setTicketStatus(ticket.id, "resolved", "haley");
+      store.addTicketEvent(ticket.id, "reply", "haley", "It's fixed.");
+      store.addTicketEvent(ticket.id, "comment", "Megan", "Thanks, I'm away. All good things take time.", { channel: "email", fromRequester: true, automatic: true });
+      await expect(call("all good")).rejects.toThrow(/hasn't replied/);
+      expect(qaChecks(store.getTicket(ticket.id)!, store.listTicketEvents(ticket.id)).map((i) => i.code)).not.toContain("no_reply");
     } finally { await app.close(); }
   });
 

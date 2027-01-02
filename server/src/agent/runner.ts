@@ -74,6 +74,8 @@ const COLLECT_MS = 60_000;
 export const WAITING = "Not done yet: waiting for a technician.";
 const ANYTHING_ELSE = `${WAITING} They haven't been asked yet, so they can decide everything at once. If this request needs other changes, call them all now, in one response, in the order they should run. That includes ones that only need this one done first, such as a group for an account it creates, as long as you can already fill them in. Don't repeat this call, and don't propose anything the request doesn't need. If there's nothing else, answer "Nothing else". Don't write to anyone or say it's done: you'll get the result once it's decided.`;
 
+/** How often a run is asked what else needs approval: again before a second visit, which is when a third can still be avoided. */
+const MAX_ASKS = 2;
 const ASK_AGAIN = `That didn't name any change. If this request needs others, call them now, all in one response. Otherwise answer "Nothing else". This is the last time you're asked before a technician decides.`;
 
 /**
@@ -722,6 +724,11 @@ export class AgentService {
         pending.results[call.id] = { content: `Invalid input: ${badDate}`, is_error: true };
         continue;
       }
+      const pointless = await tool.pointless?.(parsed.data).catch(() => null);
+      if (pointless) {
+        pending.results[call.id] = { content: `Not run: ${pointless}`, is_error: true };
+        continue;
+      }
       const decision = await this.policyFor(run, tool, parsed.data, tools);
       const description = tool.describe?.(parsed.data) ?? tool.name;
 
@@ -790,7 +797,7 @@ export class AgentService {
     const first = awaiting[0];
     const ask = this.config.groupApprovals && !joining && awaiting.length === 1 && (first.risk === "write" || first.risk === "destructive")
       && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations
-      && !messages.some((m) => m.parts.some((p) => p.type === "tool_result" && p.content.startsWith(WAITING)));
+      && messages.flatMap((m) => m.parts).filter((p) => p.type === "tool_result" && p.content.startsWith(WAITING)).length < MAX_ASKS;
     // She looked something up, or tried to write to someone, instead of naming changes. What she read may be what she needed.
     const again = Boolean(joining) && !joining!.again && !calls.some((c) => ["write", "destructive"].includes(tools.get(c.name)?.risk ?? "")) && !first
       && this.store.getRun(run.id)!.iterations + 1 < this.config.maxAgentIterations;

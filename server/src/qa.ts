@@ -4,8 +4,8 @@ import { HALEY_TIME_MARK, type PsaAdapter, type PsaConnection } from "./psa/type
 import type { Store } from "./store.js";
 import type { FixCheck, Ticket, TicketEvent } from "./types.js";
 
-/** A message from the requester (or someone else on their side) that arrived on a channel or from the PSA. */
-export const isCustomerMessage = (e: TicketEvent) => e.kind === "comment" && Boolean(e.meta.channel) && !e.meta.fromTechnician;
+/** A message a person on the customer's side wrote, on a channel or in the PSA. Automatic replies don't count. */
+export const isCustomerMessage = (e: TicketEvent) => e.kind === "comment" && Boolean(e.meta.channel) && !e.meta.fromTechnician && !e.meta.automatic;
 /** A note a technician wrote: in the dashboard (no channel) or in the PSA. */
 export const isTechnicianNote = (e: TicketEvent) => e.kind === "comment" && (!e.meta.channel || Boolean(e.meta.fromTechnician)) && !e.meta.technicianFiles;
 /** A reply someone wrote to the requester; automatic acknowledgements and notices don't count. */

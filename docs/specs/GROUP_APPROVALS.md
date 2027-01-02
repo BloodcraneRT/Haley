@@ -15,7 +15,7 @@ When a ticket needs three changes, Haley is told to propose them together. Some 
 
 ## Rules
 
-- **Once per run,** and only when she proposed a single change. Showing a BitLocker key counts as a change here; reading inbox rules doesn't. It costs one more model turn, or two, a few seconds before approvers hear about it.
+- **At most twice in a run,** and only when she proposed a single change. The second time is before a second visit, for what only came up after the first. Showing a BitLocker key counts as a change here; reading inbox rules doesn't. It costs one more model turn, or two, a few seconds before approvers hear about it.
 - During that turn her own tools, such as replying, resolving, asking an approver and booking follow-ups, are refused. Nothing has been approved yet, so she could only get it wrong.
 - Each change still has its own policy check, approver rules and audit entry. Policy is checked again before anything runs.
 - Nothing can be decided while she's answering. The change shows as "Checking what else is needed", isn't on the approvals page yet and doesn't wake anyone. Each answer gets one try of at most a minute.

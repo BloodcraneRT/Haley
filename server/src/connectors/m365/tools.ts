@@ -562,6 +562,10 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       resolveTargets: accountOf,
       rail: "self_only",
       describe: (i) => `Issue a Temporary Access Pass for ${i.user}`,
+      pointless: async ({ user }) => {
+        const u = await api.getUser(user);
+        return u.accountEnabled ? null : `Sign-in is blocked for ${u.userPrincipalName}, so a pass can't be used. If it was blocked because someone else may have got in, leave it blocked and hand over to a technician, who decides when it's safe. Otherwise it has to be unblocked first.`;
+      },
       run: async ({ user, lifetimeMinutes, usableOnce }) => {
         const u = await api.getUser(user);
         const tap = await api.issueTemporaryAccessPass(u.id, lifetimeMinutes, usableOnce);

@@ -30,7 +30,7 @@ it("asks once what else is needed, and technicians get it all together", async (
   const h = await setup(
     turn(toolUse("one", {})),
     turn(text("Also this."), toolUse("two", {}), toolUse("one", {}), toolUse("look", {}), toolUse("update_ticket", { status: "resolved" })),
-    turn(toolUse("three", {})),
+    turn(toolUse("three", {})), turn(text("Nothing else")),
   );
   const run = h.agent.startTicketRun(h.ticket.id, "Dana");
   await h.agent.settled(run.id);
@@ -46,8 +46,12 @@ it("asks once what else is needed, and technicians get it all together", async (
   expect(JSON.stringify(results)).toMatch(/already waits for a technician.*did.*haven't been decided yet/);
   expect(JSON.stringify(h.llm.requests[2].messages.at(-1))).toContain("What became of the changes you proposed first");
   expect(h.store.listActions({ runId: run.id }).filter((x) => x.tool === "one")).toHaveLength(1);
-  // A later change in the same run goes straight to them.
-  expect([h.asked.at(-1), h.llm.requests.length]).toEqual([["three"], 3]);
+  // Before a second visit she's asked once more, and after that they get her changes straight away.
+  expect([h.asked.at(-1), h.llm.requests.length]).toEqual([["three"], 4]);
+  h.llm.push(turn(toolUse("one", { n: 2 })));
+  await h.agent.decideAction(h.waiting()[0].id, true, "Dana");
+  await h.agent.settled(run.id);
+  expect([h.asked.at(-1), h.llm.requests.length]).toEqual([["one"], 5]);
   await h.app.close();
 });
 

@@ -44,7 +44,7 @@
 
 **What's left for a person.** `tickets.untold_since` is set when a reply couldn't be sent, and `actions.handed_over_at` when credentials reached their owner. `GET /api/handovers` lists what's open (`routes/handovers.ts`), and `update_ticket` refuses `resolved` and `waiting_on_customer` while something is.
 
-**Related changes.** Changes waiting on the same run show as one card in the dashboard (`web/src/components/ApprovalGroup.tsx`). "Approve all" still sends one decision per change, so approver rules and the audit log work as before. When Haley proposes a single change, the server asks her once what else the request needs before it tells anyone (`docs/specs/GROUP_APPROVALS.md`, `HALEY_GROUP_APPROVALS`).
+**Related changes.** Changes waiting on the same run show as one card in the dashboard (`web/src/components/ApprovalGroup.tsx`). "Approve all" still sends one decision per change, so approver rules and the audit log work as before. When Haley proposes a single change, the server asks her what else the request needs, at most twice in a run, before it tells anyone (`docs/specs/GROUP_APPROVALS.md`, `HALEY_GROUP_APPROVALS`).
 
 ### Any model: `server/src/ai/`
 
