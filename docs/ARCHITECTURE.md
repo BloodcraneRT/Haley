@@ -58,12 +58,13 @@ The runner stores conversations in a **provider-neutral format**: text, tool cal
   - server-side refusal fallbacks.
 
   Claude's own turns, thinking blocks included, are replayed untouched when the run continues on the same model.
-- **`ai/openai.ts`, any OpenAI-compatible `/chat/completions` endpoint with function calling.** It handles tool calls without ids, non-JSON arguments and misreported finish reasons.
+- **`ai/openai.ts`, any OpenAI-compatible `/chat/completions` endpoint with function calling.** It handles tool calls without ids, non-JSON arguments and misreported finish reasons. What a server attaches to its own turns (`extra_content`) goes back to the same model unchanged. Gemini needs this from version 3 on: it refuses a tool call that comes back without its thought signature. Calls made by another model get the placeholder that Google documents.
 - **Model profiles** (`model_profiles` table, `ai/registry.ts`) hold the provider, model, base URL, an encrypted API key, options and a fallback profile.
   - There is one workspace default, and a client can override it (`settings.modelProfileId`).
   - `FallbackLlm` walks the fallback chain on errors. If the provider was busy or unreachable, the runner then asks again after 5, 20 and 60 seconds.
   - Because the conversation is neutral, a run can continue on a different model: after a fallback, a default change, or a pause for approval.
   - Runs record which provider/model served them.
+  - **Test** on the AI models page asks for a tool call and then sends its result back, since some servers only refuse the second request.
   - `POST /api/models/:id/test` checks that a model can call tools, since Haley can't work with one that can't.
 
 On first start, a Claude profile is created from `HALEY_MODEL`, `HALEY_EFFORT` and `HALEY_FALLBACKS`, using the server's environment credentials.

@@ -85,6 +85,87 @@ describe("OpenAI-compatible adapter", () => {
   });
 });
 
+describe("Gemini", () => {
+  const PATH = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  const SKIP = "skip_thought_signature_validator";
+  type Sent = { messages: Array<{ role: string; extra_content?: unknown; tool_calls?: Array<{ id: string; extra_content?: { google?: { thought_signature?: string } } }> }> };
+  const signatures = (sent: Sent) => sent.messages.filter((m) => m.tool_calls).map((m) => m.tool_calls!.map((c) => c.extra_content?.google?.thought_signature ?? null));
+  const signedCall = (id: string, name: string, args: unknown, sig: string) => ({ ...call(id, name, args), extra_content: { google: { thought_signature: sig } } });
+
+  /** Refuses what Google documents it refuses: a step since the last user text whose first call has no signature. */
+  function gemini(script: Array<Record<string, unknown>>) {
+    const queue = [...script];
+    return fakeFetch([[/generativelanguage/, (c) => {
+      const sent = c.json() as Sent;
+      const turn = sent.messages.slice(sent.messages.findLastIndex((m) => m.role === "user") + 1);
+      if (signatures({ messages: turn }).some(([first]) => !first)) return Response.json([{ error: { code: 400, message: "Function call is missing a thought_signature in functionCall parts." } }], { status: 400 });
+      const next = queue.shift()!;
+      return { choices: [{ message: { role: "assistant", ...next }, finish_reason: "stop" }] };
+    }]]);
+  }
+  const ask: ChatMessage = { role: "user", parts: [{ type: "text", text: "hi" }] };
+  const result = (...ids: string[]): ChatMessage => ({ role: "user", parts: ids.map((id) => ({ type: "tool_result", toolCallId: id, content: "ok", isError: false })) });
+  const client = (server: ReturnType<typeof fakeFetch>, model = "gemini-3.5-flash-lite") => new OpenAICompatibleLlm({ provider: "google_gemini", model, endpoint: PATH }, server.impl);
+
+  it("gets its own signatures back unchanged, over several steps and with parallel calls", async () => {
+    const server = gemini([
+      { content: null, tool_calls: [signedCall("a", "x", {}, "sig-a"), call("b", "y", {})] },
+      { content: null, tool_calls: [signedCall("c", "x", {}, "sig-c")], extra_content: { google: { thought_signature: "sig-m" } } },
+      { content: "Done." },
+    ]);
+    const llm = client(server);
+    const messages = [ask];
+    for (const ids of [["a", "b"], ["c"]]) {
+      const res = await llm.create({ system: "s", messages, tools: [] });
+      // Runs are stored as JSON between steps.
+      messages.push(JSON.parse(JSON.stringify({ role: "assistant", parts: res.parts, native: res.native })), result(...ids));
+    }
+    expect((await llm.create({ system: "s", messages, tools: [] })).parts).toEqual([{ type: "text", text: "Done." }]);
+    const last = server.calls.at(-1)!.json() as Sent;
+    expect(signatures(last)).toEqual([["sig-a", null], ["sig-c"]]);
+    expect(last.messages.filter((m) => m.extra_content).map((m) => m.extra_content)).toEqual([{ google: { thought_signature: "sig-m" } }]);
+  });
+
+  it("marks calls made by another model, and sends nobody else its signatures", async () => {
+    const turn = (provider: string, model: string): ChatMessage => ({
+      role: "assistant", parts: [{ type: "tool_call", id: "a", name: "x", input: {} }, { type: "tool_call", id: "b", name: "x", input: {} }],
+      native: { provider, model, content: provider === "anthropic" ? [] : { calls: { a: { google: { thought_signature: "theirs" } } } } },
+    });
+    const to = (provider: string, model: string, from: ChatMessage) => signatures({ messages: toOpenAIMessages("s", [ask, from, result("a", "b")], { provider, model }) as Sent["messages"] });
+    expect(to("google_gemini", "gemini-3.8-flash", turn("anthropic", "m"))).toEqual([[SKIP, null]]);
+    expect(to("google_gemini", "gemini-3.8-flash", turn("google_gemini", "gemini-3.5-flash-lite"))).toEqual([[SKIP, null]]);
+    expect(to("google_gemini", "gemini-2.5-flash", turn("anthropic", "m"))).toEqual([[null, null]]);
+    expect(to("openrouter", "m", turn("google_gemini", "gemini-3.8-flash"))).toEqual([[null, null]]);
+  });
+
+  it("works a ticket through an approval, and the connection test catches a model that can't go on", async () => {
+    const server = gemini([
+      { content: "Resetting.", tool_calls: [signedCall("r", "m365_reset_password", { user: "isaiah.langer@contoso.example" }, "sig-r")] },
+      { content: "Reset done." },
+      { content: null, tool_calls: [signedCall("p", "ping", { message: "pong" }, "sig-p")] },
+      { content: "ok" },
+    ]);
+    const unsigned = openAiServer([{ content: null, tool_calls: [call("p", "ping", { message: "pong" })] }, 400], "other.example");
+    const { app, store, agent } = await makeApp(null, {}, (async (url: string | URL, init?: RequestInit) => (String(url).includes("other.example") ? unsigned : server).impl(url, init)) as typeof fetch);
+    await app.inject({ method: "POST", url: "/api/demo" });
+    const g = (await app.inject({ method: "POST", url: "/api/models", payload: { name: "G", provider: "google_gemini", model: "gemini-3.5-flash-lite", apiKey: "k", isDefault: true } })).json();
+    const run = agent.startTicketRun(store.listTickets().find((t) => t.title.startsWith("Isaiah"))!.id, "tech");
+    await agent.settled(run.id);
+    await agent.decideAction(store.listActions({ status: "pending_approval" })[0].id, true, "Jordan");
+    await agent.settled(run.id);
+    expect(store.getRun(run.id)).toMatchObject({ status: "completed", summary: "Reset done." });
+    expect((await app.inject({ method: "POST", url: `/api/models/${g.id}/test` })).json()).toMatchObject({ ok: true, toolCalling: true });
+    const o = (await app.inject({ method: "POST", url: "/api/models", payload: { name: "O", provider: "openai_compatible", baseUrl: "https://other.example/v1", model: "m" } })).json();
+    const failed = (await app.inject({ method: "POST", url: `/api/models/${o.id}/test` })).json();
+    expect(failed).toMatchObject({ ok: false, detail: expect.stringMatching(/failed when it got the result.*status 400/) });
+  });
+
+  it("shows Google's own error, which comes in a list", async () => {
+    const refusing = fakeFetch([[/./, () => Response.json([{ error: { message: "Quota exceeded" } }], { status: 429 })]]);
+    await expect(client(refusing).create({ system: "s", messages: [ask], tools: [] })).rejects.toThrow("error 429: Quota exceeded");
+  });
+});
+
 describe("Anthropic adapter", () => {
   function fakeAnthropic(capture: unknown[]) {
     return {
