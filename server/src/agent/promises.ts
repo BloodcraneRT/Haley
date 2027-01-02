@@ -99,7 +99,7 @@ export function saysReplied(text: string, requesterName: string): boolean {
   const named = `(?<![\\p{L}\\p{N}])(?:(?:the )?(?:requester|user|customer)${names.map((n) => `|${n}`).join("")})(?![\\p{L}\\p{N}])`;
   // "Her" is also in "her manager".
   const who = `(?:${named}(?!'s)|(?:them|him)(?!\\p{L})|her(?=\\s*(?:[.,;:!)]|$)| (?:that|the|how|it|about|what|when|to|with|he|she|his)\\b))`;
-  const did = "(?:^[^\\p{L}\\p{N}]*|[;:(\u2013\u2014]\\s*|\\b(?:and|then|i|i've|i have) )(?:already |also |now )?";
+  const did = "(?:^[^\\p{L}\\p{N}]*|[;:(\u2013\u2014][^\\p{L}\\p{N}]*|\\b(?:and|then|haley|i|i've|i have) )(?:already |also |now )?";
   const answer = "(?:reply|response|answer|message|email|update)";
   const pattern = [
     `${did}(?:replied|responded|written|wrote)(?: back)? to (?:${who}|${named})`,
@@ -131,8 +131,38 @@ export const unsentReplyNote = (owed: string) =>
     owed.includes("turned your reply down") ? "A technician turned your reply down, so don't send it again, and don't say it was sent." : "Call reply_to_requester now. If there's nothing to tell them, don't say that you did."
   } Then write your full summary for the technicians again.`;
 
+const SECRET = String.raw`\b(?:password|passcode|access pass|sign-in details|credentials?)\b(?! (?:reset|change|policy)\b)`;
+const GIVEN = "(?:emailed|sent|delivered|given|shared|provided|passed on)";
+const SECRET_GIVEN = new RegExp(
+  [
+    String.raw`${SECRET}[^.;\n]{0,60}?\b(?:was|were|has been|have been) (?:\w+ly |already |also )*${GIVEN}\b`,
+    String.raw`\b(?:emailed|sent|delivered|gave|shared|provided) (?:\S+ ){0,2}?(?:the|a|his|her|their) (?:new |temporary )*${SECRET}`,
+  ].join("|"),
+);
+/** Whether a summary says that someone got a password or pass. */
+export const saysSecretGiven = (text: string) => claims(text, SECRET_GIVEN);
+
+/** For the technicians, under a summary that says credentials were passed on while nobody has them yet. */
+export function heldSecretNote(store: Store, ticketId: string, summary: string): string | null {
+  const unseen = store.listUndeliveredSecrets(ticketId);
+  if (!unseen.length || !saysSecretGiven(summary)) return null;
+  const events = store.listTicketEvents(ticketId);
+  // The link exists before its email goes out, so the email has to have gone too.
+  const linked = (id: string) => store.hasOpenSecretLink(id) && events.some((e) => e.meta.actionId === id && (e.meta.delivery as { delivered?: boolean } | undefined)?.delivered === true);
+  const names = (list: typeof unseen) => `"${list.map((a) => a.description).join('", "')}"`;
+  const [sent, held] = [unseen.filter((a) => linked(a.id)), unseen.filter((a) => !linked(a.id))];
+  return [
+    held.length ? `**Haley's server:** the credentials from ${names(held)} haven't reached their owner yet, so a technician still has to pass them on.` : "",
+    sent.length ? `**Haley's server:** a one-time link with the credentials from ${names(sent)} was sent, and hadn't been opened when this was written. A technician only has to pass them on if it expires unopened.` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** A reply written while changes wait for a technician, before anyone knows what happens to them. */
+export const REPLY_TOO_EARLY = "Not sent: the requester hasn't seen this, because the changes you proposed haven't been decided yet. Send a reply once you have their results.";
+export const REPLY_STILL_UNSENT = "The reply you wrote before this decision was never sent, so the requester hasn't seen it. Send one now that fits these results.";
+
 /** For the technicians, under a summary that still says so. */
-export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record for this ticket, apart from any automatic message.";
+export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record since they last wrote, apart from any automatic message.";
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);
 

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { heldSecretNote } from "../src/agent/promises.js";
 import { createHash, createHmac } from "node:crypto";
 import { DuoVerifier, signDuo } from "../src/connectors/verification/duo.js";
 import { OktaVerifier } from "../src/connectors/verification/okta.js";
@@ -41,7 +42,7 @@ describe("step-up verification", () => {
         return { content: [toolUse("confirm_verification_code", { code: issuedCode })] };
       },
       turn(toolUse("m365_reset_password", { user: "lynne.robbins@contoso.example" })),
-      turn(text("Reset done; the password went to you by one-time link.")),
+      turn(text("I sent Lynne the new password by a one-time link.")),
     );
     const { store, agent, sent, email, app } = await setup(llm);
 
@@ -72,9 +73,17 @@ describe("step-up verification", () => {
     expect(page.body).not.toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
     // Sent isn't received: it may expire unopened.
     expect(store.listUndeliveredSecrets(ticket.id).map((a) => a.id)).toEqual([reset.id]);
+    // The summary is true, so technicians aren't told to pass the password on as well, unless the link runs out.
+    const claim = "I sent Lynne the new password by a one-time link.";
+    expect(store.getRun(reply.runId)!.summary).toMatch(/hadn't been opened when this was written/);
+    expect(store.getRun(reply.runId)!.summary).not.toContain("still has to pass them on");
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 24 * 3_600_000);
+    expect(heldSecretNote(store, ticket.id, claim)).toMatch(/still has to pass them on\.$/);
+    later.mockRestore();
     const revealed = await app.inject({ method: "POST", url: `/s/${token}/reveal` });
     expect(revealed.json().items.map((i: { value: string }) => i.value)).toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
     expect(store.listUndeliveredSecrets(ticket.id)).toEqual([]);
+    expect(heldSecretNote(store, ticket.id, claim)).toBeNull();
     expect((await app.inject({ method: "POST", url: `/s/${token}/reveal` })).statusCode).toBe(410);
     expect(store.listAudit().map((a) => a.action)).toEqual(expect.arrayContaining(["verification.code_sent", "verification.approved", "secret.link_viewed"]));
   });

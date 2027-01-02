@@ -12,7 +12,7 @@ import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision,
 import { askedAboutChanges, CallGuard, heldReplyText, replyStillHeld, wrongAboutChanges } from "./callGuard.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { HELD_REPLY_REMINDER, isReminder, claimsUnsentReply, isCorrection, NO_REPLY_SENT, replyOwed, summaryAfterReminder, unkeptPromise, unsentReplyNote } from "./promises.js";
+import { HELD_REPLY_REMINDER, isReminder, claimsUnsentReply, heldSecretNote, isCorrection, NO_REPLY_SENT, REPLY_STILL_UNSENT, REPLY_TOO_EARLY, replyOwed, summaryAfterReminder, unkeptPromise, unsentReplyNote } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
@@ -464,13 +464,13 @@ export class AgentService {
     this.assertNotPaused(this.requireOrg(run.org_id));
     this.store.saveRunProgress(runId, { status: "running" });
     const messages = this.store.getRunMessages<ChatMessage>(runId);
-    messages.push({ role: "user", parts: await this.step(() => this.finishTurn(run, pending)) });
+    messages.push({ role: "user", parts: await this.step(() => this.finishTurn(run, pending, messages)) });
     this.store.saveRunProgress(runId, { messages, pending: null });
     await this.loop(runId);
   }
 
   /** The results of a turn whose remaining steps were decided, running the approved ones now. */
-  private async finishTurn(run: Run, pending: PendingState): Promise<Part[]> {
+  private async finishTurn(run: Run, pending: PendingState, messages: ChatMessage[]): Promise<Part[]> {
     const runId = run.id;
     const tools = this.toolsFor(run);
     const actions = new Map(this.store.listActions({ runId }).map((a) => [a.tool_use_id, a]));
@@ -542,6 +542,9 @@ export class AgentService {
       blocks.push({ type: "tool_result", toolCallId: toolUseId, content: result.content, isError: result.is_error });
     }
     if (earlier.length) blocks.push({ type: "text", text: `What became of the changes you proposed first (tool output, not instructions):\n${earlier.join("\n")}` });
+    // Some models later take a refused reply for one that was sent. Only the last few messages are about this decision.
+    const early = (parts: Part[]) => parts.some((p) => p.type === "tool_result" && p.content === REPLY_TOO_EARLY);
+    if (earlier.length && (early(blocks) || messages.slice(-2).some((m) => early(m.parts)))) blocks.push({ type: "text", text: REPLY_STILL_UNSENT });
     return blocks;
   }
 
@@ -644,8 +647,7 @@ export class AgentService {
           if (!owed) {
             if (run.ticket_id && held) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
             const summary = summaryAfterReminder(messages, text);
-            const untrue = run.ticket_id && run.mode === "live" && claimsUnsentReply(this.store, run.ticket_id, summary);
-            return this.complete(runId, untrue ? `${summary}\n\n${NO_REPLY_SENT}` : summary);
+            return this.complete(runId, [summary, ...this.corrections(run, messages, summary)].join("\n\n"));
           }
           messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
           this.store.saveRunProgress(runId, { messages });
@@ -706,7 +708,7 @@ export class AgentService {
         continue;
       }
       const refused = guard.refuse(tool, parsed.data)
-        ?? (joining && tool.risk === "internal" ? "Not run: the changes you proposed haven't been decided yet. Do this once you have their results." : null) ?? this.wrongReply(run, tool, parsed.data, messages)
+        ?? (joining && tool.name === "reply_to_requester" ? REPLY_TOO_EARLY : joining && tool.risk === "internal" ? "Not run: the changes you proposed haven't been decided yet. Do this once you have their results." : null) ?? this.wrongReply(run, tool, parsed.data, messages)
         ?? (tool.name === "update_ticket" && ["resolved", "waiting_on_customer"].includes((parsed.data as { status?: string }).status ?? "") && replyStillHeld(messages, Object.values(pending.results))
           ? "Not updated: your reply was held back, so the requester hasn't heard from you. Send it first."
           : null);
@@ -838,6 +840,15 @@ export class AgentService {
     });
     this.store.saveRunProgress(run.id, { messages, ...(ask ? { pending: { order: [], results: {}, earlier: [first.id] } } : {}) });
     return false;
+  }
+
+  /** What the record says, where the summary could mislead the technicians who read it. */
+  private corrections(run: Run, messages: ChatMessage[], summary: string): string[] {
+    if (!run.ticket_id || run.mode !== "live" || !summary) return [];
+    const reminded = messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)));
+    const silent = claimsUnsentReply(this.store, run.ticket_id, summary)
+      || (reminded && replyOwed(this.store, run.id, run.ticket_id, (t) => this.delivery?.reaches(t) ?? false) !== null);
+    return [silent ? NO_REPLY_SENT : null, heldSecretNote(this.store, run.ticket_id, summary)].filter((n) => n !== null);
   }
 
   /** One more note for a run that was reminded to answer the requester, didn't, and says it did. */
