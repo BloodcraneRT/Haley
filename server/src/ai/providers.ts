@@ -196,8 +196,29 @@ export interface ModelProfile {
   created_at: string;
 }
 
+/** Some providers repeat the key in their error text, which ends up on runs, in tickets and in saved results. */
+function hideKeys(llm: LlmClient, secrets: string[]): LlmClient {
+  // A header can hold "Bearer <key>", so its last word counts too. Very short values would garble ordinary words.
+  const hidden = [...new Set(secrets.flatMap((s) => [s.trim(), s.trim().split(/\s+/).at(-1)!]))].filter((s) => s.length >= 6).sort((a, b) => b.length - a.length);
+  const create = llm.create.bind(llm);
+  llm.create = async (request) => {
+    try {
+      return await create(request);
+    } catch (err) {
+      if (err instanceof Error) for (const secret of hidden) err.message = err.message.replaceAll(secret, "[key hidden]");
+      throw err;
+    }
+  };
+  return llm;
+}
+
 /** Builds a client for one profile. `apiKey` is the decrypted key (may be empty). */
 export function buildLlm(profile: ModelProfile, apiKey: string, fetchImpl: typeof fetch = fetch): LlmClient {
+  const environment = profile.provider === "anthropic" ? [process.env.ANTHROPIC_API_KEY ?? "", process.env.ANTHROPIC_AUTH_TOKEN ?? ""] : [];
+  return hideKeys(connect(profile, apiKey, fetchImpl), [apiKey, ...environment, ...Object.values(profile.options?.extraHeaders ?? {})]);
+}
+
+function connect(profile: ModelProfile, apiKey: string, fetchImpl: typeof fetch): LlmClient {
   const o = profile.options ?? {};
   if (profile.provider === "anthropic") {
     const baseUrl = profile.base_url && profile.base_url !== presetFor("anthropic")!.baseUrl ? profile.base_url : undefined;
