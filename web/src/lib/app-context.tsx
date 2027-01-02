@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
-import { api, session, type Health, type Me, type Role, type Stats } from "../api";
+import { api, FORBIDDEN_EVENT, session, type Health, type Me, type Role, type Stats } from "../api";
 import { usePoll } from "../hooks/usePoll";
 
 type ToastKind = "success" | "error" | "info";
@@ -58,9 +58,20 @@ export function applyTheme(theme: ThemePref) {
 applyTheme(readTheme());
 
 export function AppProvider({ health: initialHealth, me = null, onSignOut, children }: { health: Health; me?: Me | null; onSignOut: () => void; children: ReactNode }) {
-  const [user, setUserState] = useState(me?.name ?? session.user);
-  const role = me?.role ?? "admin";
   const verified = me?.kind === "technician";
+  // An admin can change someone's role or name while their dashboard is open.
+  const mePoll = usePoll(() => (verified ? api.me() : Promise.resolve(null)), [verified], verified ? 30_000 : null);
+  const current = mePoll.data ?? me;
+  const role = current?.role ?? "admin";
+  const [typedName, setUserState] = useState(session.user);
+  const user = current?.name ?? typedName;
+  const { reload: reloadMe } = mePoll;
+  useEffect(() => {
+    if (!verified) return;
+    const onForbidden = () => void reloadMe();
+    window.addEventListener(FORBIDDEN_EVENT, onForbidden);
+    return () => window.removeEventListener(FORBIDDEN_EVENT, onForbidden);
+  }, [verified, reloadMe]);
   const recovery = me?.kind === "recovery";
   const [theme, setThemeState] = useState<ThemePref>(readTheme);
   const [toasts, setToasts] = useState<Toast[]>([]);

@@ -1,5 +1,6 @@
 import { ExternalLink, KeyRound, Link2, Radar, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Allow } from "./Access";
 import { api, ApiError, errorMessage, type Integration, type M365Discovery, type M365OnboardingInfo, type OrgDetail } from "../api";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "./CopyButton";
@@ -218,9 +219,9 @@ export function DiscoveryPanel({
           {d.organization} · <RelativeTime iso={d.discoveredAt} />
         </span>
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={onRerun} disabled={running}>
+        <Allow role="admin"><button className="btn btn-sm" onClick={onRerun} disabled={running}>
           {running ? <Spinner /> : <RefreshCw className="icon-sm" aria-hidden="true" />} Run again
-        </button>
+        </button></Allow>
       </div>
       <div className="card-body stack">
         {d.warnings.length > 0 && (
@@ -343,7 +344,7 @@ export function DiscoveryPanel({
           </div>
         </div>
 
-        <SuggestedSettings org={org} discovery={d} onApplied={onApplied} />
+        <Allow role="admin"><SuggestedSettings org={org} discovery={d} onApplied={onApplied} /></Allow>
       </div>
     </section>
   );

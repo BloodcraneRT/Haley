@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, errorMessage } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
@@ -119,15 +120,15 @@ export function DashboardPage() {
         actions={
           !noOrgs && (
             <>
-              <Link to="/simulate" className="btn">
+              <Allow role="admin"><Link to="/simulate" className="btn">
                 <MessagesSquare className="icon-sm" aria-hidden="true" /> Try as end user
-              </Link>
-              <Link to="/tasks" className="btn">
+              </Link></Allow>
+              <Allow role="technician"><Link to="/tasks" className="btn">
                 <Zap className="icon-sm" aria-hidden="true" /> Ask Haley
-              </Link>
-              <Link to="/tickets?new=1" className="btn btn-primary">
+              </Link></Allow>
+              <Allow role="technician"><Link to="/tickets?new=1" className="btn btn-primary">
                 <Plus className="icon-sm" aria-hidden="true" /> New ticket
-              </Link>
+              </Link></Allow>
             </>
           )
         }
@@ -162,12 +163,12 @@ export function DashboardPage() {
               </p>
             </div>
             <div className="row row-wrap">
-              <button className="btn btn-primary btn-lg" onClick={loadDemo} disabled={seeding}>
+              <Allow role="admin"><button className="btn btn-primary btn-lg" onClick={loadDemo} disabled={seeding}>
                 {seeding ? <Spinner /> : <FlaskConical className="icon-sm" aria-hidden="true" />} Load demo workspace
-              </button>
-              <button className="btn btn-lg" onClick={() => navigate("/clients?new=1")}>
+              </button></Allow>
+              <Allow role="admin"><button className="btn btn-lg" onClick={() => navigate("/clients?new=1")}>
                 <Plus className="icon-sm" aria-hidden="true" /> Add your first client
-              </button>
+              </button></Allow>
             </div>
             <p className="muted" style={{ fontSize: "var(--text-sm)" }}>
               The demo creates two clients on simulated (sandbox) tenants with sample tickets, so nothing real is touched.

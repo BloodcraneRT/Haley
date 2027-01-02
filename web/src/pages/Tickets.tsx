@@ -1,6 +1,7 @@
 import { HeartPulse, Plus, Search, Sparkles, Ticket as TicketIcon, TimerOff } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Allow, can } from "../components/Access";
 import { api, errorMessage, TICKET_PRIORITIES, TICKET_STATUSES, type OrgSummary, type TicketPriority } from "../api";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { Modal } from "../components/Modal";
@@ -22,7 +23,7 @@ export function TicketsPage() {
   const q = params.get("q") ?? "";
   const slaBreached = params.get("sla") === "breached";
   const needsCare = params.get("care") === "1";
-  const creating = params.get("new") === "1";
+  const creating = params.get("new") === "1" && can(useApp().role, "technician");
 
   const orgs = usePoll(() => api.orgs(), []);
   const tickets = usePoll(
@@ -52,9 +53,9 @@ export function TicketsPage() {
         title="Tickets"
         subtitle="Requests from your clients. Haley can work any of them; you stay in the loop through approvals and the timeline."
         actions={
-          <button className="btn btn-primary" onClick={() => update("new", "1")} disabled={noOrgs}>
+          <Allow role="technician"><button className="btn btn-primary" onClick={() => update("new", "1")} disabled={noOrgs}>
             <Plus className="icon-sm" aria-hidden="true" /> New ticket
-          </button>
+          </button></Allow>
         }
       />
 
@@ -137,9 +138,9 @@ export function TicketsPage() {
               icon={<TicketIcon className="icon" />}
               title="Add a client first"
               actions={
-                <Link to="/clients?new=1" className="btn btn-primary">
+                <Allow role="admin"><Link to="/clients?new=1" className="btn btn-primary">
                   Add client
-                </Link>
+                </Link></Allow>
               }
             >
               Tickets belong to a client organization. Add one (or load the demo workspace from the dashboard) to get started.
@@ -157,9 +158,9 @@ export function TicketsPage() {
               icon={<TicketIcon className="icon" />}
               title="No open tickets"
               actions={
-                <button className="btn btn-primary" onClick={() => update("new", "1")}>
+                <Allow role="technician"><button className="btn btn-primary" onClick={() => update("new", "1")}>
                   <Plus className="icon-sm" aria-hidden="true" /> New ticket
-                </button>
+                </button></Allow>
               }
             >
               Nice. Create one by hand, connect an end-user <Link to="/channels">channel</Link> (email, Slack, Teams), or post to{" "}

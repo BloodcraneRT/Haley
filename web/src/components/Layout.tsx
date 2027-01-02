@@ -88,9 +88,11 @@ export function Layout() {
           <NavItem to="/tickets" icon={<Ticket className="icon" aria-hidden="true" />}>
             Tickets
           </NavItem>
-          <NavItem to="/tasks" icon={<Zap className="icon" aria-hidden="true" />}>
-            Ask Haley
-          </NavItem>
+          {role !== "viewer" && (
+            <NavItem to="/tasks" icon={<Zap className="icon" aria-hidden="true" />}>
+              Ask Haley
+            </NavItem>
+          )}
           <NavItem to="/runs" icon={<Inbox className="icon" aria-hidden="true" />}>
             Runs
           </NavItem>

@@ -70,6 +70,7 @@ import { nextOccurrence, Scheduler } from "./scheduler.js";
 import { slaFor } from "./sla.js";
 import { buildTranscript } from "./transcript.js";
 import { AUTONOMY_LEVELS, TICKET_PRIORITIES, TICKET_STATUSES, type Integration, type KbDraft, type Org, type Ticket } from "./types.js";
+import { inputError } from "./inputError.js";
 
 export interface AppDeps {
   config: HaleyConfig;
@@ -94,13 +95,13 @@ const notFound = (what: string) => new HttpError(404, `${what} not found`);
 
 function body<S extends z.ZodType>(schema: S, req: FastifyRequest): z.infer<S> {
   const parsed = schema.safeParse(req.body ?? {});
-  if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+  if (!parsed.success) throw new HttpError(400, inputError(parsed.error));
   return parsed.data;
 }
 
 function query<S extends z.ZodType>(schema: S, req: FastifyRequest): z.infer<S> {
   const parsed = schema.safeParse(req.query ?? {});
-  if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+  if (!parsed.success) throw new HttpError(400, inputError(parsed.error));
   return parsed.data;
 }
 
@@ -1043,7 +1044,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (patch.options) {
       const merged = Object.fromEntries(Object.entries({ ...current.options, ...patch.options }).filter(([, v]) => v !== null && v !== undefined));
       const valid = modelOptions.safeParse(merged);
-      if (!valid.success) throw new HttpError(400, z.prettifyError(valid.error));
+      if (!valid.success) throw new HttpError(400, inputError(valid.error));
       options = valid.data;
     }
     const profile = store.updateModelProfile(req.params.id, { ...patch, options, apiKey: patch.apiKey === undefined ? undefined : patch.apiKey || null });

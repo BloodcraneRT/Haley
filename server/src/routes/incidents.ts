@@ -4,6 +4,7 @@ import type { ChannelHub } from "../channels/hub.js";
 import type { IncidentDetector } from "../incidents.js";
 import type { Store } from "../store.js";
 import type { Incident, Ticket } from "../types.js";
+import { inputError } from "../inputError.js";
 
 class IncidentRouteError extends Error {
   constructor(
@@ -27,7 +28,7 @@ export function registerIncidentRoutes(
   const { store, hub, detector, actor } = deps;
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.infer<S> => {
     const parsed = schema.safeParse(value ?? {});
-    if (!parsed.success) throw new IncidentRouteError(400, z.prettifyError(parsed.error));
+    if (!parsed.success) throw new IncidentRouteError(400, inputError(parsed.error));
     return parsed.data;
   };
   const incident = (id: string): Incident => {

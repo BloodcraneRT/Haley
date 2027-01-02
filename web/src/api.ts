@@ -1175,6 +1175,8 @@ export const session = {
 
 /** Fired when the server answers 401 so the shell can show the sign-in screen. */
 export const UNAUTHORIZED_EVENT = "haley:unauthorized";
+/** The server refused something: the person's role may have changed since the page loaded. */
+export const FORBIDDEN_EVENT = "haley:forbidden";
 
 // ------------------------------------------------------------------ transport
 
@@ -1253,6 +1255,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   }
   if (!res.ok) {
     if (res.status === 401 && path !== "/api/health") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    if (res.status === 403) window.dispatchEvent(new Event(FORBIDDEN_EVENT));
     const message =
       data && typeof data === "object" && "error" in data && typeof (data as { error: unknown }).error === "string"
         ? (data as { error: string }).error

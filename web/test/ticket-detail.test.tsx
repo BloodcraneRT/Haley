@@ -34,6 +34,25 @@ describe("ticket page", () => {
     await act(async () => loading.resolve({ ticket, events: [], runs: [], actions: [], schedules: [] } as unknown as TicketDetail));
     expect(node.textContent).toContain("Outlook won't open");
   });
+
+  it("doesn't show a change as done while its outcome is unknown", async () => {
+    const at = "2026-10-01T00:00:00Z";
+    const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "Teams crashes", description: "", requester_name: "Ann", requester_email: "", status: "open", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };
+    const events = [{ id: "e1", kind: "action", author: "haley", body: "Done: Run script", meta: { actionId: "a1" }, created_at: at }];
+    const actions = [{ id: "a1", run_id: "r1", description: "Run script", status: "executed", check: { state: "pending", detail: "", output: "", settled_at: null } }];
+    const runs = [{ id: "r1", status: "completed", mode: "live", created_by: "fix-check", created_at: at }];
+    vi.spyOn(api, "ticket").mockResolvedValue({ ticket, events, runs, actions, schedules: [] } as unknown as TicketDetail);
+    const { node } = await renderView(() => (
+      <MemoryRouter initialEntries={["/tickets/t1"]}>
+        <Routes>
+          <Route path="/tickets/:id" element={<TicketDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    ));
+    expect(node.textContent).toContain("Checking result");
+    expect(node.querySelector(".tl-icon.tone-green")).toBeNull();
+    expect(node.textContent).toContain("Haley (outcome check)");
+  });
 });
 
 describe("a page that crashes", () => {

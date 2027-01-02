@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import { api, errorMessage, type Cadence, type RecipeCategory, type RunMode, type TaskTemplate } from "../api";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { OrgSelect } from "../components/OrgSelect";
@@ -226,9 +227,9 @@ export function TasksPage() {
             icon={<Zap className="icon" />}
             title="Add a client first"
             actions={
-              <Link to="/clients?new=1" className="btn btn-primary">
+              <Allow role="admin"><Link to="/clients?new=1" className="btn btn-primary">
                 Add client
-              </Link>
+              </Link></Allow>
             }
           >
             Tasks run against a client's connected tenant.

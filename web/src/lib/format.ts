@@ -288,4 +288,11 @@ export function splitServedBy(value: string): { provider: string; model: string 
   return i < 0 ? { provider: "", model: value } : { provider: value.slice(0, i), model: value.slice(i + 1) };
 }
 
+/** Who or what started a run: a technician's name, or what an automatic one is for. */
+export function runStarter(createdBy: string): string {
+  if (createdBy === "fix-check") return "Haley (outcome check)";
+  if (createdBy === "follow-up") return "Haley (new message)";
+  return createdBy;
+}
+
 export const ROLE_NAMES = { viewer: "Viewer", technician: "Technician", admin: "Admin" } as const;

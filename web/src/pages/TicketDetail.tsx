@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Allow, Locked } from "../components/Access";
 import {
   api,
   ApiError,
@@ -57,7 +58,7 @@ import { Avatar, displayName, isHaley } from "../components/Avatar";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { Markdown } from "../components/Markdown";
 import { PageHeader } from "../components/PageHeader";
-import { ChannelBadge, IdentityBadge, Pill, psaRef, RunModeBadge, RunStatusPill, SlaStatePill, TicketStatusPill } from "../components/Pill";
+import { FixStatePill, ChannelBadge, IdentityBadge, Pill, psaRef, RunModeBadge, RunStatusPill, SlaStatePill, TicketStatusPill } from "../components/Pill";
 import { SimilarTicketsCard, TicketIncidentBanner } from "../components/Incidents";
 import { RequesterSnapshotCard } from "../components/RequesterSnapshot";
 import { RelativeTime } from "../components/RelativeTime";
@@ -66,7 +67,7 @@ import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "../components/CopyButton";
 import { useNow } from "../hooks/useNow";
-import {
+import { runStarter,
   absoluteTime,
   ASSURANCE_META,
   CADENCE_META,
@@ -185,16 +186,16 @@ export function TicketDetailPage() {
         actions={
           <>
             {!active && (
-              <button
+              <Allow role="technician"><button
                 className="btn"
                 onClick={() => void runHaley("plan")}
                 disabled={starting !== null}
                 title="Dry run: Haley investigates and writes up exactly what she would do. Nothing is changed and the requester isn't contacted."
               >
                 {starting === "plan" ? <Spinner /> : <ClipboardList className="icon-sm" aria-hidden="true" />} Plan (dry run)
-              </button>
+              </button></Allow>
             )}
-            <button
+            <Allow role="technician"><button
               className="btn btn-primary"
               onClick={() => void runHaley("live")}
               disabled={starting !== null || Boolean(active)}
@@ -210,7 +211,7 @@ export function TicketDetailPage() {
                 : runs.length
                   ? "Run Haley again"
                   : "Run Haley"}
-            </button>
+            </button></Allow>
           </>
         }
       />
@@ -225,7 +226,7 @@ export function TicketDetailPage() {
                 <strong>{ticket.requester_name || "The requester"} seems frustrated:</strong> {ticket.flags.frustrated.reason}.
                 {ticket.flags.frustrated.confirmed ? " Confirmed by the AI check." : ""}
               </span>
-              <button
+              <Allow role="technician"><button
                 className="btn btn-sm btn-ghost"
                 onClick={async () => {
                   try {
@@ -237,7 +238,7 @@ export function TicketDetailPage() {
                 }}
               >
                 Clear
-              </button>
+              </button></Allow>
             </div>
           )}
           {latest && <RunBanner run={latest} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
@@ -287,7 +288,7 @@ export function TicketDetailPage() {
             </ol>
           </section>
 
-          <Composer ticketId={ticket.id} runActive={Boolean(active)} requester={ticket.requester_name || ticket.requester_email} onPosted={() => void detail.reload()} />
+          <Allow role="technician"><Composer ticketId={ticket.id} runActive={Boolean(active)} requester={ticket.requester_name || ticket.requester_email} onPosted={() => void detail.reload()} /></Allow>
           <CloseCheckModal
             check={closeCheck?.result ?? null}
             statusLabel={closeCheck?.patch.status ? TICKET_STATUS_META[closeCheck.patch.status].label : "Closed"}
@@ -315,7 +316,7 @@ export function TicketDetailPage() {
         </div>
 
         <aside className="stack">
-          <TicketProps detail={detail.data} onPatch={patchTicket} />
+          <Locked role="technician"><TicketProps detail={detail.data} onPatch={patchTicket} /></Locked>
           <RequesterSnapshotCard ticketId={ticket.id} />
           <SimilarTicketsCard ticketId={ticket.id} />
           {ticket.sla && <SlaCard ticket={detail.data.ticket} />}
@@ -356,7 +357,7 @@ export function TicketDetailPage() {
                           <RunModeBadge mode={r.mode} />
                         </span>
                         <span className="meta">
-                          {r.created_by} · <RelativeTime iso={r.created_at} />
+                          {runStarter(r.created_by)} · <RelativeTime iso={r.created_at} />
                         </span>
                       </span>
                       <RunStatusPill status={r.status} />
@@ -418,9 +419,9 @@ function RunBanner({ run, pendingCount, onRunLive, starting }: { run: Run; pendi
         <Link to={`/runs/${run.id}`} className="nowrap">
           View plan run
         </Link>
-        <button className="btn btn-primary btn-sm" onClick={onRunLive} disabled={starting}>
+        <Allow role="technician"><button className="btn btn-primary btn-sm" onClick={onRunLive} disabled={starting}>
           {starting ? <Spinner /> : <Play className="icon-sm" aria-hidden="true" />} Run for real
-        </button>
+        </button></Allow>
       </div>
     );
   }
@@ -675,7 +676,9 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
   if (e.kind === "action") {
     const decision = typeof e.meta.decision === "string" ? e.meta.decision : null;
     const failed = e.body.startsWith("Failed:");
-    const tone = decision === "rejected" || decision === "changes_requested" ? "neutral" : failed ? "red" : decision === "approved" ? "amber" : "green";
+    // "Done" only means the change was sent: a green tick waits for the outcome.
+    const outcome = !decision && !failed ? action?.check?.state : undefined;
+    const tone = decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
     const Icon = decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
     const hasSecrets = Boolean(e.meta.hasSecrets) || Boolean(action?.has_secrets);
     return (
@@ -688,6 +691,7 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
         <div className="stack-sm" style={{ gap: 6 }}>
           <div className="tl-action">
             <span style={{ color: failed ? "var(--tone-red-fg)" : undefined, overflowWrap: "anywhere" }}>{e.body}</span>
+            {outcome && <FixStatePill state={outcome} />}
             <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
               {decision ? `by ${who}` : isHaley(e.author) ? "by Haley" : `by ${who}`} · {time}
             </span>

@@ -1,6 +1,7 @@
 import { Building, Check, MessageSquareText, ShieldQuestion, Sparkles, Ticket as TicketIcon, Undo2, UserCheck, Wrench, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { can } from "./Access";
 import { api, ApiError, errorMessage, type Action, type Approval } from "../api";
 import { useApp } from "../lib/app-context";
 import { JsonDisclosure } from "./Disclosure";
@@ -26,7 +27,7 @@ export function ApprovalCard({
   hideContext?: boolean;
   onDecided?: (action: Action, decision: Decision) => void;
 }) {
-  const { toast, refreshStats, user } = useApp();
+  const { toast, refreshStats, user, role } = useApp();
   const [note, setNote] = useState("");
   const [denied, setDenied] = useState<string | null>(null);
   const [showNote, setShowNote] = useState(!compact);
@@ -74,7 +75,9 @@ export function ApprovalCard({
   const noteId = `note-${action.id}`;
   const approvers = action.approvers ?? [];
 
-  const controls = (
+  const controls = !can(role, "technician") ? (
+    <p className="muted" style={{ margin: 0 }}>A technician decides this.</p>
+  ) : (
     <>
       {denied && (
         <p className="error-text approval-denied" role="alert">

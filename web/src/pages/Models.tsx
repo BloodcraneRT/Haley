@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Allow } from "../components/Access";
 import {
   api,
   errorMessage,
@@ -203,9 +204,9 @@ export function ModelsPage() {
         title="AI models"
         subtitle="The language models Haley thinks with: closed or open-weight, hosted or on your own hardware. Pick a default, chain fallbacks, and pin a different model per client."
         actions={
-          <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!presets.data}>
+          <Allow role="admin"><button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!presets.data}>
             <Plus className="icon-sm" aria-hidden="true" /> Add model
-          </button>
+          </button></Allow>
         }
       />
 
@@ -235,9 +236,9 @@ export function ModelsPage() {
                 icon={<BrainCircuit className="icon" />}
                 title="No AI models yet"
                 actions={
-                  <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!presets.data}>
+                  <Allow role="admin"><button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!presets.data}>
                     <Plus className="icon-sm" aria-hidden="true" /> Add model
-                  </button>
+                  </button></Allow>
                 }
               >
                 Haley needs at least one model that can call tools. Add Claude, GPT, Gemini, or an open-weight model on your own hardware.
@@ -552,7 +553,7 @@ function ModelCard({
 
       {test && <TestPanel state={test} />}
 
-      <div className="integration-actions">
+      <Allow role="admin"><div className="integration-actions">
         <button className="btn btn-sm" onClick={onTest} disabled={test?.busy} title="Checks the model answers and can call tools">
           {test?.busy ? <Spinner /> : <Wrench className="icon-sm" aria-hidden="true" />} {test?.busy ? "Testing…" : "Test"}
         </button>
@@ -568,7 +569,7 @@ function ModelCard({
         <button className="btn btn-sm btn-ghost btn-icon" onClick={onDelete} aria-label={`Delete ${p.name}`} title="Delete">
           <Trash className="icon-sm" aria-hidden="true" />
         </button>
-      </div>
+      </div></Allow>
     </article>
   );
 }

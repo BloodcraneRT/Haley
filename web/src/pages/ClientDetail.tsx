@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Allow, Locked, can } from "../components/Access";
 import {
   api,
   ApiError,
@@ -57,7 +58,8 @@ import { AUTONOMY_META, isRunActive, PROVIDER_NAMES } from "../lib/format";
 
 export function ClientDetailPage() {
   const { id = "" } = useParams();
-  const { toast, refreshStats } = useApp();
+  const { toast, refreshStats, role } = useApp();
+  const admin = can(role, "admin");
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const org = usePoll(() => api.org(id), [id]);
@@ -86,7 +88,7 @@ export function ClientDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const connectOpen = params.get("connect") === "1";
+  const connectOpen = params.get("connect") === "1" && admin;
   const setConnectOpen = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set("connect", "1");
@@ -167,16 +169,16 @@ export function ClientDetailPage() {
         actions={
           <>
             {!pause.paused && (
-              <button className="btn btn-danger-ghost" onClick={pause.askToPause} title="Kill switch: stop Haley acting for this client">
+              <Allow role="technician"><button className="btn btn-danger-ghost" onClick={pause.askToPause} title="Kill switch: stop Haley acting for this client">
                 <OctagonPause className="icon-sm" aria-hidden="true" /> Pause Haley
-              </button>
+              </button></Allow>
             )}
-            <Link to={`/tasks?orgId=${o.id}`} className="btn">
+            <Allow role="technician"><Link to={`/tasks?orgId=${o.id}`} className="btn">
               <Zap className="icon-sm" aria-hidden="true" /> Ask Haley
-            </Link>
-            <Link to={`/tickets?new=1&orgId=${o.id}`} className="btn btn-primary">
+            </Link></Allow>
+            <Allow role="technician"><Link to={`/tickets?new=1&orgId=${o.id}`} className="btn btn-primary">
               <Plus className="icon-sm" aria-hidden="true" /> New ticket
-            </Link>
+            </Link></Allow>
           </>
         }
       />
@@ -195,12 +197,12 @@ export function ClientDetailPage() {
         <Link to={`/kb?orgId=${o.id}`} className="btn btn-sm">
           <BookOpen className="icon-sm" aria-hidden="true" /> Knowledge base
         </Link>
-        <Link to={`/audit?orgId=${o.id}`} className="btn btn-sm">
+        <Allow role="admin"><Link to={`/audit?orgId=${o.id}`} className="btn btn-sm">
           <ScrollText className="icon-sm" aria-hidden="true" /> Audit log
-        </Link>
-        <Link to={`/simulate?orgId=${o.id}`} className="btn btn-sm">
+        </Link></Allow>
+        <Allow role="admin"><Link to={`/simulate?orgId=${o.id}`} className="btn btn-sm">
           <MessagesSquare className="icon-sm" aria-hidden="true" /> Try as end user
-        </Link>
+        </Link></Allow>
         <Link to={`/clients/${o.id}/report`} className="btn btn-sm">
           <FileChartColumn className="icon-sm" aria-hidden="true" /> Client report
         </Link>
@@ -213,9 +215,9 @@ export function ClientDetailPage() {
               <h2 id="int-title">Integrations</h2>
               <span className="count">{o.integrations.length}</span>
               <span className="spacer" />
-              <button className="btn btn-sm" onClick={() => setConnectOpen(true)} disabled={allConnected}>
+              <Allow role="admin"><button className="btn btn-sm" onClick={() => setConnectOpen(true)} disabled={allConnected}>
                 <Plug className="icon-sm" aria-hidden="true" /> Connect
-              </button>
+              </button></Allow>
             </div>
             {o.integrations.length === 0 ? (
               <div className="card">
@@ -224,9 +226,9 @@ export function ClientDetailPage() {
                   title="No tenant connected"
                   compact
                   actions={
-                    <button className="btn btn-primary" onClick={() => setConnectOpen(true)}>
+                    <Allow role="admin"><button className="btn btn-primary" onClick={() => setConnectOpen(true)}>
                       <Plug className="icon-sm" aria-hidden="true" /> Connect Microsoft 365 or Google Workspace
-                    </button>
+                    </button></Allow>
                   }
                 >
                   Without a connection Haley can only work with tickets and the knowledge base. Use a sandbox tenant to try her out safely. Slack
@@ -246,7 +248,7 @@ export function ClientDetailPage() {
                 ))}
               </div>
             )}
-            {!m365 && onboarding.data && (
+            {admin && !m365 && onboarding.data && (
               <div style={{ marginTop: 10 }}>
                 {onboarding.data.mspAppConfigured ? <ConsentConnect org={o} info={onboarding.data} /> : <ConsentUnavailableNote />}
               </div>
@@ -264,7 +266,7 @@ export function ClientDetailPage() {
                 How much Haley may do on her own for {o.name}. Reading, notes, replies and KB articles never need approval; this controls changes
                 to the customer's systems.
               </p>
-              <AutonomyPicker value={o.autonomy} onChange={setAutonomy} disabled={savingAutonomy} />
+              <AutonomyPicker value={o.autonomy} onChange={setAutonomy} disabled={savingAutonomy || !admin} />
               <Disclosure summary="Approval rules by risk level" defaultOpen={o.autonomy === "unattended"}>
                 <PolicyMatrix settings={o.settings} highlight={o.autonomy} />
               </Disclosure>
@@ -318,7 +320,7 @@ export function ClientDetailPage() {
         <aside className="stack">
           <ModelPicker org={o} models={models.data} error={models.error} onSaved={() => void org.reload()} />
           <OrgDetailsForm org={o} onSaved={() => void org.reload()} />
-          <section className="card card-pad stack-sm">
+          <Allow role="admin"><section className="card card-pad stack-sm">
             <h2 style={{ fontSize: "var(--text-md)" }}>Danger zone</h2>
             <p className="muted" style={{ fontSize: "var(--text-sm)" }}>
               Deleting a client removes its integrations, tickets, runs and client-specific KB articles from Haley. Customer systems are not touched.
@@ -328,7 +330,7 @@ export function ClientDetailPage() {
                 <Trash className="icon-sm" aria-hidden="true" /> Delete client
               </button>
             </div>
-          </section>
+          </section></Allow>
         </aside>
       </div>
 
@@ -359,7 +361,7 @@ export function ClientDetailPage() {
 }
 
 function OrgDetailsForm({ org, onSaved }: { org: OrgDetail; onSaved: () => void }) {
-  const { toast } = useApp();
+  const { toast, role } = useApp();
   const saved = useMemo(() => ({ name: org.name, domain: org.domain, notes: org.notes }), [org.name, org.domain, org.notes]);
   const { draft: { name, domain, notes }, setDraft, patch, dirty, reset } = useDraft(saved);
   const [busy, setBusy] = useState(false);
@@ -394,6 +396,7 @@ function OrgDetailsForm({ org, onSaved }: { org: OrgDetail; onSaved: () => void 
         <h2 id="details-title">Details</h2>
       </div>
       <div className="card-body stack">
+        <Locked role="admin">
         <div className="field">
           <label htmlFor="org-name">Name</label>
           <input id="org-name" className="input" value={name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} required />
@@ -402,12 +405,14 @@ function OrgDetailsForm({ org, onSaved }: { org: OrgDetail; onSaved: () => void 
           <label htmlFor="org-domain">Primary domain</label>
           <input id="org-domain" className="input" value={domain} onChange={(e) => setDraft((d) => ({ ...d, domain: e.target.value }))} placeholder="contoso.com" />
         </div>
+        </Locked>
         <div className="field">
           <label htmlFor="org-notes">Notes for Haley</label>
           <textarea
             id="org-notes"
             className="textarea"
             rows={6}
+            disabled={!can(role, "technician")}
             value={notes}
             onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
             placeholder="Key contacts, approval rules, office hours…"
@@ -429,9 +434,9 @@ function OrgDetailsForm({ org, onSaved }: { org: OrgDetail; onSaved: () => void 
             Discard
           </button>
         )}
-        <button className="btn btn-primary btn-sm" type="submit" disabled={!dirty || busy}>
+        <Allow role="technician"><button className="btn btn-primary btn-sm" type="submit" disabled={!dirty || busy}>
           {busy && <Spinner />} Save
-        </button>
+        </button></Allow>
       </div>
     </form>
   );
@@ -520,28 +525,28 @@ function IntegrationCard({
       </div>
       {i.status_detail && <p className={`status-detail ${i.status === "error" ? "error" : ""}`}>{i.status_detail}</p>}
       <div className="integration-actions">
-        <button className="btn btn-sm" onClick={test} disabled={testing}>
+        <Allow role="admin"><button className="btn btn-sm" onClick={test} disabled={testing}>
           {testing ? <Spinner /> : <RefreshCw className="icon-sm" aria-hidden="true" />} Test
-        </button>
+        </button></Allow>
         {!isChannel && !isVerifier && (
           <button className="btn btn-sm" onClick={() => setToolsOpen(true)}>
             <Wrench className="icon-sm" aria-hidden="true" /> View tools
           </button>
         )}
         {discover && (
-          <button
+          <Allow role="admin"><button
             className="btn btn-sm"
             onClick={() => void discover.run()}
             disabled={discover.running}
             title="Read the tenant's domains, licenses, devices and admins, and suggest settings"
           >
             {discover.running ? <Spinner /> : <Radar className="icon-sm" aria-hidden="true" />} {discover.done ? "Discover again" : "Discover tenant"}
-          </button>
+          </button></Allow>
         )}
         <span className="spacer" />
-        <button className="btn btn-sm btn-danger-ghost" onClick={() => setConfirmRemove(true)}>
+        <Allow role="admin"><button className="btn btn-sm btn-danger-ghost" onClick={() => setConfirmRemove(true)}>
           <Trash className="icon-sm" aria-hidden="true" /> Remove
-        </button>
+        </button></Allow>
       </div>
       <ToolsModal integration={i} open={toolsOpen} onClose={() => setToolsOpen(false)} />
       <ConfirmModal
@@ -948,9 +953,9 @@ function VerificationStrip({ integration, onConnect }: { integration: Integratio
           <strong>No step-up verification.</strong> Connect Duo, Okta Verify or SMS codes so Haley can confirm who's asking before a password reset
           instead of sending it to the approval queue.
         </span>
-        <button className="btn btn-sm" onClick={onConnect}>
+        <Allow role="admin"><button className="btn btn-sm" onClick={onConnect}>
           <Plug className="icon-sm" aria-hidden="true" /> Add
-        </button>
+        </button></Allow>
       </div>
     );
   }
@@ -981,7 +986,7 @@ function ModelPicker({
   error: Error | undefined;
   onSaved: () => void;
 }) {
-  const { toast } = useApp();
+  const { toast, role } = useApp();
   const [busy, setBusy] = useState(false);
   const current = org.settings.modelProfileId ?? "";
   const def = models?.find((m) => m.is_default);
@@ -1022,7 +1027,7 @@ function ModelPicker({
             <label htmlFor="org-model" className="sr-only">
               AI model for {org.name}
             </label>
-            <select id="org-model" className="select" value={missing ? "" : current} onChange={(e) => void change(e.target.value)} disabled={!models || busy}>
+            <select id="org-model" className="select" value={missing ? "" : current} onChange={(e) => void change(e.target.value)} disabled={!models || busy || !can(role, "admin")}>
               <option value="">Workspace default{def ? ` (${def.name})` : ""}</option>
               {(models ?? []).map((m) => (
                 <option key={m.id} value={m.id}>

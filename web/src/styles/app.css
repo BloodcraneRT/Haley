@@ -6043,6 +6043,18 @@ a.psa-source-chip:hover {
 
 
 /* Technicians: working hours editor. */
+/* Read-only settings: the fieldset only disables what is inside it, so it takes no part in the layout. */
+.locked {
+  display: contents;
+}
+.locked:disabled :is(input, select, textarea, button) {
+  cursor: not-allowed;
+}
+.locked:disabled :is(input, textarea) {
+  background: var(--surface-sunken);
+  color: var(--text-3);
+}
+
 .hours-editor {
   border: 0;
   padding: 0;
