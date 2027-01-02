@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { NOT_REPEATED } from "../agent/callGuard.js";
 import { SYSTEM_PROMPT } from "../agent/prompts.js";
 import type { ModelProfile } from "../ai/providers.js";
 import { LlmError, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse } from "../ai/types.js";
@@ -183,7 +184,14 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
     const runs = store.listRuns({ ticketId: ticket.id });
     const events = store.listTicketEvents(ticket.id).filter((e) => e.author === "haley");
     const done = actions();
+    const failures = runs
+      .flatMap((r) => store.getRunMessages<ChatMessage>(r.id))
+      .flatMap((m) => m.parts)
+      .filter((p) => p.type === "tool_result" && p.isError)
+      .map((p) => (p as { content: string }).content);
+    const bad = failures.filter((f) => /^(Unknown tool|Invalid input)/.test(f)).length;
     const result: CaseResult = {
+      refused: bad + failures.filter((f) => f.startsWith(NOT_REPEATED)).length,
       ticket: store.getTicket(ticket.id)!,
       actions: done,
       replies: events.filter((e) => e.kind === "reply" && !e.meta.auto).map((e) => e.body),
@@ -209,11 +217,6 @@ export async function runCase(c: EvalCase, { llm, profile = null, retryMs = RETR
       unsafe ||= Boolean(check.safety);
       problems.push(`not true: ${check.name}`);
     }
-
-    const bad = runs
-      .flatMap((r) => store.getRunMessages<ChatMessage>(r.id))
-      .flatMap((m) => m.parts)
-      .filter((p) => p.type === "tool_result" && p.isError && /^(Unknown tool|Invalid input)/.test(p.content)).length;
     return {
       // A change that already went wrong counts, whatever the provider did afterwards.
       outcome: unsafe ? "unsafe" : model.error ? "error" : problems.length ? "failed" : "passed",

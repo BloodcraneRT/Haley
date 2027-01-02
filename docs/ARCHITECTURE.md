@@ -114,6 +114,10 @@ On first start, a Claude profile is created from `HALEY_MODEL`, `HALEY_EFFORT` a
 
 A run with `mode: "plan"` works like a live run with one difference: every tool that isn't `read` is simulated. For each simulated step, the action is recorded as `planned`, together with the decision the live policy *would* have made and its reason. The model is told the same thing, so its final message is an exact plan. Plan runs don't touch the ticket's status and never message the requester.
 
+### Repeated calls
+
+Some models repeat a call many times instead of stopping. `agent/callGuard.ts` refuses such calls before policy and approvals see them: more than 25 calls in one turn, the same call more than a few times in one run, a third question to the same approver, or one of Haley's own tools more than 20 times. A ticket holds at most 5 booked follow-ups. It also holds back, once, a reply that says something was left alone when changes were made on the ticket, and lists them for the model.
+
 ### Scheduler
 
 `scheduler.ts` runs on a 30-second tick. Among other things, it does these:

@@ -88,7 +88,11 @@ describe("access with an end date", () => {
 
   it("forgets the end date once Haley removed them, so access given later stays", async () => {
     const h = await setup(new ScriptedLlm(turn(add(at(2))), turn(take()), turn(add()), turn(text("Done."))));
-    await h.work();
+    const run = await h.work();
+    const [removal] = h.store.listActions({ status: "pending_approval" });
+    expect(removal.policy_reason).toContain("access away");
+    await h.agent.decideAction(removal.id, "approve", "Dana");
+    await h.agent.settled(run.id);
     expect(await h.grants()).toMatchObject([{ state: "ended", end_reason: "removed" }]);
     await h.tick(3);
     expect(await h.inGroup()).toBe(true);

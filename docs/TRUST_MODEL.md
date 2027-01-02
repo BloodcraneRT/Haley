@@ -45,6 +45,7 @@ Haley checks the kill switch after asynchronous policy lookups and before execut
 
 These rules hold in every mode:
 - **Protected accounts** (admins, executives, break-glass accounts; listed per client) always wait for a technician.
+- **Taking a license or access away** from someone waits for a technician, even in Autonomous and Unattended, because they may not notice until they need it. The exceptions are the requester's own in Unattended, a client "allow" rule, and temporary access that reaches its end date.
 - **Unverified requesters** never cause customer changes without a technician. Tickets imported from a PSA count as unverified unless the connection is set to trust its requesters at email level.
 - **Email alone never authorizes a security-sensitive change**, even from an authorized approver.
 - **Volume limits**: in unattended mode, at most N automatic changes per client per hour (default 20) and M security-sensitive self-service changes per person per day (default 3). Past either, requests fall back to approval. In every mode, the hourly limit also holds for changes that an allow rule lets through.

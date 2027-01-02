@@ -4,7 +4,7 @@ export type Outcome = "run" | "approve" | "block";
 
 /**
  * Why the autonomy policy asked for approval. A client "allow" rule may only waive the ones that are about
- * trust in Haley's autonomy (supervised, sensitive, access_grant, other_account, unknown_target), never the
+ * trust in Haley's autonomy (supervised, sensitive, access_grant, takes_away, other_account, unknown_target), never the
  * ones that protect people (protected accounts, weak identity, rate limits).
  */
 export type DecisionCode =
@@ -16,6 +16,7 @@ export type DecisionCode =
   | "rate_limit"
   | "unverified"
   | "access_grant"
+  | "takes_away"
   | "other_account"
   | "weak_identity"
   | "unknown_target"
@@ -47,6 +48,8 @@ export interface PolicyInput {
   risk: Risk;
   /** The tool grants access to data or resources (group, mailbox, app membership). */
   grantsAccess: boolean;
+  /** The tool takes a license or access away from someone. */
+  takesAway?: boolean;
   requester: Requester;
   /** Normalized (lowercase) accounts the call would change. Empty when unknown. */
   targets: string[];
@@ -76,6 +79,9 @@ const atLeast = (a: Assurance, min: Assurance) => ASSURANCE_RANK[a] >= ASSURANCE
  *                                an authorized approver;         the daily per-person limit, or for an
  *                                access grants need an approver  authorized approver with chat+ identity
  *
+ * Taking a license or access away from someone always waits for a technician, unless it's the requester's own in
+ * unattended mode: nobody may notice that someone lost something until they need it.
+ *
  * In every mode, protected accounts and changes asked for by an unverified requester wait for a technician
  * (or are blocked, for read_only). Anything unattended mode can't justify on its
  * own falls back to the approval queue rather than failing, so the request still gets handled.
@@ -94,6 +100,11 @@ export function decide(input: PolicyInput): Decision {
   if (!requester.monitoring && !atLeast(requester.assurance, "email")) {
     return { outcome: "approve", code: "unverified", reason: "The requester's identity isn't verified by the channel they used." };
   }
+  const self = requester.email?.toLowerCase();
+  const selfService = Boolean(self) && targets.length > 0 && targets.every((t) => t === self);
+  if (input.takesAway && !(autonomy === "unattended" && selfService)) {
+    return { outcome: "approve", code: "takes_away", reason: "Takes a license or access away from someone." };
+  }
   if (autonomy === "autonomous") {
     return risk === "destructive" ? { outcome: "approve", code: "sensitive", reason: "Security-sensitive change." } : run;
   }
@@ -108,9 +119,6 @@ export function decide(input: PolicyInput): Decision {
     if (input.grantsAccess) return { outcome: "approve", code: "access_grant", reason: "Access grants need a person to ask for them." };
     return run;
   }
-  const self = requester.email?.toLowerCase();
-  const selfService = Boolean(self) && targets.length > 0 && targets.every((t) => t === self);
-
   if (risk === "write") {
     if (input.grantsAccess) {
       return requester.authorized
@@ -171,7 +179,7 @@ export function accountMatches(pattern: string, account: string): boolean {
   return a === p;
 }
 
-const WAIVABLE: DecisionCode[] = ["supervised", "sensitive", "access_grant", "other_account", "unknown_target"];
+const WAIVABLE: DecisionCode[] = ["supervised", "sensitive", "access_grant", "takes_away", "other_account", "unknown_target"];
 
 export interface RuleContext {
   tool: string;

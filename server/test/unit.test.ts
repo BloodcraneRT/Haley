@@ -40,6 +40,15 @@ describe("approval policy", () => {
     }
   });
 
+  it("waits before taking something away, unless it's the requester's own in unattended mode", () => {
+    const take = { risk: "write" as const, takesAway: true };
+    const boss = { ...base.requester, authorized: true };
+    expect(outcome({ ...take, autonomy: "autonomous", requester: boss })).toBe("approve");
+    expect(outcome({ ...take, requester: boss, targets: ["other@acme.example"] })).toBe("approve");
+    expect(outcome(take)).toBe("run");
+    expect(outcome({ ...take, autonomy: "read_only" })).toBe("block");
+  });
+
   it("gates customer changes by autonomy", () => {
     expect(outcome({ autonomy: "read_only", risk: "write" })).toBe("block");
     expect(outcome({ autonomy: "supervised", risk: "write" })).toBe("approve");

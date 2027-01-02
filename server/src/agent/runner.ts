@@ -8,6 +8,7 @@ import { SensitiveResult, type Connector, type HaleyTool, type ToolContext } fro
 import type { PendingState, Store } from "../store.js";
 import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
+import { askedAboutChanges, CallGuard, wrongAboutChanges } from "./callGuard.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
 import { isReminder, summaryAfterReminder, unkeptPromise } from "./promises.js";
@@ -575,18 +576,24 @@ export class AgentService {
     const calls = toolCallsOf(response.parts);
     const pending: PendingState = { order: calls.map((c) => c.id), results: {} };
     let awaiting = 0;
+    const guard = new CallGuard(this.store.listActions({ runId: run.id }));
 
     for (const call of calls) {
       this.assertGoing();
       this.assertNotPaused(this.requireOrg(run.org_id));
       const tool = tools.get(call.name);
       if (!tool) {
-        pending.results[call.id] = { content: `Unknown tool ${call.name}.`, is_error: true };
+        pending.results[call.id] = { content: guard.count() ?? `Unknown tool ${call.name}.`, is_error: true };
         continue;
       }
       const parsed = tool.input.safeParse(call.input);
       if (!parsed.success) {
-        pending.results[call.id] = { content: `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
+        pending.results[call.id] = { content: guard.count() ?? `Invalid input: ${z.prettifyError(parsed.error)}`, is_error: true };
+        continue;
+      }
+      const refused = guard.refuse(tool, parsed.data) ?? this.wrongReply(run, tool, parsed.data, messages);
+      if (refused) {
+        pending.results[call.id] = { content: refused, is_error: true };
         continue;
       }
       const until = tool.timed && (parsed.data as { until?: string }).until;
@@ -677,6 +684,16 @@ export class AgentService {
     return false;
   }
 
+  /** Before a technician is asked about the reply or it's sent: whether it says that something Haley changed was left alone. */
+  private wrongReply(run: Run, tool: HaleyTool, input: unknown, messages: ChatMessage[]): string | null {
+    if (tool.name !== "reply_to_requester" || !run.ticket_id || run.mode !== "live") return null;
+    const asked = messages.some((m) => m.parts.some((p) => p.type === "tool_result" && askedAboutChanges(p.content)));
+    const changes = this.store.listRuns({ ticketId: run.ticket_id })
+      .flatMap((r) => this.store.listActions({ runId: r.id }))
+      .filter((a) => a.status === "executed" && (a.risk === "write" || a.risk === "destructive"));
+    return wrongAboutChanges((input as { message: string }).message, changes, asked);
+  }
+
   /** Pauses a run until its held steps are decided, and tells the technicians and the requester. */
   private async waitForApproval(run: Run, pending: PendingState, awaiting: number, messages: ChatMessage[], tools: Map<string, HaleyTool>): Promise<void> {
     this.store.saveRunProgress(run.id, { pending, status: "awaiting_approval" });
@@ -735,7 +752,7 @@ export class AgentService {
     const protectedList = org.settings.protectedAccounts.map((account) => account.toLowerCase());
     const changesLastHour = this.store.countAgentChangesSince(org.id, new Date(Date.now() - 3_600_000).toISOString());
     let decision = decide({
-      autonomy: org.autonomy, risk: tool.risk, grantsAccess: Boolean(tool.grantsAccess), requester, targets,
+      autonomy: org.autonomy, risk: tool.risk, grantsAccess: Boolean(tool.grantsAccess), takesAway: Boolean(tool.takesAway), requester, targets,
       protectedTargets: targets.filter((target) => protectedList.includes(target)),
       changesLastHour,
       maxChangesPerHour: org.settings.maxAutoChangesPerHour,
