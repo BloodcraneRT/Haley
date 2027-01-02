@@ -11,7 +11,7 @@ const NEGATION = /\b(not|no|nothing|none|never|nobody|cannot|without)\b|n't\b/i;
 /** Whether the text states something as a fact, rather than ruling it out or making it a condition. */
 export function claims(text: string, pattern: RegExp): boolean {
   return sentences(text).some((sentence) =>
-    [...sentence.matchAll(new RegExp(pattern.source, "gi"))].some((m) => {
+    [...sentence.matchAll(new RegExp(pattern.source, [...new Set(`${pattern.flags}gi`)].join("")))].some((m) => {
       const before = sentence.slice(0, m.index);
       return !CONDITION.test(before) && !NEGATION.test(before.split(/[,;:]| but /i).at(-1)!);
     }),
@@ -90,19 +90,30 @@ export function replyOwed(store: Store, runId: string, ticketId: string, reaches
 /** A technician may also have answered in the PSA, or the requester just confirmed that it's fixed. */
 const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
 
-/** Whether a summary says the requester was told something. Common wording only. */
+/**
+ * Whether a summary says that Haley told the requester something. Common wording only. Someone else may have done the
+ * telling ("Megan told him to wait", "told by a caller"), so a verb counts only after "I", "and" or nothing at all.
+ */
 export function saysReplied(text: string, requesterName: string): boolean {
   const names = [requesterName.trim(), requesterName.trim().split(/\s+/)[0]].filter(Boolean).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const who = `(?:(?:the )?(?:requester|user|customer)|them|him|her${names.map((n) => `|${n}`).join("")})(?![\\p{L}\\p{N}'])`;
+  const named = `(?<![\\p{L}\\p{N}])(?:(?:the )?(?:requester|user|customer)${names.map((n) => `|${n}`).join("")})(?![\\p{L}\\p{N}])`;
+  // "Her" is also in "her manager".
+  const who = `(?:${named}(?!'s)|(?:them|him)(?!\\p{L})|her(?=\\s*(?:[.,;:!)]|$)| (?:that|the|how|it|about|what|when|to|with|he|she|his)\\b))`;
+  const did = "(?:^[^\\p{L}\\p{N}]*|[;:(\u2013\u2014]\\s*|\\b(?:and|then|i|i've|i have) )(?:already |also |now )?";
+  const answer = "(?:reply|response|answer|message|email|update)";
   const pattern = [
-    `\\b(?:replied|responded|written|wrote)(?: back)? to ${who}`,
-    `\\b(?:told|informed|notified|answered|messaged|emailed) ${who}`,
-    `\\b(?:i|i've|i have|already) (?:already |also )?let ${who} know`,
-    `${who} (?:was|has been|is) (?:already |also |now )?(?:told|informed|notified|answered)\\b`,
-    `\\b(?:reply|response|answer) (?:was|has been) (?:already )?sent\\b`,
+    `${did}(?:replied|responded|written|wrote)(?: back)? to (?:${who}|${named})`,
+    `${did}(?:told|informed|notified|answered|messaged|emailed) ${who}`,
+    // "Let them know" is also an instruction.
+    `\\b(?:(?:i|i've|i have)(?: already| also)?|already) let ${who} know`,
+    `${did}sent (?:${who} (?:an?|the|my) ${answer}|(?:an?|the|my) ${answer} to (?:${who}|${named}))`,
+    `${named} (?:was|has been|is) (?:already |also |now )?(?:told|informed|notified|answered)\\b(?! by\\b)`,
+    `^[^\\p{L}\\p{N}]*${named} (?:informed|notified)(?=\\s*(?:[.,;!]|$)| (?:of|that)\\b)`,
+    `\\b(?:a|the|my) (?:reply|response|answer) (?:was|has been) (?:already )?sent\\b(?! (?:by|from)\\b| to (?!${who}))`,
     `\\bi(?:'ve| have)? (?:already )?(?:replied|responded)\\b(?! to\\b)`,
   ].join("|");
-  return claims(text, new RegExp(pattern, "iu"));
+  // "After the reset, I told them" says it happened.
+  return claims(text.replace(/\b(?:after|before|when|once) [^,.;\n]*, (?=i\b)/gi, ""), new RegExp(pattern, "iu"));
 }
 
 /** Whether a summary says the requester was told something on a ticket where nobody ever answered them. */
@@ -121,7 +132,7 @@ export const unsentReplyNote = (owed: string) =>
   } Then write your full summary for the technicians again.`;
 
 /** For the technicians, under a summary that still says so. */
-export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record for this ticket, so they haven't been told anything yet.";
+export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record for this ticket, apart from any automatic message.";
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);
 
