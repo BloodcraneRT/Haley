@@ -15,18 +15,18 @@
     "@anthropic-ai/sdk": "^0.128.0",
     "@fastify/cors": "^11.3.0",
     "@fastify/static": "^10.1.5",
-    "fastify": "^5.12.5",
+    "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "nodemailer": "^10.0.11",
+    "nodemailer": "^10.6.11",
     "unpdf": "1.8.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
     "@types/nodemailer": "^8.0.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.13"
