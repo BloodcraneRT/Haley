@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AnthropicLlm } from "../src/ai/anthropic.js";
 import { OpenAICompatibleLlm, toOpenAIMessages } from "../src/ai/openai.js";
-import type { ChatMessage } from "../src/ai/types.js";
+import { buildLlm } from "../src/ai/providers.js";
+import { LlmError, type ChatMessage } from "../src/ai/types.js";
+import { CASES } from "../src/evals/cases.js";
+import { runCase } from "../src/evals/run.js";
 import { fakeFetch, makeApp, type FetchCall } from "./helpers.js";
 
 /** A fake chat-completions server that answers with scripted assistant messages. */
@@ -67,6 +70,18 @@ describe("OpenAI-compatible adapter", () => {
     expect(server.calls[0].headers.authorization).toBeUndefined();
     const denied = new OpenAICompatibleLlm({ provider: "openai", model: "m", endpoint: "http://denied.example/v1/chat/completions", apiKey: "k" }, server.impl);
     await expect(denied.create({ system: "s", messages: [], tools: [] })).rejects.toThrow(/authentication failed.*invalid key/);
+  });
+
+  it("keeps the key out of errors when the provider repeats it", async () => {
+    const server = fakeFetch([[/./, (c) => Response.json({ error: { message: `Incorrect API key: ${c.headers.authorization}, gateway ${c.headers["x-gateway"]}` } }, { status: 401 })]]);
+    const profile = { provider: "custom", model: "m", name: "M", base_url: "http://ok.example/v1", options: { extraHeaders: { "x-gateway": "Basic gateway-secret" } } } as never;
+    const failure = await buildLlm(profile, "sk-very-secret", server.impl).create({ system: "s", messages: [], tools: [] }).catch((e: Error) => e);
+    expect(failure).toBeInstanceOf(LlmError);
+    expect((failure as Error).message).toContain("authentication failed (Incorrect API key: Bearer [key hidden], gateway [key hidden])");
+    // The same text reaches the evaluation set's screen and saved file.
+    const trial = await runCase(CASES[0], { llm: buildLlm(profile, "sk-very-secret", server.impl), retryMs: [] });
+    expect(trial.outcome).toBe("error");
+    expect(JSON.stringify(trial)).not.toMatch(/sk-very-secret|gateway-secret/);
   });
 });
 

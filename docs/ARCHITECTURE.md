@@ -96,6 +96,10 @@ On first start, a Claude profile is created from `HALEY_MODEL`, `HALEY_EFFORT` a
 - **Attachments:** `listAttachments` and `getAttachment` bring in files on changed tickets (`seen_attachment_ids`, capped per ticket and per sync). Customer files go through the hub like a message's; technicians' files are stored on an internal note with `technicianFiles`, which keeps them out of Haley's runs.
 - **Schedule:** the scheduler syncs each connection every 2 minutes, and `POST /api/psa/:id/sync` syncs on demand.
 
+### Evaluation set: `server/src/evals/`
+
+`npm run eval` works invented tickets on the sandbox clients with a real model and scores the end state in code. Run it before and after changing the system prompt, tool descriptions or the model. It uses model credit, so it isn't part of CI. See `specs/EVALUATION_SET.md`.
+
 ### Plan mode
 
 A run with `mode: "plan"` works like a live run with one difference: every tool that isn't `read` is simulated. For each simulated step, the action is recorded as `planned`, together with the decision the live policy *would* have made and its reason. The model is told the same thing, so its final message is an exact plan. Plan runs don't touch the ticket's status and never message the requester.

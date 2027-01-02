@@ -17,6 +17,7 @@ Run from the repository root. Needs Node 22.13 or later.
 | One package's tests | `npm --prefix server test` or `npm --prefix web test` |
 | One test file | `npm --prefix server test -- test/phone.test.ts` |
 | Build | `npm run build` |
+| Score a real model on invented tickets (uses model credit) | `npm --prefix server run eval -- --model "<profile name>"` |
 | Check fields on a live PSA (read-only) | `npm --prefix server run probe:psa` |
 
 CI (`.github/workflows/ci.yml`) runs typecheck and tests for both packages, plus the web build. Run the same before pushing, and also search the test output for `Errors` and `Unhandled`.
@@ -36,7 +37,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck and tests for both packages, plus
 - `docs/CHANNELS.md`: channel setup, chat approvals and the phone guide.
 - `docs/M365_ONBOARDING.md` and `docs/PRICING.md`.
 - `docs/research/INTEGRATION_API_NOTES.md`: vendor API notes, which queries are unverified, and the live checklist.
-- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md`, `ARTICLE_REVIEW.md`, `EXCHANGE_PACK.md` (phase 1 built) and `NEO_FOLLOWUPS.md`.
+- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md`, `ARTICLE_REVIEW.md`, `EXCHANGE_PACK.md` (phase 1 built), `EVALUATION_SET.md` and `NEO_FOLLOWUPS.md`.
 
 ## Rules for code
 
