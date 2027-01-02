@@ -10,6 +10,7 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
+import { isReminder, unkeptPromise } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
@@ -534,8 +535,15 @@ export class AgentService {
           if (paused) return;
           continue;
         }
-        default:
-          return this.complete(runId, text);
+        default: {
+          const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
+            ? unkeptPromise(this.store, runId, run.ticket_id)
+            : null;
+          if (!owed) return this.complete(runId, text);
+          messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
+          this.store.saveRunProgress(runId, { messages });
+          continue;
+        }
       }
     }
   }

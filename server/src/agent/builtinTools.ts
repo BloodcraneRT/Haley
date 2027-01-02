@@ -197,6 +197,12 @@ function leftForPerson(store: Store, ticketId: string): string {
     .join(" Also, ");
 }
 
+/** Whether this run handed the ticket to a person who still has it. A later run may have been given it back. */
+function escalatedBy(store: Store, run: Run, ticketId: string): boolean {
+  if (store.getTicket(ticketId)?.status !== "escalated") return false;
+  return store.listTicketEvents(ticketId).some((e) => e.author === AGENT && e.created_at >= run.created_at && (e.kind === "escalation" || (e.kind === "status_change" && e.meta.to === "escalated")));
+}
+
 function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyDelivery | null): HaleyTool[] {
   return [
     defineTool({
@@ -234,18 +240,26 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
             throw new Error(`Not resolved: the outcome of "${waiting.map((c) => c.description).join('", "')}" isn't known yet. You'll be brought back to this ticket when it is. Tell the requester you're checking, and finish this pass.`);
           }
         }
-        const changes = { ...input };
+        const changes: typeof input & { assignee?: string } = { ...input };
         const kept: string[] = [];
+        const notes: string[] = [];
+        // A handed-over ticket would drop off the escalated list with nobody on it.
+        if (input.status && input.status !== "escalated" && escalatedBy(store, run, ticketId)) {
+          delete changes.status;
+          notes.push("The status stayed escalated, because you handed this ticket to a technician.");
+        }
+        if (input.status === "escalated" && store.getTicket(ticketId)?.assignee === AGENT) changes.assignee = "unassigned";
         // Viewers see titles and categories in every list and report, so they can't carry what a private lookup showed.
         if (store.privateSince(ticketId)) {
           if (changes.title !== undefined) kept.push("title");
           if (changes.category !== undefined && !TICKET_CATEGORIES.includes(changes.category)) kept.push("category");
           for (const field of kept) delete changes[field as "title" | "category"];
         }
+        if (kept.length) notes.push(`The ${kept.join(" and ")} stayed as before: you've looked up private details on this ticket, and everyone can see those fields. The category can still be one of ${TICKET_CATEGORIES.join(", ")}.`);
         const t = store.updateTicket(ticketId, changes as never, AGENT);
         return {
           ok: true, status: t?.status, priority: t?.priority, category: t?.category,
-          ...(kept.length ? { note: `The ${kept.join(" and ")} stayed as before: you've looked up private details on this ticket, and everyone can see those fields. The category can still be one of ${TICKET_CATEGORIES.join(", ")}.` } : {}),
+          ...(notes.length ? { note: notes.join(" ") } : {}),
         };
       },
     }),

@@ -187,7 +187,7 @@ describe("what the record says on an approval", () => {
   it("tells Haley that an unverified request waits, and nothing about a technician entering it", async () => {
     const llm = new ScriptedLlm(turn(text("Ok.")));
     await (await setup(llm)).work();
-    expect(firstUserText(llm.requests[0])).toContain("every change on this ticket waits for a technician");
+    expect(firstUserText(llm.requests[0])).toContain("a technician approves every change on this ticket");
     expect(firstUserText(llm.requests[0])).not.toContain("entered by a technician");
   });
 });
