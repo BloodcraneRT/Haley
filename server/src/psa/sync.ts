@@ -417,7 +417,10 @@ export class PsaSync {
     const since = connection.last_sync_at ?? "";
     for (const link of this.store.listTicketLinks({ connectionId: connection.id })) {
       const ticket = this.store.getTicket(link.ticket_id);
-      if (!ticket || (!link.push_attempts && since && ticket.updated_at < since && coarse(ticket.status) === link.last_status)) continue;
+      if (!ticket) continue;
+      const unchanged = since !== "" && ticket.updated_at < since;
+      const givenUp = link.push_attempts >= MAX_PUSH_ATTEMPTS;
+      if (unchanged && (givenUp || (!link.push_attempts && coarse(ticket.status) === link.last_status))) continue;
       const pushed = [...link.pushed_event_ids];
       const seen = [...link.seen_comment_ids];
       let lastStatus = link.last_status;
@@ -462,9 +465,10 @@ export class PsaSync {
     result: SyncResult,
   ) {
     const message = err instanceof Error ? err.message : String(err);
-    const attempts = link.push_attempts + 1;
+    // A ticket that had been given up on and then changed starts counting again.
+    const attempts = (link.push_attempts >= MAX_PUSH_ATTEMPTS ? 0 : link.push_attempts) + 1;
     const giveUp = attempts >= MAX_PUSH_ATTEMPTS;
-    this.store.updateTicketLink(link.ticket_id, connection.id, { ...progress, pushAttempts: giveUp ? 0 : attempts });
+    this.store.updateTicketLink(link.ticket_id, connection.id, { ...progress, pushAttempts: attempts });
     result.errors.push(`Updating #${link.external_number || link.external_id}${giveUp ? ` stopped after ${attempts} tries` : ""}: ${message}`);
     if (giveUp) {
       this.store.audit({ actor: connection.name, action: "psa.push_skipped", target: link.ticket_id, detail: { externalId: link.external_id, number: link.external_number, error: message } });

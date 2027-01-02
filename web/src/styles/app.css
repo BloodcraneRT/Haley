@@ -6068,3 +6068,28 @@ a.psa-source-chip:hover {
   width: auto;
   min-width: 0;
 }
+
+/* Line-by-line changes between two versions of an article. */
+.changes {
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.changes-line {
+  display: grid;
+  grid-template-columns: 2ch 1fr;
+  padding: 1px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.changes-line.is-added {
+  background: var(--tone-green-bg);
+  color: var(--tone-green-fg);
+}
+.changes-line.is-removed {
+  background: var(--tone-red-bg);
+  color: var(--tone-red-fg);
+}

@@ -20,7 +20,7 @@ const STATUS_TEXT: Record<TicketStatus, { label: string; note: string }> = {
 
 /** An escalated ticket nobody has taken yet shouldn't tell the requester that someone has. */
 const statusFor = (ticket: Ticket) =>
-  ticket.status === "escalated" && ticket.assignee === "unassigned"
+  ticket.status === "escalated" && ["unassigned", "haley"].includes(ticket.assignee)
     ? { label: "Waiting for a technician", note: "This needs a technician. It's in their queue and they'll reply here." }
     : STATUS_TEXT[ticket.status];
 

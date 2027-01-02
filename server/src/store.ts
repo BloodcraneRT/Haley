@@ -39,6 +39,8 @@ import type {
   IntakeKey,
   FixCheck,
   FixState,
+  KbDraft,
+  KbVersion,
   IntakeSettings,
 } from "./types.js";
 import type { Role } from "./auth/access.js";
@@ -91,6 +93,9 @@ export interface TicketFilter {
   flag?: "frustrated" | "vip";
   limit?: number;
 }
+
+/** Earlier copies kept per article. */
+const MAX_ARTICLE_VERSIONS = 20;
 
 export class Store {
   constructor(
@@ -1648,6 +1653,17 @@ export class Store {
     return Number(row.n);
   }
 
+  /** Runs started by an outcome since the ticket last went to a person or somebody wrote on it. */
+  fixPasses(ticketId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM runs WHERE ticket_id = ? AND created_by = 'fix-check'
+         AND created_at > COALESCE((SELECT MAX(created_at) FROM ticket_events WHERE ticket_id = ? AND kind IN ('escalation', 'comment')), '')`,
+      )
+      .get(ticketId, ticketId) as Row;
+    return Number(row.n);
+  }
+
   postponeFixCheck(actionId: string, nextLookAt: string, detail: string): void {
     this.db.prepare("UPDATE fix_checks SET next_look_at = ?, detail = ? WHERE action_id = ? AND state = 'pending'").run(nextLookAt, detail.slice(0, 500), actionId);
   }
@@ -1662,6 +1678,10 @@ export class Store {
 
   // ------------------------------------------------------------------ kb
 
+  /**
+   * Creates or changes an article, keeping the earlier copy. `author` is the person who wrote or approved this text,
+   * or "haley" when nobody has looked at it.
+   */
   saveArticle(input: {
     id?: string;
     orgId: string | null;
@@ -1670,23 +1690,99 @@ export class Store {
     tags?: string[];
     source?: KbArticle["source"];
     runId?: string | null;
-  }): KbArticle {
+    author?: string;
+  }, atomic = <T>(fn: () => T) => tx(this.db, fn)): KbArticle {
     const ts = now();
+    const author = input.author ?? (input.source === "agent" ? "haley" : "a technician");
+    const person = author === "haley" ? null : author;
     const existing = input.id ? this.getArticle(input.id) : null;
     if (existing) {
-      this.db
-        .prepare("UPDATE kb_articles SET title = ?, body = ?, tags = ?, updated_at = ? WHERE id = ?")
-        .run(input.title, input.body, json(input.tags ?? existing.tags), ts, existing.id);
+      const tags = input.tags ?? existing.tags;
+      if (input.title === existing.title && input.body === existing.body && json(tags) === json(existing.tags)) {
+        return person ? this.markArticleReviewed(existing.id) : existing;
+      }
+      atomic(() => {
+        this.db
+          .prepare("INSERT INTO kb_versions (article_id, version, title, body, tags, author, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .run(existing.id, existing.version, existing.title, existing.body, json(existing.tags), existing.updated_by, existing.updated_at);
+        this.db.prepare("DELETE FROM kb_versions WHERE article_id = ? AND version <= ?").run(existing.id, existing.version - MAX_ARTICLE_VERSIONS);
+        this.db
+          .prepare(
+            `UPDATE kb_articles SET title = ?, body = ?, tags = ?, updated_at = ?, version = version + 1, updated_by = ?,
+             edited_by = COALESCE(?, edited_by), reviewed_at = ? WHERE id = ?`,
+          )
+          .run(input.title, input.body, json(tags), ts, author, person, person ? ts : null, existing.id);
+      });
       return this.getArticle(existing.id)!;
     }
     const id = newId("kb");
     this.db
       .prepare(
-        `INSERT INTO kb_articles (id, org_id, title, body, tags, source, run_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO kb_articles (id, org_id, title, body, tags, source, run_id, created_at, updated_at, updated_by, edited_by, reviewed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, input.orgId, input.title, input.body, json(input.tags ?? []), input.source ?? "manual", input.runId ?? null, ts, ts);
+      .run(id, input.orgId, input.title, input.body, json(input.tags ?? []), input.source ?? "manual", input.runId ?? null, ts, ts, author, person, person ? ts : null);
     return this.getArticle(id)!;
+  }
+
+  markArticleReviewed(id: string): KbArticle {
+    this.db.prepare("UPDATE kb_articles SET reviewed_at = ? WHERE id = ?").run(now(), id);
+    return this.getArticle(id)!;
+  }
+
+  /** Newest first. */
+  listArticleVersions(articleId: string): KbVersion[] {
+    const rows = this.db.prepare("SELECT * FROM kb_versions WHERE article_id = ? ORDER BY version DESC").all(articleId) as Row[];
+    return rows.map((r) => ({ ...(r as unknown as KbVersion), tags: parse(r.tags, []) }));
+  }
+
+  /** Holds an article for review. A ticket (or task run) that proposes the same change again replaces its own draft. */
+  saveDraft(input: { articleId: string | null; orgId: string | null; title: string; body: string; tags: string[]; runId: string; ticketId: string | null }): KbDraft {
+    const ts = now();
+    const same = this.listDrafts().find(
+      (d) =>
+        (input.ticketId ? d.ticket_id === input.ticketId : d.run_id === input.runId) &&
+        d.org_id === input.orgId &&
+        d.article_id === input.articleId &&
+        (input.articleId !== null || d.title.toLowerCase() === input.title.toLowerCase()),
+    );
+    if (same) {
+      this.db
+        .prepare("UPDATE kb_drafts SET title = ?, body = ?, tags = ?, run_id = ?, updated_at = ? WHERE id = ?")
+        .run(input.title, input.body, json(input.tags), input.runId, ts, same.id);
+      return this.getDraft(same.id)!;
+    }
+    const id = newId("kbd");
+    this.db
+      .prepare(
+        `INSERT INTO kb_drafts (id, article_id, org_id, title, body, tags, run_id, ticket_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.articleId, input.orgId, input.title, input.body, json(input.tags), input.runId, input.ticketId, ts, ts);
+    return this.getDraft(id)!;
+  }
+
+  getDraft(id: string): KbDraft | null {
+    const row = this.db.prepare("SELECT * FROM kb_drafts WHERE id = ?").get(id) as Row | undefined;
+    return row ? { ...(row as unknown as KbDraft), tags: parse(row.tags, []) } : null;
+  }
+
+  /** Oldest first, so the ones waiting longest are on top. */
+  listDrafts(): KbDraft[] {
+    const rows = this.db.prepare("SELECT * FROM kb_drafts ORDER BY created_at, rowid").all() as Row[];
+    return rows.map((r) => ({ ...(r as unknown as KbDraft), tags: parse(r.tags, []) }));
+  }
+
+  /** Turns a draft into the article, as the technician left it. */
+  publishDraft(draft: KbDraft, text: { title: string; body: string; tags: string[]; author: string }): KbArticle {
+    return tx(this.db, () => {
+      this.deleteDraft(draft.id);
+      return this.saveArticle({ ...text, id: draft.article_id ?? undefined, orgId: draft.org_id, source: "agent", runId: draft.run_id }, (fn) => fn());
+    });
+  }
+
+  deleteDraft(id: string): boolean {
+    return this.db.prepare("DELETE FROM kb_drafts WHERE id = ?").run(id).changes > 0;
   }
 
   getArticle(id: string): KbArticle | null {
@@ -2080,6 +2176,17 @@ export class Store {
     return (rows as Row[]).map((r) => ({ ...(r as unknown as AuditEntry), detail: parse(r.detail, {}) }));
   }
 
+  /** Failed starts of a schedule since it was last given up on. */
+  failedStarts(scheduleId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE target = ? AND action = 'schedule.start_failed'
+         AND rowid > COALESCE((SELECT MAX(rowid) FROM audit_log WHERE target = ? AND action = 'schedule.gave_up'), 0)`,
+      )
+      .get(scheduleId, scheduleId) as Row;
+    return Number(row.n);
+  }
+
   countTicketsFromRequesterSince(orgId: string, requesterEmail: string, since: string): number {
     const row = this.db
       .prepare("SELECT COUNT(*) AS n FROM tickets WHERE org_id = ? AND LOWER(requester_email) = LOWER(?) AND created_at >= ?")
@@ -2127,6 +2234,7 @@ export class Store {
         "SELECT COUNT(*) AS n FROM actions WHERE status = 'executed' AND risk IN ('write', 'destructive') AND executed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')",
       ),
       kbArticles: one("SELECT COUNT(*) AS n FROM kb_articles"),
+      kbDrafts: one("SELECT COUNT(*) AS n FROM kb_drafts"),
       activeRuns: one("SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running')"),
     };
   }

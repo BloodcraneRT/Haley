@@ -289,7 +289,9 @@ describe("agent knowledge base isolation", () => {
     expect(store.getArticle(global.id)!.body).toBe("The original shared procedure.");
     expect(store.searchArticles({ orgId: "another-org" }).map((a) => a.title)).toEqual(["Global procedure"]);
     const task = agent.startTaskRun(org.id, "Shared runbook", "Write a shared runbook", "tech"); await agent.settled(task.id);
-    expect(store.searchArticles({ orgId: "another-org" }).some((a) => a.title === "Technician global")).toBe(true);
+    // Allowed, but text for every client waits for review.
+    expect(store.listDrafts().map((d) => [d.title, d.org_id])).toEqual([["Client procedure", org.id], ["Technician global", null]]);
+    expect(store.searchArticles({ orgId: "another-org" }).map((a) => a.title)).toEqual(["Global procedure"]);
     await app.close();
   });
 });

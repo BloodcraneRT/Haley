@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_ONCE_TRIES } from "../src/scheduler.js";
 import { makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const DAY = 86_400_000;
@@ -74,6 +75,26 @@ describe("scheduled task overlap", () => {
       expect(started).toHaveLength(1);
       await agent.settled(started[0].runId);
       expect(store.getSchedule(schedule.id)!.enabled).toBe(false);
+    } finally { await app.close(); }
+  });
+
+  it("gives a one-time follow-up that never starts to a person after a day", async () => {
+    const { app, store, agent, scheduler } = await makeApp(new ScriptedLlm());
+    try {
+      const org = store.createOrg({ name: "Acme" });
+      const ticket = store.createTicket({ orgId: org.id, title: "Temporary access" });
+      store.updateTicket(ticket.id, { status: "resolved" }, "haley");
+      const now = Date.now();
+      const schedule = store.createSchedule({ orgId: org.id, ticketId: ticket.id, title: "Remove access", instruction: "Remove it", cadence: "once", nextRunAt: new Date(now - 1000).toISOString(), createdBy: "haley" });
+      agent.startTicketRun = () => { throw new Error("No model configured."); };
+      const hours = async (from: number, to: number) => { for (let h = from; h < to; h++) await scheduler.tick(now + h * 3_600_001); };
+      await hours(0, MAX_ONCE_TRIES - 1);
+      expect(store.getSchedule(schedule.id)!.enabled).toBe(true);
+      await hours(MAX_ONCE_TRIES - 1, MAX_ONCE_TRIES + 10);
+      expect(store.getSchedule(schedule.id)!.enabled).toBe(false);
+      expect(store.getTicket(ticket.id)).toMatchObject({ status: "escalated", assignee: "unassigned" });
+      expect(store.listTicketEvents(ticket.id).filter((e) => e.meta.scheduleGaveUp)).toHaveLength(1);
+      expect(store.listAudit().filter((a) => a.action === "schedule.start_failed")).toHaveLength(MAX_ONCE_TRIES);
     } finally { await app.close(); }
   });
 

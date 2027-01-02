@@ -7,6 +7,8 @@ import type { FixCheck, FixState } from "./types.js";
 
 /** A change that failed this many times on one ticket goes to a person instead of being tried again. */
 export const MAX_FAILED_FIXES = 3;
+/** Passes Haley takes on a ticket just to act on outcomes, before a person looks at why it isn't finished. */
+export const MAX_FIX_PASSES = 5;
 export const FIRST_LOOK_MS = 2 * 60_000;
 const MAX_WAIT_MS = 30 * 60_000;
 const LOOK_TIMEOUT_MS = 30_000;
@@ -125,6 +127,12 @@ export class FixChecks {
     // With more outcomes on the way, one pass at the end covers them all. A failure doesn't wait.
     const checks = this.store.listFixChecks({ ticketId });
     if (checks.some((c) => c.state === "pending") && !checks.some((c) => c.state === "failed" && !c.reported_at)) return;
+    if (this.store.fixPasses(ticketId) >= MAX_FIX_PASSES) {
+      this.store.markFixesReported(ticketId);
+      this.store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, "haley");
+      this.store.addTicketEvent(ticketId, "escalation", "haley", `Haley went back to this ticket ${MAX_FIX_PASSES} times to act on the results of her changes, and it still isn't finished, so she stopped. The notes that start with "Checked" say what happened.`, { fixCheck: "passes" });
+      return;
+    }
     try {
       this.agent.startTicketRun(ticketId, "fix-check", "live", FOLLOW_UP);
     } catch (err) {

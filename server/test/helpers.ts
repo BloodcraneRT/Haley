@@ -27,6 +27,10 @@ export class ScriptedLlm implements LlmClient {
     this.steps = steps;
   }
 
+  push(...steps: Step[]): void {
+    this.steps.push(...steps);
+  }
+
   async create(req: LlmRequest): Promise<ModelResponse> {
     // Snapshot: the runner keeps appending to the same array.
     this.requests.push(structuredClone(req));

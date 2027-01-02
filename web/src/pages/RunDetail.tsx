@@ -316,6 +316,7 @@ export function ToolCall({
   const pending = action?.status === "pending_approval";
   const planned = action?.status === "planned";
   const live = planned ? liveOutcome(action?.result) : null;
+  const draftId = tool === "save_knowledge_article" ? (action?.result as { draftId?: string } | null)?.draftId : undefined;
   return (
     <li
       id={action ? `action-${action.id}` : undefined}
@@ -339,6 +340,11 @@ export function ToolCall({
       {action?.check?.detail && (
         <div className="muted" style={{ padding: "0 10px 6px", fontSize: "var(--text-sm)" }}>
           {action.check.detail}
+        </div>
+      )}
+      {draftId && (
+        <div className="muted" style={{ padding: "0 10px 6px", fontSize: "var(--text-sm)" }}>
+          Saved as a draft. <Link to={`/kb/drafts/${draftId}`}>Review it</Link>
         </div>
       )}
       {live && <div className="planned-note">{live}</div>}

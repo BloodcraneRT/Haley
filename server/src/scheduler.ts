@@ -20,6 +20,8 @@ export function nextOccurrence(from: string, cadence: Cadence, nowMs: number): s
 
 /** How long a one-time schedule that couldn't start waits before the next try. */
 const ONCE_RETRY_MS = 3_600_000;
+/** About a day of hourly tries, then a person takes over. */
+export const MAX_ONCE_TRIES = 24;
 
 export interface TickResult {
   started: Array<{ scheduleId: string; runId: string }>;
@@ -145,18 +147,30 @@ export class Scheduler {
     reschedule();
   }
 
-  /** A one-time follow-up that couldn't start is tried again later, and its ticket says so once. */
+  /** A one-time follow-up that couldn't start is tried again later, and its ticket says so once. After a day it goes to a person. */
   private retryOnce(schedule: Schedule, nowMs: number, reason: string) {
     this.store.updateSchedule(schedule.id, { next_run_at: new Date(nowMs + ONCE_RETRY_MS).toISOString() });
     this.store.audit({ orgId: schedule.org_id, actor: "scheduler", action: "schedule.start_failed", target: schedule.id, detail: { title: schedule.title, error: reason } });
-    if (!schedule.ticket_id || !this.store.getTicket(schedule.ticket_id)) return;
+    const tries = this.store.failedStarts(schedule.id);
+    const ticket = schedule.ticket_id ? this.store.getTicket(schedule.ticket_id) : null;
+    if (tries >= MAX_ONCE_TRIES) {
+      this.store.updateSchedule(schedule.id, { next_run_at: null, enabled: false });
+      this.store.audit({ orgId: schedule.org_id, actor: "scheduler", action: "schedule.gave_up", target: schedule.id, detail: { title: schedule.title, tries, error: reason } });
+      if (!ticket) return;
+      // The work was promised, so even a resolved ticket goes back to a person. One a person already has stays theirs.
+      const withPerson = ticket.assignee !== "haley" && ticket.assignee !== "unassigned";
+      this.store.updateTicket(ticket.id, { status: "escalated", ...(withPerson ? {} : { assignee: "unassigned" }) }, "scheduler");
+      this.store.addTicketEvent(ticket.id, "escalation", "scheduler", `The scheduled follow-up "${schedule.title}" couldn't start after ${tries} tries, so Haley stopped trying. It still needs doing: ${schedule.instruction} Last error: ${reason}`, { scheduleGaveUp: schedule.id, error: true });
+      return;
+    }
+    if (!schedule.ticket_id || !ticket) return;
     const noted = this.store.listTicketEvents(schedule.ticket_id).some((e) => e.meta.scheduleFailed === schedule.id);
     if (noted) return;
     this.store.addTicketEvent(
       schedule.ticket_id,
       "agent_note",
       "scheduler",
-      `The scheduled follow-up "${schedule.title}" couldn't start: ${reason} Haley will keep trying every hour. Check it if it's time-sensitive.`,
+      `The scheduled follow-up "${schedule.title}" couldn't start: ${reason} Haley will try every hour for a day. Check it if it's time-sensitive.`,
       { scheduleFailed: schedule.id, error: true },
     );
   }

@@ -25,6 +25,8 @@ describe("working hours", () => {
   it("handles overnight ranges, weekends and time away", () => {
     // Sunday 22:00 to Monday 10:00 covers Monday 09:00.
     expect(isWorking(chicago({ sun: [["22:00", "10:00"]] }), MON_9AM_CHICAGO)).toBe(true);
+    // Sunday's shift ended at 06:00 and Monday's hasn't started, so Monday 09:00 is off.
+    expect(isWorking(chicago({ sun: [["22:00", "06:00"]], mon: [["22:00", "06:00"]] }), MON_9AM_CHICAGO)).toBe(false);
     expect(isWorking(chicago({ sat: [["09:00", "12:00"]] }), MON_9AM_CHICAGO)).toBe(false);
     expect(nextOn(chicago({ sat: [["09:00", "12:00"]] }), MON_9AM_CHICAGO)).toBe("Sat 09:00");
     const away = chicago(weekdays("08:00", "17:00"), "2026-10-13");

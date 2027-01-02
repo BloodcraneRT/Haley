@@ -36,7 +36,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck and tests for both packages, plus
 - `docs/CHANNELS.md`: channel setup, chat approvals and the phone guide.
 - `docs/M365_ONBOARDING.md` and `docs/PRICING.md`.
 - `docs/research/INTEGRATION_API_NOTES.md`: vendor API notes, which queries are unverified, and the live checklist.
-- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md` and `NEO_FOLLOWUPS.md`.
+- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md`, `ARTICLE_REVIEW.md` and `NEO_FOLLOWUPS.md`.
 
 ## Rules for code
 

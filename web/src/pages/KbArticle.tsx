@@ -1,8 +1,10 @@
-import { ChevronRight, Eye, Globe, Pencil, Sparkles, Trash } from "lucide-react";
+import { Check, ChevronRight, Eye, Globe, Pencil, Sparkles, Trash } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError, errorMessage, type KbArticle } from "../api";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
+import { Changes } from "../components/Changes";
+import { Disclosure } from "../components/Disclosure";
 import { Markdown } from "../components/Markdown";
 import { ConfirmModal } from "../components/Modal";
 import { PageHeader } from "../components/PageHeader";
@@ -16,7 +18,7 @@ const parseTags = (s: string) =>
     .map((t) => t.trim())
     .filter(Boolean);
 
-function ArticleEditor({
+export function ArticleEditor({
   initial,
   scopeField,
   busy,
@@ -173,13 +175,15 @@ export function KbNewPage() {
 export function KbArticlePage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { toast, refreshStats } = useApp();
+  const { toast, refreshStats, role } = useApp();
+  const canEdit = role !== "viewer";
   const article = usePoll(() => api.article(id), [id]);
   const orgs = usePoll(() => api.orgs(), []);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const versions = usePoll(() => api.articleVersions(id), [id, article.data?.version]);
 
   if (article.error instanceof ApiError && article.error.status === 404) {
     return (
@@ -224,6 +228,21 @@ export function KbArticlePage() {
     }
   };
 
+  const change = async (work: Promise<KbArticle>, done: string) => {
+    setBusy(true);
+    try {
+      const updated = await work;
+      article.mutate(() => updated);
+      toast(done);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+      void article.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unreviewed = a.source === "agent" && !a.reviewed_at;
+
   const scope = (
     <span className="row" style={{ gap: 5 }}>
       {a.org_id ? <Link to={`/clients/${a.org_id}`}>{orgName}</Link> : (
@@ -256,7 +275,7 @@ export function KbArticlePage() {
               </span>
               {a.source === "agent" && (
                 <span className="haley-badge">
-                  <Sparkles className="icon-sm" aria-hidden="true" /> Written by Haley
+                  <Sparkles className="icon-sm" aria-hidden="true" /> Written by Haley{unreviewed ? ", not reviewed" : ""}
                 </span>
               )}
               {a.run_id && <Link to={`/runs/${a.run_id}`}>View source run</Link>}
@@ -266,6 +285,11 @@ export function KbArticlePage() {
         actions={
           !editing && (
             <>
+              {unreviewed && canEdit && (
+                <button className="btn" disabled={busy} onClick={() => change(api.markArticleReviewed(a.id, a.version), "Marked as reviewed.")}>
+                  <Check className="icon-sm" aria-hidden="true" /> Mark as reviewed
+                </button>
+              )}
               <button className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
                 <Trash className="icon-sm" aria-hidden="true" /> Delete
               </button>
@@ -311,6 +335,32 @@ export function KbArticlePage() {
           {a.body.trim() ? <Markdown source={a.body} className="md-article" /> : <p className="muted">This article is empty. Use Edit to add content.</p>}
         </article>
       )}
+      {!editing && Boolean(versions.data?.length) && (
+        <section className="card card-pad" style={{ marginTop: 16 }} aria-labelledby="kb-history">
+          <div className="section-title">
+            <h2 id="kb-history">Earlier copies</h2>
+          </div>
+          {versions.data!.map((v) => (
+            <Disclosure
+              key={v.version}
+              summary={
+                <span>
+                  Version {v.version}, by {v.author === "haley" ? "Haley" : v.author}, <RelativeTime iso={v.saved_at} />
+                </span>
+              }
+            >
+              {v.title !== a.title && <p className="secondary">Title: {v.title}</p>}
+              <p className="secondary">What changed since this copy:</p>
+              <Changes before={v.body} after={a.body} />
+              {canEdit && (
+                <button className="btn" style={{ marginTop: 10 }} disabled={busy} onClick={() => change(api.restoreArticle(a.id, v.version), `Version ${v.version} restored.`)}>
+                  Restore this copy
+                </button>
+              )}
+            </Disclosure>
+          ))}
+        </section>
+      )}
       <ConfirmModal
         open={confirmDelete}
         title="Delete this article?"
@@ -319,7 +369,7 @@ export function KbArticlePage() {
         onConfirm={remove}
         onClose={() => setConfirmDelete(false)}
       >
-        “{a.title}” will be removed for everyone, and Haley will no longer find it. This can't be undone.
+        “{a.title}” will be removed for everyone, and Haley will no longer find it. Its earlier copies go too. This can't be undone.
       </ConfirmModal>
     </>
   );

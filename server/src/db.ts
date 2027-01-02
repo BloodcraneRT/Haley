@@ -416,6 +416,38 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX IF NOT EXISTS idx_fix_checks_due ON fix_checks(state, next_look_at);
    CREATE INDEX IF NOT EXISTS idx_fix_checks_ticket ON fix_checks(ticket_id);`,
+  // 24: earlier copies of articles, and Haley's articles held for review
+  `ALTER TABLE kb_articles ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE kb_articles ADD COLUMN updated_by TEXT NOT NULL DEFAULT '';
+   ALTER TABLE kb_articles ADD COLUMN edited_by TEXT;
+   ALTER TABLE kb_articles ADD COLUMN reviewed_at TEXT;
+   UPDATE kb_articles SET edited_by = (
+     SELECT actor FROM audit_log WHERE target = kb_articles.id AND action IN ('kb.created', 'kb.updated') ORDER BY created_at DESC LIMIT 1
+   );
+   UPDATE kb_articles SET edited_by = 'a technician' WHERE edited_by IS NULL AND source = 'manual';
+   UPDATE kb_articles SET updated_by = COALESCE(edited_by, 'haley'), reviewed_at = CASE WHEN edited_by IS NULL THEN NULL ELSE updated_at END;
+   CREATE TABLE IF NOT EXISTS kb_versions (
+     article_id TEXT NOT NULL REFERENCES kb_articles(id) ON DELETE CASCADE,
+     version INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     body TEXT NOT NULL,
+     tags TEXT NOT NULL,
+     author TEXT NOT NULL,
+     saved_at TEXT NOT NULL,
+     PRIMARY KEY (article_id, version)
+   );
+   CREATE TABLE IF NOT EXISTS kb_drafts (
+     id TEXT PRIMARY KEY,
+     article_id TEXT REFERENCES kb_articles(id) ON DELETE CASCADE,
+     org_id TEXT REFERENCES orgs(id) ON DELETE CASCADE,
+     title TEXT NOT NULL,
+     body TEXT NOT NULL,
+     tags TEXT NOT NULL,
+     run_id TEXT NOT NULL,
+     ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 export function openDb(path: string): Db {

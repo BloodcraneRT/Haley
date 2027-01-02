@@ -328,10 +328,44 @@ export interface KbArticle {
   run_id: string | null;
   created_at: string;
   updated_at: string;
+  version: number;
+  /** When a person last checked the current text; null when nobody has. */
+  reviewed_at: string | null;
 }
 
 export interface KbArticleListItem extends KbArticle {
   org_name: string;
+}
+
+export interface KbVersion {
+  version: number;
+  title: string;
+  body: string;
+  tags: string[];
+  author: string;
+  saved_at: string;
+}
+
+/** An article, or a change to one, that Haley wrote and nobody has published. */
+export interface KbDraft {
+  id: string;
+  /** The article it changes; null for a new one. */
+  article_id: string | null;
+  org_id: string | null;
+  org_name: string;
+  title: string;
+  body: string;
+  tags: string[];
+  run_id: string;
+  ticket: { id: string; number: number; title: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KbDraftDetail extends KbDraft {
+  article: KbArticle | null;
+  /** Lines that look like they hold a password, key or code. */
+  possibleSecrets: string[];
 }
 
 export interface AuditEntry {
@@ -1038,6 +1072,7 @@ export interface Stats {
   resolvedThisWeek: number;
   actionsExecutedThisWeek: number;
   kbArticles: number;
+  kbDrafts: number;
   activeRuns: number;
   /** Open tickets past their response or resolution SLA. */
   slaBreached: number;
@@ -1454,6 +1489,14 @@ export const api = {
   article: (id: string) => get<KbArticle>(`/api/kb/${enc(id)}`),
   createArticle: (input: ArticleInput) => post<KbArticle>("/api/kb", input),
   updateArticle: (id: string, input: Partial<ArticleInput>) => put<KbArticle>(`/api/kb/${enc(id)}`, input),
+  articleVersions: (id: string) => get<KbVersion[]>(`/api/kb/${enc(id)}/versions`),
+  restoreArticle: (id: string, version: number) => post<KbArticle>(`/api/kb/${enc(id)}/versions/${version}/restore`),
+  markArticleReviewed: (id: string, version: number) => post<KbArticle>(`/api/kb/${enc(id)}/reviewed`, { version }),
+  kbDrafts: () => get<KbDraft[]>("/api/kb-drafts"),
+  kbDraft: (id: string) => get<KbDraftDetail>(`/api/kb-drafts/${enc(id)}`),
+  publishDraft: (id: string, input: { title: string; body: string; tags: string[]; articleVersion: number | null }) =>
+    post<KbArticle>(`/api/kb-drafts/${enc(id)}/publish`, input),
+  discardDraft: (id: string) => del<{ ok: true }>(`/api/kb-drafts/${enc(id)}`),
   deleteArticle: (id: string) => del<{ ok: true }>(`/api/kb/${enc(id)}`),
 
   audit: (q: { orgId?: string; limit?: number } = {}) => get<AuditEntry[]>("/api/audit", q),
