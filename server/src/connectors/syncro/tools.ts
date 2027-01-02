@@ -255,6 +255,7 @@ export function syncroRmmTools(api: SyncroRmmApi, customerId: number, allowedScr
         const vars = i.variables && Object.keys(i.variables).length ? ` with ${Object.entries(i.variables).map(([k, v]) => `${k}=${v}`).join(", ")}` : "";
         return `Run Syncro script "${i.script}" on ${i.device}${vars}`;
       },
+      verify: { unavailable: "Syncro's API doesn't report script results." },
       resolveTargets: ownerOf,
       guard: async ({ device: ref, script }) => {
         await resolveDevice(ref);
@@ -270,7 +271,7 @@ export function syncroRmmTools(api: SyncroRmmApi, customerId: number, allowedScr
           freq: "once",
           ...(variables && Object.keys(variables).length ? { script_options: { runtime_variables: variables } } : {}),
         });
-        return { queued: true, device: a.name, deviceId: a.id, script: s.name, scriptId: s.id, note: "Syncro queued the script; check the device's alerts or ask the user in a few minutes." };
+        return { queued: true, device: a.name, deviceId: a.id, script: s.name, scriptId: s.id };
       },
     }),
     defineTool({

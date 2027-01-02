@@ -8,7 +8,7 @@ import { CodeBlock, Disclosure } from "../components/Disclosure";
 import { EmptyState, ErrorBanner, Loading, Spinner } from "../components/Feedback";
 import { Markdown } from "../components/Markdown";
 import { PageHeader } from "../components/PageHeader";
-import { ActionStatusPill, Pill, RiskPill, RunModeBadge, RunStatusPill } from "../components/Pill";
+import { ActionStatusPill, FixStatePill, Pill, RiskPill, RunModeBadge, RunStatusPill } from "../components/Pill";
 import { RelativeTime } from "../components/RelativeTime";
 import { RevealSecretButton } from "../components/RevealSecret";
 import { usePoll } from "../hooks/usePoll";
@@ -299,7 +299,7 @@ function Transcript({ detail, onDecided }: { detail: RunDetail; onDecided: () =>
   );
 }
 
-function ToolCall({
+export function ToolCall({
   tool,
   input,
   action,
@@ -334,7 +334,13 @@ function ToolCall({
             {result.isError ? "Error" : "Done"}
           </Pill>
         ) : null}
+        {action?.check && <FixStatePill state={action.check.state} />}
       </div>
+      {action?.check?.detail && (
+        <div className="muted" style={{ padding: "0 10px 6px", fontSize: "var(--text-sm)" }}>
+          {action.check.detail}
+        </div>
+      )}
       {live && <div className="planned-note">{live}</div>}
       {action?.policy_reason?.trim() && (action.status === "pending_approval" || action.status === "blocked" || action.decided_by || planned) && (
         <div style={{ padding: "0 10px 8px" }}>
@@ -358,6 +364,11 @@ function ToolCall({
         {result && (
           <Disclosure summary={result.isError ? <span style={{ color: "var(--tone-red-fg)" }}>Error</span> : "Result"} defaultOpen={result.isError}>
             <CodeBlock value={result.content} error={result.isError} />
+          </Disclosure>
+        )}
+        {action?.check?.output && (
+          <Disclosure summary="Output from the device">
+            <CodeBlock value={action.check.output} />
           </Disclosure>
         )}
         {action?.has_secrets && (

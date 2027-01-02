@@ -282,7 +282,12 @@ export interface Action {
   decided_at: string | null;
   executed_at: string | null;
   created_at: string;
+  /** What became of a change that finishes later (a script, a restart); null for everything else. */
+  check?: { state: FixState; detail: string; output: string; settled_at: string | null } | null;
 }
+
+/** "finished" means the change completed, which doesn't prove the user's problem is gone. */
+export type FixState = "pending" | "fixed" | "finished" | "failed" | "unclear";
 
 export interface Approval extends Action {
   org_name: string;
@@ -1324,7 +1329,7 @@ export interface TicketPatch {
 
 /** server/src/qa.ts */
 export interface QaIssue {
-  code: "no_reply" | "no_resolution_note" | "unkept_promise" | "no_psa_time" | "psa_time_unchecked" | "model";
+  code: "no_reply" | "no_resolution_note" | "unkept_promise" | "no_psa_time" | "psa_time_unchecked" | "fix_failed" | "fix_unconfirmed" | "model";
   level: "warning" | "hint";
   text: string;
 }

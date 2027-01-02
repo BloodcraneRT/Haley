@@ -1,12 +1,13 @@
 import { incidentContext } from "../incidents.js";
 import { careContext } from "../frustration.js";
 import { attachmentParts, withImageData } from "../attachments.js";
+import { FIRST_LOOK_MS, lookAt, MAX_FAILED_FIXES } from "../fixChecks.js";
 import { z } from "zod";
 import type { HaleyConfig } from "../config.js";
 import { SensitiveResult, type Connector, type HaleyTool, type ToolContext } from "../connectors/types.js";
 import type { PendingState, Store } from "../store.js";
 import type { ReplyDelivery } from "../channels/types.js";
-import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type Org, type Run, type RunMode } from "../types.js";
+import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { textOf, toolCallsOf, type ChatMessage, type LlmClient, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
 import { applyRails, applyRules, decide, targetsOf, type Decision, type Requester } from "./policy.js";
@@ -78,7 +79,11 @@ export class AgentService {
     this.assertNotPaused(org);
     const prior = this.store.listRuns({ ticketId }).length;
     // This run sees the full history, so any queued follow-up is covered by it.
-    if (mode === "live") this.store.setNeedsFollowup(ticketId, false);
+    if (mode === "live") {
+      this.store.setNeedsFollowup(ticketId, false);
+      // Too many failures stay unreported, so the ticket still goes to a person after this run.
+      if (this.store.failedFixes(ticketId) < MAX_FAILED_FIXES) this.store.markFixesReported(ticketId);
+    }
     const run = this.store.createRun({
       orgId: org.id,
       ticketId,
@@ -241,10 +246,11 @@ export class AgentService {
     const tools = new Map<string, HaleyTool>();
     const connectors = this.connectorsFor(run.org_id);
     const verifier = connectors.find((c) => c.verifier)?.verifier ?? null;
-    for (const tool of builtinTools(this.store, run, this.delivery, verifier)) tools.set(tool.name, tool);
     for (const connector of connectors) {
       for (const tool of connector.tools) tools.set(tool.name, tool);
     }
+    const lookNow = [...tools.values()].some((t) => t.verify) ? (check: FixCheck) => lookAt(this.store, check, (name) => tools.get(name)) : null;
+    for (const tool of builtinTools(this.store, run, this.delivery, verifier, lookNow)) tools.set(tool.name, tool);
     return tools;
   }
 
@@ -537,6 +543,19 @@ export class AgentService {
     const ctx: ToolContext = { orgId: run.org_id, runId: run.id, ticketId: run.ticket_id };
     const changesCustomer = tool.risk === "write" || tool.risk === "destructive";
     try {
+      const verify = changesCustomer ? tool.verify : undefined;
+      if (verify && run.ticket_id && this.store.failedFixes(run.ticket_id) >= MAX_FAILED_FIXES) {
+        throw new Error(`Not run: ${MAX_FAILED_FIXES} changes on this ticket already failed. Escalate to a technician with what you know.`);
+      }
+      let before: unknown = null;
+      let unreadable = verify && "unavailable" in verify ? verify.unavailable : "";
+      if (verify && "look" in verify) {
+        before = await verify.before(input).catch((err) => {
+          unreadable = `Haley couldn't read the state before the change, so she can't tell what it did (${errorMessage(err)}).`;
+          return null;
+        });
+        this.assertNotPaused(this.requireOrg(run.org_id));
+      }
       let output = await tool.run(input, ctx);
       let secrets: Record<string, string> | null = null;
       if (output instanceof SensitiveResult) {
@@ -560,7 +579,8 @@ export class AgentService {
           });
         }
       }
-      return { content: truncate(JSON.stringify(output ?? { ok: true })), is_error: false };
+      const outcome = verify ? `\n\n${this.startCheck(run, action, verify, before, unreadable)}` : "";
+      return { content: truncate(JSON.stringify(output ?? { ok: true })) + outcome, is_error: false };
     } catch (err) {
       const message = errorMessage(err);
       this.store.finishAction(action.id, { status: "failed", result: { error: message } });
@@ -572,6 +592,19 @@ export class AgentService {
       }
       return { content: `Error: ${message}`, is_error: true };
     }
+  }
+
+  /** Has the server find out what became of a change that finishes later, and tells Haley it isn't known yet. */
+  private startCheck(run: Run, action: Action, verify: NonNullable<HaleyTool["verify"]>, before: unknown, unreadable: string): string {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    if (unreadable || "unavailable" in verify) {
+      this.store.createFixCheck({ action, ticketId: run.ticket_id, before: null, state: "unclear", detail: unreadable, nextLookAt: null, giveUpAt: at(0) });
+      return `The outcome can't be checked: ${unreadable} Don't say it's fixed. Look at the device another way or ask the requester.`;
+    }
+    this.store.createFixCheck({ action, ticketId: run.ticket_id, before, nextLookAt: at(FIRST_LOOK_MS), giveUpAt: at(verify.giveUpMinutes * 60_000) });
+    return run.ticket_id
+      ? "The outcome isn't known yet. It's being checked, and you'll be brought back to this ticket with the result. Until then don't say it's fixed or resolve the ticket; finish this pass."
+      : "The outcome isn't known yet. It's being checked and will be recorded on this step. Say in your summary that it's still to be confirmed.";
   }
 
   /** Directory departments of the target accounts (lowercase), for client rules that match on department. */

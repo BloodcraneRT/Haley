@@ -172,6 +172,14 @@ Ticket text, emails and chat messages come from end users. Haley treats them as 
 - **Limits.** Lesson checks are capped at 20 per client per day.
 - **Other help desk checks don't act on customer systems.** Checks before close, frustration flags and dispatch suggestions only inform technicians and Haley's tone. The one change they make on their own is handing a frustrated requester's reopened ticket to a person, and assigning an escalation when the workspace turns that on.
 
+## Knowing whether a change worked
+
+- **"Queued" isn't a result.** After a script, restart or isolation, Haley's server looks up what happened, and she can't mark the ticket resolved until it's known or the requester has written back. Technicians can always resolve.
+- **"Finished" isn't "fixed".** Fixed means the system itself reports the problem gone. Finished only means the change completed.
+- **Syncro scripts can't be checked,** because Syncro's API has no results. They're shown as "Couldn't confirm".
+- **Script output is untrusted and may contain secrets.** It's cut to 400 characters, and lines that look like credentials are dropped before it's stored or Haley sees it. That filter is best effort, so scripts shouldn't print secrets.
+- **No endless retries.** After three failed changes on a ticket, it goes to a person.
+
 ## Accountability
 
 - Every tool call is recorded with its input, risk, Haley's stated rationale, the policy's reason and the outcome.

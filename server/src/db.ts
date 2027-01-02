@@ -398,6 +398,24 @@ const MIGRATIONS: string[] = [
      last_used_at TEXT,
      revoked_at TEXT
    );`,
+  // 23: outcomes of changes that finish after their API call returned (scripts, restarts, isolation)
+  `CREATE TABLE IF NOT EXISTS fix_checks (
+     action_id TEXT PRIMARY KEY REFERENCES actions(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     ticket_id TEXT REFERENCES tickets(id) ON DELETE CASCADE,
+     run_id TEXT NOT NULL,
+     before_state TEXT,
+     state TEXT NOT NULL,
+     detail TEXT NOT NULL DEFAULT '',
+     output TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL,
+     next_look_at TEXT,
+     give_up_at TEXT NOT NULL,
+     settled_at TEXT,
+     reported_at TEXT
+   );
+   CREATE INDEX IF NOT EXISTS idx_fix_checks_due ON fix_checks(state, next_look_at);
+   CREATE INDEX IF NOT EXISTS idx_fix_checks_ticket ON fix_checks(ticket_id);`,
 ];
 
 export function openDb(path: string): Db {

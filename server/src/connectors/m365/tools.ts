@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateTempPassword } from "../../crypto.js";
-import { ConnectorError, defineTool, SensitiveResult, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
 import type { M365Api, M365Device, M365Group, M365Sku } from "./api.js";
 
 const user = z.string().min(1).describe("User principal name (e.g. jane@contoso.com) or Entra object id");
@@ -44,6 +44,77 @@ async function resolveDevice(api: M365Api, device: string): Promise<M365Device> 
     throw new ConnectorError(`"${device}" matches ${matches.length} devices (${matches.map((d) => `${d.id} for ${d.userPrincipalName}`).join("; ")}). Use the device id.`);
   }
   return api.getDevice(matches[0].id);
+}
+
+async function resolveRemediation(api: M365Api, remediation: string) {
+  const scripts = await api.listRemediations();
+  const script = scripts.find((s) => s.id === remediation || s.displayName.toLowerCase() === remediation.toLowerCase());
+  if (!script) throw new ConnectorError(`No remediation "${remediation}". Available: ${scripts.map((s) => s.displayName).join(", ") || "none"}`);
+  return script;
+}
+
+const newer = (at: string, than: string | null) => Boolean(at) && (!than || Date.parse(at) > Date.parse(than));
+
+/** Reads what Intune says about a remediation's run on one device, ignoring runs from before Haley's. */
+function remediationVerify(api: M365Api): FixVerify<{ device: string; remediation: string }> {
+  return {
+    giveUpMinutes: 120,
+    before: async ({ device, remediation }) => {
+      const [found, script] = await Promise.all([resolveDevice(api, device), resolveRemediation(api, remediation)]);
+      return { deviceId: found.id, scriptId: script.id, at: (await api.remediationState(found.id, script.id))?.updatedAt ?? null };
+    },
+    look: async (before: { deviceId: string; scriptId: string; at: string | null }): Promise<FixOutcome> => {
+      const s = await api.remediationState(before.deviceId, before.scriptId);
+      if (!s || !newer(s.updatedAt, before.at) || s.detection === "pending") return { state: "pending", detail: "Intune has no result for this run yet. The device may be off or offline." };
+      const output = s.error || s.output;
+      if (s.remediation === "success") return { state: "fixed", detail: "The script ran, and Intune's check afterwards found the problem gone.", output };
+      if (s.remediation === "remediationFailed") return { state: "failed", detail: "The script ran, but Intune's check afterwards still found the problem.", output };
+      if (s.remediation === "scriptError" || s.detection === "scriptError") return { state: "failed", detail: "The script stopped with an error or timed out.", output };
+      if (s.detection === "notApplicable") return { state: "failed", detail: "Intune says the script doesn't apply to this device, so it didn't run.", output };
+      if (s.remediation === "skipped") return { state: "unclear", detail: "Intune didn't find the problem this script fixes, so it changed nothing. The cause is probably something else.", output };
+      if (s.detection === "fail") return { state: "failed", detail: "The script's check found a problem or couldn't run, and Intune reports no fix.", output };
+      if (s.detection === "success") return { state: "finished", detail: "The script's check ran and found no problem. Intune reports no fix being needed.", output };
+      return { state: "unclear", detail: "Intune recorded the run without saying how it went.", output };
+    },
+  };
+}
+
+/** Restart, retire and wipe: the newest matching entry in the device's action history. */
+function actionVerify(api: M365Api, name: RegExp, what: string, giveUpMinutes: number, leaves = false): FixVerify<{ device: string }> {
+  const latest = async (deviceId: string) =>
+    (await api.deviceActionResults(deviceId)).filter((a) => name.test(a.name)).sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1) ?? null;
+  return {
+    giveUpMinutes,
+    before: async ({ device }) => {
+      const found = await resolveDevice(api, device);
+      return { deviceId: found.id, at: (await latest(found.id))?.startedAt ?? null };
+    },
+    look: async (before: { deviceId: string; at: string | null }): Promise<FixOutcome> => {
+      const a = await latest(before.deviceId).catch((err) => {
+        if (leaves && err instanceof ConnectorError && err.status === 404) return "gone" as const;
+        throw err;
+      });
+      if (a === "gone") return { state: "finished", detail: `The device is no longer in Intune, which is expected after a ${what}.` };
+      if (!a || !newer(a.startedAt, before.at)) return { state: "pending", detail: `Intune doesn't show this ${what} yet.` };
+      if (a.state === "done") return { state: "finished", detail: `Intune reports the ${what} as done.` };
+      if (["failed", "canceled", "notSupported"].includes(a.state)) return { state: "failed", detail: `Intune reports the ${what} as ${a.state === "notSupported" ? "not supported on this device" : a.state}.` };
+      return { state: "pending", detail: `Intune shows the ${what} as waiting for the device, which may be off or offline.` };
+    },
+  };
+}
+
+function syncVerify(api: M365Api): FixVerify<{ device: string }> {
+  return {
+    giveUpMinutes: 60,
+    before: async ({ device }) => {
+      const found = await resolveDevice(api, device);
+      return { deviceId: found.id, at: found.lastSyncDateTime || null };
+    },
+    look: async (before: { deviceId: string; at: string | null }): Promise<FixOutcome> =>
+      newer((await api.getDevice(before.deviceId)).lastSyncDateTime, before.at)
+        ? { state: "finished", detail: "The device checked in with Intune." }
+        : { state: "pending", detail: "The device hasn't checked in since. It may be off or offline." },
+  };
 }
 
 /** Groups that hand out admin rights: Entra role-assignable groups, or ones clearly named for admins. */
@@ -172,6 +243,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "write",
       resolveTargets: ownerOf,
       describe: (i) => `Sync Intune device ${i.device}`,
+      verify: syncVerify(api),
       run: async ({ device: d }) => {
         const found = await resolveDevice(api, d);
         await api.deviceAction(found.id, "sync");
@@ -185,6 +257,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "destructive",
       resolveTargets: ownerOf,
       describe: (i) => `Restart device ${i.device}`,
+      verify: actionVerify(api, /reboot|restart/i, "restart", 120),
       run: async ({ device: d }) => {
         const found = await resolveDevice(api, d);
         await api.deviceAction(found.id, "restart");
@@ -205,12 +278,11 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       risk: "write",
       resolveTargets: ownerOf,
       describe: (i) => `Run remediation "${i.remediation}" on ${i.device}`,
+      verify: remediationVerify(api),
       run: async ({ device: d, remediation }) => {
-        const [found, scripts] = await Promise.all([resolveDevice(api, d), api.listRemediations()]);
-        const script = scripts.find((s) => s.id === remediation || s.displayName.toLowerCase() === remediation.toLowerCase());
-        if (!script) throw new ConnectorError(`No remediation "${remediation}". Available: ${scripts.map((s) => s.displayName).join(", ") || "none"}`);
+        const [found, script] = await Promise.all([resolveDevice(api, d), resolveRemediation(api, remediation)]);
         await api.runRemediation(found.id, script.id);
-        return { ok: true, device: found.deviceName, remediation: script.displayName, status: "started; results appear in Intune within a few minutes" };
+        return { ok: true, device: found.deviceName, remediation: script.displayName, status: "started" };
       },
     }),
     defineTool({
@@ -222,6 +294,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       rail: "technician_only",
       resolveTargets: ownerOf,
       describe: (i) => `Retire device ${i.device} (remove company data)`,
+      verify: actionVerify(api, /retire/i, "retire", 1440, true),
       run: async ({ device: d }) => {
         const found = await resolveDevice(api, d);
         await api.deviceAction(found.id, "retire");
@@ -237,6 +310,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       rail: "technician_only",
       resolveTargets: ownerOf,
       describe: (i) => `WIPE device ${i.device} (factory reset, erases all data)`,
+      verify: actionVerify(api, /wipe|factoryReset/i, "wipe", 1440, true),
       run: async ({ device: d }) => {
         const found = await resolveDevice(api, d);
         await api.deviceAction(found.id, "wipe");

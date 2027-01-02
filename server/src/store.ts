@@ -37,6 +37,8 @@ import type {
   Technician,
   WorkingHours,
   IntakeKey,
+  FixCheck,
+  FixState,
   IntakeSettings,
 } from "./types.js";
 import type { Role } from "./auth/access.js";
@@ -1586,7 +1588,76 @@ export class Store {
       decided_at: (row.decided_at as string) ?? null,
       executed_at: (row.executed_at as string) ?? null,
       created_at: row.created_at as string,
+      check: this.actionCheck(row.id as string),
     };
+  }
+
+  // --------------------------------------------------- outcomes of changes
+
+  private actionCheck(actionId: string): Action["check"] {
+    const row = this.db.prepare("SELECT state, detail, output, settled_at FROM fix_checks WHERE action_id = ?").get(actionId) as Row | undefined;
+    return row ? { state: row.state as FixState, detail: row.detail as string, output: row.output as string, settled_at: (row.settled_at as string) ?? null } : null;
+  }
+
+  private fixChecks(where: string, ...args: SQLInputValue[]): FixCheck[] {
+    const rows = this.db
+      .prepare(`SELECT f.*, a.tool, a.description FROM fix_checks f JOIN actions a ON a.id = f.action_id WHERE ${where}`)
+      .all(...args) as Row[];
+    return rows.map((r) => ({ ...(r as unknown as FixCheck), before_state: parse(r.before_state, null) }));
+  }
+
+  /** `state` other than pending records an outcome that can't be looked up (or wasn't readable) straight away. */
+  createFixCheck(input: { action: Action; ticketId: string | null; before: unknown; state?: FixState; detail?: string; nextLookAt: string | null; giveUpAt: string }): void {
+    const ts = now();
+    const state = input.state ?? "pending";
+    this.db
+      .prepare(
+        `INSERT INTO fix_checks (action_id, org_id, ticket_id, run_id, before_state, state, detail, created_at, next_look_at, give_up_at, settled_at, reported_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(input.action.id, input.action.org_id, input.ticketId, input.action.run_id, json(input.before ?? null), state, input.detail ?? "", ts, input.nextLookAt, input.giveUpAt, state === "pending" ? null : ts, state === "pending" ? null : ts);
+  }
+
+  dueFixChecks(at: string): FixCheck[] {
+    return this.fixChecks("f.state = 'pending' AND f.next_look_at <= ? ORDER BY f.next_look_at LIMIT 100", at);
+  }
+
+  /** Oldest first. */
+  listFixChecks(filter: { ticketId: string } | { runId: string }): FixCheck[] {
+    return "ticketId" in filter ? this.fixChecks("f.ticket_id = ? ORDER BY f.created_at, f.rowid", filter.ticketId) : this.fixChecks("f.run_id = ? ORDER BY f.created_at, f.rowid", filter.runId);
+  }
+
+  /** Tickets with an outcome that no live run has seen and nobody was brought in for. */
+  ticketsWithUnreportedFixes(): string[] {
+    const rows = this.db.prepare("SELECT DISTINCT ticket_id FROM fix_checks WHERE ticket_id IS NOT NULL AND state != 'pending' AND reported_at IS NULL").all() as Row[];
+    return rows.map((r) => r.ticket_id as string);
+  }
+
+  markFixesReported(ticketId: string): void {
+    this.db.prepare("UPDATE fix_checks SET reported_at = ? WHERE ticket_id = ? AND state != 'pending' AND reported_at IS NULL").run(now(), ticketId);
+  }
+
+  /** Changes that failed on this ticket since it was last handed to a person. */
+  failedFixes(ticketId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM fix_checks WHERE ticket_id = ? AND state = 'failed'
+         AND settled_at > COALESCE((SELECT MAX(created_at) FROM ticket_events WHERE ticket_id = ? AND kind = 'escalation'), '')`,
+      )
+      .get(ticketId, ticketId) as Row;
+    return Number(row.n);
+  }
+
+  postponeFixCheck(actionId: string, nextLookAt: string, detail: string): void {
+    this.db.prepare("UPDATE fix_checks SET next_look_at = ?, detail = ? WHERE action_id = ? AND state = 'pending'").run(nextLookAt, detail.slice(0, 500), actionId);
+  }
+
+  /** Records the outcome once; null when another look already did. */
+  settleFixCheck(actionId: string, outcome: { state: FixState; detail: string; output: string }, at: string): FixCheck | null {
+    const res = this.db
+      .prepare("UPDATE fix_checks SET state = ?, detail = ?, output = ?, settled_at = ?, next_look_at = NULL WHERE action_id = ? AND state = 'pending'")
+      .run(outcome.state, outcome.detail, outcome.output, at, actionId);
+    return res.changes ? this.fixChecks("f.action_id = ?", actionId)[0] : null;
   }
 
   // ------------------------------------------------------------------ kb

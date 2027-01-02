@@ -676,6 +676,22 @@ Endpoints used (all confirmed in the OpenAPI spec):
 
 Safety in Haley: every device-specific call re-fetches the device and refuses it unless `organizationId` equals the client's configured organization; `ninja_run_script` (write) and `ninja_reboot_device` (destructive) resolve the device owner's email as the policy target (else `[]` = unknown target), and a script whose name contains wipe/format/erase/uninstall/disable/delete/remove/… always waits for a technician (`guard`).
 
+## Outcomes of scripts and device actions (added 2027-01-02)
+
+Used by `fixChecks.ts`. Built from documentation, **not yet tried on a live tenant**.
+
+| System | Call | Unverified |
+|---|---|---|
+| Intune remediations | `GET /beta/deviceManagement/deviceHealthScripts/{id}/deviceRunStates?$expand=managedDevice($select=id)`: `lastStateUpdateDateTime`, `detectionState`, `remediationState`, script outputs. Needs `DeviceManagementScripts.Read.All`, which Haley already asks for | That `$expand` works here. Haley pages through up to 5,000 devices, because no filter by device is documented. How soon an on-demand run updates the state |
+| Intune restart, retire, wipe | `GET /v1.0/deviceManagement/managedDevices/{id}?$select=id,deviceActionResults`: `actionName`, `actionState`, `startDateTime` | The `actionName` values. Haley matches "reboot" or "restart", "retire", and "wipe" or "factoryReset" |
+| Intune sync | `lastSyncDateTime` moves | |
+| NinjaOne scripts | `GET /v2/device/{id}/activities?pageSize=200`: `id`, `statusCode`, `activityResult` (SUCCESS, FAILURE, UNSUPPORTED, UNCOMPLETED), `sourceName`, `subject`, `message`. From a [copy of the 2.0.9 draft spec](https://gist.github.com/homotechsual/e32d9c815c62b41501dc7d049fbd06f5) | That the newest activities come first, that one of the text fields carries the script's name, and that `message` carries its output |
+| NinjaOne restart | `os.lastBootTime` moves | |
+| SentinelOne | `threatInfo.mitigationStatus` becomes `mitigated`; `networkStatus` becomes `connected` or `disconnected` | The exact values |
+| Syncro | None: the API has no script results | |
+
+To check one live, run a harmless script or a sync from a task, then open the run after a few minutes. The step shows the outcome.
+
 ## 8. IT Glue API (connector: `server/src/connectors/itglue/`)
 Source: https://api.itglue.com/developer/ (fetched 2026-09-29)
 

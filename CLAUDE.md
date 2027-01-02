@@ -36,13 +36,14 @@ CI (`.github/workflows/ci.yml`) runs typecheck and tests for both packages, plus
 - `docs/CHANNELS.md`: channel setup, chat approvals and the phone guide.
 - `docs/M365_ONBOARDING.md` and `docs/PRICING.md`.
 - `docs/research/INTEGRATION_API_NOTES.md`: vendor API notes, which queries are unverified, and the live checklist.
-- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md` and `NEO_FOLLOWUPS.md`.
+- `docs/specs/`: `PHASE_4.md` (all built, with change notes), `TECHNICIAN_SIGN_IN.md`, `CHECK_FIXES_WORKED.md` and `NEO_FOLLOWUPS.md`.
 
 ## Rules for code
 
 - Migrations in `server/src/db.ts` are forward-only. Append a new numbered one; never edit or reorder existing ones.
 - No setting may relax a hard rail. Secrets never reach the model; it only sees placeholders.
 - Text from tickets, email, calls, files and PSAs is untrusted input.
+- A tool whose API only answers "queued" or "started" needs a `verify`, so the outcome is checked.
 - Connectors stay scoped to one client and check that id on every item returned. Give every non-read tool a `describe()`, since that is the line technicians approve.
 - Update the docs in the same change as the code: README, ARCHITECTURE, CHANNELS, TRUST_MODEL, INTEGRATION_API_NOTES and `.env.example`, as relevant.
 
@@ -65,6 +66,7 @@ Phases 1 to 4 are built and merged. Still to check against real systems:
 - Run **Check fields** on each connected PSA. Autotask and Dynamics closed tickets, and PSA owners, time entries and attachments, were built from vendor docs and not yet verified live.
 - Connect SentinelOne for one test client.
 - Sign in once against a real Microsoft tenant.
+- Run one harmless script or device sync on Intune and NinjaOne, and check that its outcome appears on the run.
 
 Update this section when one of these is done or a new phase starts.
 

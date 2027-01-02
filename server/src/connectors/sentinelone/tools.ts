@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ConnectorError, defineTool, type HaleyTool } from "../types.js";
+import { ConnectorError, defineTool, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
 import type { S1Agent, S1Threat, SentinelOneApi } from "./api.js";
 
 function agentSummary(a: S1Agent) {
@@ -56,6 +56,28 @@ export function sentinelOneTools(api: SentinelOneApi): HaleyTool[] {
     return agent;
   };
 
+  const mitigationVerify: FixVerify<{ threatId: string }> = {
+    giveUpMinutes: 60,
+    before: async ({ threatId: id }) => ({ threatId: id, status: (await mustThreat(id)).threatInfo?.mitigationStatus ?? null }),
+    look: async (before: { threatId: string; status: string | null }): Promise<FixOutcome> => {
+      const status = (await mustThreat(before.threatId)).threatInfo?.mitigationStatus;
+      if (status !== "mitigated") return { state: "pending", detail: `SentinelOne shows the threat as ${(status ?? "unknown").replace(/_/g, " ").slice(0, 40)}.` };
+      return before.status === "mitigated"
+        ? { state: "unclear", detail: "The threat was already marked mitigated before this, so SentinelOne can't show whether this action did anything." }
+        : { state: "fixed", detail: "SentinelOne now shows the threat as mitigated." };
+    },
+  };
+  const networkVerify = (wanted: "connected" | "disconnected"): FixVerify<{ device: string }> => ({
+    giveUpMinutes: 60,
+    before: async ({ device }) => ({ agentId: (await mustAgent(device)).id }),
+    look: async (before: { agentId: string }): Promise<FixOutcome> => {
+      const status = (await mustAgent(before.agentId)).networkStatus;
+      return status === wanted
+        ? { state: "finished", detail: `SentinelOne shows the device as ${wanted}.` }
+        : { state: "pending", detail: `SentinelOne shows the device's network as ${(status ?? "unknown").slice(0, 40)}.` };
+    },
+  });
+
   return [
     defineTool({
       name: "s1_list_devices",
@@ -111,6 +133,7 @@ export function sentinelOneTools(api: SentinelOneApi): HaleyTool[] {
       input: z.object({ threatId, action: z.enum(["kill", "quarantine", "remediate", "rollback-remediation"]) }),
       risk: "destructive",
       describe: ({ threatId: id, action }) => `${action === "rollback-remediation" ? "Roll back" : action[0].toUpperCase() + action.slice(1)} SentinelOne threat ${id}`,
+      verify: mitigationVerify,
       run: async ({ threatId: id, action }) => {
         const threat = await mustThreat(id);
         const affected = await api.mitigate(id, action);
@@ -125,6 +148,7 @@ export function sentinelOneTools(api: SentinelOneApi): HaleyTool[] {
       risk: "destructive",
       rail: "technician_only",
       describe: ({ device, reason }) => `Disconnect ${device} from the network (${reason})`,
+      verify: networkVerify("disconnected"),
       run: async ({ device }) => {
         const agent = await mustAgent(device);
         const affected = await api.disconnect(agent.id);
@@ -137,6 +161,7 @@ export function sentinelOneTools(api: SentinelOneApi): HaleyTool[] {
       input: z.object({ device: z.string().min(1).describe("Computer name or agent id") }),
       risk: "destructive",
       describe: ({ device }) => `Reconnect ${device} to the network`,
+      verify: networkVerify("connected"),
       run: async ({ device }) => {
         const agent = await mustAgent(device);
         const affected = await api.reconnect(agent.id);

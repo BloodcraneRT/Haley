@@ -394,6 +394,18 @@ export class SandboxM365Api implements M365Api {
     this.commit();
   }
 
+  /** In the sandbox every script works the first time. */
+  async remediationState(deviceId: string, remediationId: string) {
+    const name = this.state.remediations?.find((r) => r.id === remediationId)?.displayName;
+    const last = this.state.deviceLog!.filter((l) => l.deviceId === deviceId && l.action === `remediation:${name}`).at(-1);
+    return last ? { updatedAt: last.at, detection: "success", remediation: "success", output: "No problem found.", error: "" } : null;
+  }
+
+  async deviceActionResults(deviceId: string) {
+    this.device(deviceId);
+    return this.state.deviceLog!.filter((l) => l.deviceId === deviceId && !l.action.startsWith("remediation:")).map((l) => ({ name: l.action, state: "done", startedAt: l.at }));
+  }
+
   async listPrivilegedUsers() {
     return (this.state.roles ?? []).flatMap((r) => {
       const u = this.state.users.find((x) => x.id === r.userId);

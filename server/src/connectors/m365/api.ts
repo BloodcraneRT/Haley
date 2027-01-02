@@ -76,6 +76,25 @@ export interface M365Remediation {
   description: string;
 }
 
+/** The latest run of a remediation on one device. */
+export interface M365RemediationState {
+  updatedAt: string;
+  /** success, fail, scriptError, pending, notApplicable, unknown */
+  detection: string;
+  /** success, skipped, remediationFailed, scriptError, unknown */
+  remediation: string;
+  output: string;
+  error: string;
+}
+
+/** One remote action Intune recorded on a device. */
+export interface M365ActionResult {
+  name: string;
+  /** done, failed, canceled, notSupported, pending, active, none */
+  state: string;
+  startedAt: string;
+}
+
 export interface M365RoleHolder {
   role: string;
   userPrincipalName: string;
@@ -120,6 +139,9 @@ export interface M365Api {
   deviceAction(deviceId: string, action: M365DeviceAction): Promise<void>;
   listRemediations(): Promise<M365Remediation[]>;
   runRemediation(deviceId: string, remediationId: string): Promise<void>;
+  /** Null when the script has never run on the device. */
+  remediationState(deviceId: string, remediationId: string): Promise<M365RemediationState | null>;
+  deviceActionResults(deviceId: string): Promise<M365ActionResult[]>;
   /** Members of privileged Entra roles (Global Administrator, User Administrator, ...). */
   listPrivilegedUsers(): Promise<M365RoleHolder[]>;
   serviceHealth(): Promise<M365ServiceHealth[]>;
