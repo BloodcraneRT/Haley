@@ -98,39 +98,39 @@ export class FixChecks {
 
   async poll(nowMs = Date.now()): Promise<void> {
     const due = this.store.dueFixChecks(new Date(nowMs).toISOString()).filter((c) => !this.store.getOrg(c.org_id)?.settings.paused);
+    const toolFor = (check: FixCheck) => (name: string) => this.connectorsFor(check.org_id).flatMap((c) => c.tools).find((t) => t.name === name);
     for (let i = 0; i < due.length; i += 10) {
-      await Promise.all(due.slice(i, i + 10).map((check) => this.one(check, nowMs)));
+      await Promise.all(due.slice(i, i + 10).map((check) => lookAt(this.store, check, toolFor(check), nowMs)));
     }
-  }
-
-  private async one(check: FixCheck, nowMs: number): Promise<void> {
-    const settled = await lookAt(this.store, check, (name) => this.connectorsFor(check.org_id).flatMap((c) => c.tools).find((t) => t.name === name), nowMs);
-    if (settled) this.followUp(settled);
+    // Read from the database, not from the looks above: an outcome that arrived during a run, or that a run looked
+    // up itself, is picked up on a later tick once the run is over.
+    for (const ticketId of this.store.ticketsWithUnreportedFixes()) this.followUp(ticketId);
   }
 
   /** Brings Haley back to the ticket, or a person in after too many failures. */
-  private followUp(check: FixCheck): void {
-    const ticket = check.ticket_id ? this.store.getTicket(check.ticket_id) : null;
-    if (!ticket || ticket.assignee !== "haley" || ["resolved", "closed", "escalated"].includes(ticket.status)) return;
-    const checks = this.store.listFixChecks({ ticketId: ticket.id });
+  private followUp(ticketId: string): void {
+    const ticket = this.store.getTicket(ticketId);
+    if (!ticket || this.store.getOrg(ticket.org_id)?.settings.paused || this.agent.activeRun(ticketId)) return;
+    if (ticket.assignee !== "haley" || ["resolved", "closed", "escalated"].includes(ticket.status)) {
+      this.store.markFixesReported(ticketId);
+      return;
+    }
+    const failures = this.store.failedFixes(ticketId);
+    if (failures >= MAX_FAILED_FIXES) {
+      this.store.markFixesReported(ticketId);
+      this.store.updateTicket(ticketId, { status: "escalated", assignee: "unassigned" }, "haley");
+      this.store.addTicketEvent(ticketId, "escalation", "haley", `${failures} changes on this ticket failed, so Haley stopped trying. The notes that start with "Checked" say what happened.`, { fixCheck: "failed" });
+      return;
+    }
     // With more outcomes on the way, one pass at the end covers them all. A failure doesn't wait.
-    if (check.state !== "failed" && checks.some((c) => c.state === "pending")) return;
-    if (this.agent.activeRun(ticket.id)) {
-      this.store.setNeedsFollowup(ticket.id, true);
-      return;
-    }
-    const failures = checks.filter((c) => c.state === "failed").length;
-    if (check.state === "failed" && failures >= MAX_FAILED_FIXES) {
-      this.store.updateTicket(ticket.id, { status: "escalated", assignee: "unassigned" }, "haley");
-      this.store.addTicketEvent(ticket.id, "escalation", "haley", `${failures} changes on this ticket failed, so Haley stopped trying. The notes that start with "Checked" say what happened.`, { fixCheck: "failed" });
-      return;
-    }
+    const checks = this.store.listFixChecks({ ticketId });
+    if (checks.some((c) => c.state === "pending") && !checks.some((c) => c.state === "failed" && !c.reported_at)) return;
     try {
-      this.agent.startTicketRun(ticket.id, "fix-check", "live", FOLLOW_UP);
+      this.agent.startTicketRun(ticketId, "fix-check", "live", FOLLOW_UP);
     } catch (err) {
-      // Most likely a run that started a moment ago: she takes another pass when it ends.
-      this.store.setNeedsFollowup(ticket.id, true);
-      this.store.audit({ orgId: ticket.org_id, actor: "haley", action: "run.followup_failed", target: ticket.id, detail: { error: errorMessage(err) } });
+      // The outcome stays on the ticket for whoever looks next.
+      this.store.markFixesReported(ticketId);
+      this.store.audit({ orgId: ticket.org_id, actor: "haley", action: "run.followup_failed", target: ticketId, detail: { error: errorMessage(err) } });
     }
   }
 }

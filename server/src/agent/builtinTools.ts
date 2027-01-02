@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineTool, type HaleyTool, type Verifier } from "../connectors/types.js";
 import type { ReplyDelivery } from "../channels/types.js";
+import { MAX_FAILED_FIXES } from "../fixChecks.js";
 import type { Store } from "../store.js";
 import type { FixCheck, Run } from "../types.js";
 import { effectiveAssurance, MFA_WINDOW_MS, TICKET_PRIORITIES } from "../types.js";
@@ -385,7 +386,11 @@ function fixCheckTool(store: Store, run: Run, lookNow: (check: FixCheck) => Prom
     risk: "read",
     run: async () => {
       const list = () => store.listFixChecks(run.ticket_id ? { ticketId: run.ticket_id } : { runId: run.id });
-      for (const check of list().filter((c) => c.state === "pending").slice(-10)) await lookNow(check);
+      // A dry run only reads what's known: looking would settle the check without a live run to act on it.
+      if (run.mode === "live") {
+        for (const check of list().filter((c) => c.state === "pending").slice(-10)) await lookNow(check);
+        if (run.ticket_id && store.failedFixes(run.ticket_id) < MAX_FAILED_FIXES) store.markFixesReported(run.ticket_id);
+      }
       return { changes: list().map((c) => ({ change: c.description, outcome: c.state, detail: c.detail, output: c.output || undefined, startedAt: c.created_at })) };
     },
   });

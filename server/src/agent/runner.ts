@@ -1,7 +1,7 @@
 import { incidentContext } from "../incidents.js";
 import { careContext } from "../frustration.js";
 import { attachmentParts, withImageData } from "../attachments.js";
-import { FIRST_LOOK_MS, lookAt } from "../fixChecks.js";
+import { FIRST_LOOK_MS, lookAt, MAX_FAILED_FIXES } from "../fixChecks.js";
 import { z } from "zod";
 import type { HaleyConfig } from "../config.js";
 import { SensitiveResult, type Connector, type HaleyTool, type ToolContext } from "../connectors/types.js";
@@ -79,7 +79,11 @@ export class AgentService {
     this.assertNotPaused(org);
     const prior = this.store.listRuns({ ticketId }).length;
     // This run sees the full history, so any queued follow-up is covered by it.
-    if (mode === "live") this.store.setNeedsFollowup(ticketId, false);
+    if (mode === "live") {
+      this.store.setNeedsFollowup(ticketId, false);
+      // Too many failures stay unreported, so the ticket still goes to a person after this run.
+      if (this.store.failedFixes(ticketId) < MAX_FAILED_FIXES) this.store.markFixesReported(ticketId);
+    }
     const run = this.store.createRun({
       orgId: org.id,
       ticketId,
@@ -540,6 +544,9 @@ export class AgentService {
     const changesCustomer = tool.risk === "write" || tool.risk === "destructive";
     try {
       const verify = changesCustomer ? tool.verify : undefined;
+      if (verify && run.ticket_id && this.store.failedFixes(run.ticket_id) >= MAX_FAILED_FIXES) {
+        throw new Error(`Not run: ${MAX_FAILED_FIXES} changes on this ticket already failed. Escalate to a technician with what you know.`);
+      }
       let before: unknown = null;
       let unreadable = verify && "unavailable" in verify ? verify.unavailable : "";
       if (verify && "look" in verify) {

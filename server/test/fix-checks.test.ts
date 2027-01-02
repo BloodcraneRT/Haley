@@ -112,6 +112,63 @@ describe("checking that a fix worked", () => {
     expect(llm.requests).toHaveLength(MAX_FAILED_FIXES * 2);
   });
 
+  it("never settles an outcome from a dry run, and still acts on one that lands during it", async () => {
+    const state = { runs: [] as Array<Record<string, unknown>> };
+    const llm = new ScriptedLlm(
+      turn(clearCache()), turn(text("Checking.")),
+      turn(toolUse("check_fixes", {})), turn(text("Plan.")),
+      turn(text("Told them it's fixed.")),
+    );
+    const t = await setup(llm, tenant(state));
+    await t.work();
+    state.runs = [runState(NEW)];
+    const plan = t.agent.startTicketRun(t.ticket.id, "tech", "plan");
+    // The poll settles the check while the dry run is still going.
+    const tick = t.scheduler.tick(Date.now() + 5 * MIN);
+    await Promise.all([tick, t.agent.settled(plan.id)]);
+    expect(t.store.listFixChecks({ ticketId: t.ticket.id })).toHaveLength(1);
+    await t.later(6);
+    expect(t.check()).toMatchObject({ state: "fixed", reported_at: expect.any(String) });
+    const live = t.store.listRuns({ ticketId: t.ticket.id }).filter((r) => r.created_by === "fix-check");
+    expect(live).toHaveLength(1);
+    await t.later(7);
+    expect(llm.requests).toHaveLength(5);
+  });
+
+  it("leaves a pending check alone when a dry run asks", async () => {
+    const state = { runs: [] as Array<Record<string, unknown>> };
+    const llm = new ScriptedLlm(turn(clearCache()), turn(text("Checking.")), turn(toolUse("check_fixes", {})), turn(text("Plan.")), turn(text("Fixed.")));
+    const t = await setup(llm, tenant(state));
+    await t.work();
+    state.runs = [runState(NEW)];
+    await t.agent.settled(t.agent.startTicketRun(t.ticket.id, "tech", "plan").id);
+    expect(t.check().state).toBe("pending");
+    await t.later(5);
+    expect(t.check().state).toBe("fixed");
+    expect(llm.requests).toHaveLength(5);
+  });
+
+  it("holds the failure limit when Haley looks the failures up herself during one run", async () => {
+    const state: Parameters<typeof tenant>[0] = { runs: [] };
+    let n = 0;
+    state.afterRun = () => { state.runs = [runState(new Date(Date.parse(NEW) + ++n * 1000).toISOString(), { remediationState: "remediationFailed" })]; };
+    const llm = new ScriptedLlm(
+      ...Array.from({ length: MAX_FAILED_FIXES }, () => [turn(clearCache()), turn(toolUse("check_fixes", {}))]).flat(),
+      turn(clearCache()),
+      turn(text("Giving up.")),
+    );
+    const t = await setup(llm, tenant(state));
+    await t.work();
+    expect(n).toBe(MAX_FAILED_FIXES);
+    expect(lastToolResults(llm.requests.at(-1)!)[0]).toMatchObject({ is_error: true, content: expect.stringContaining("already failed") });
+    await t.later(1);
+    expect(t.current()).toMatchObject({ status: "escalated", assignee: "unassigned" });
+    expect(t.store.listRuns({ ticketId: t.ticket.id })).toHaveLength(1);
+    // A person handing the ticket back gives Haley a fresh count.
+    await new Promise((r) => setTimeout(r, 5));
+    expect(t.store.failedFixes(t.ticket.id)).toBe(0);
+  });
+
   it("gives up after the limit, and waits while Haley is paused", async () => {
     const llm = new ScriptedLlm(turn(clearCache()), turn(text("Checking.")), turn(text("Couldn't tell.")));
     const net = tenant({ runs: [] });

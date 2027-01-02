@@ -63,11 +63,11 @@ verify?: {
 
 **When an outcome arrives:**
 - It's written on the ticket and in the audit log.
-- If the ticket is Haley's and still open, she takes another pass. If she's busy on it, the pass happens afterwards.
-- After three failed changes on one ticket, it's escalated instead, so a script can't be retried forever.
+- If the ticket is Haley's and still open, she takes another pass. If she's busy on it, the pass happens afterwards. An outcome stays marked as not acted on until a live run has seen it or a person has been brought in, so a dry run can't use it up.
+- After three failed changes on one ticket, it's escalated instead, so a script can't be retried forever. This holds however the failures were found, and a fourth change is refused during the same run. The count starts again when a person hands the ticket back.
 - A ticket that is closed, escalated or assigned to a person only gets the note.
 
-**`check_fixes`** is a read tool that lets Haley look now, for example when the user says it's working. Outcomes she reads this way don't wake her again.
+**`check_fixes`** is a read tool that lets Haley look now, for example when the user says it's working. In a dry run it only shows what's already known. Outcomes she reads this way don't wake her again.
 
 **Resolving.** `update_ticket` refuses `resolved` while a check is pending, unless the requester has written since the change. Technicians can always resolve. Their close check warns about a failed change and hints at one still being checked or not confirmed.
 
@@ -87,7 +87,7 @@ CREATE TABLE fix_checks (
   ticket_id TEXT REFERENCES tickets(id) ON DELETE CASCADE,
   run_id TEXT NOT NULL,
   before_state TEXT, state TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL, next_look_at TEXT, give_up_at TEXT NOT NULL, settled_at TEXT
+  created_at TEXT NOT NULL, next_look_at TEXT, give_up_at TEXT NOT NULL, settled_at TEXT, reported_at TEXT
 );
 ```
 

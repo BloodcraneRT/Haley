@@ -1612,10 +1612,10 @@ export class Store {
     const state = input.state ?? "pending";
     this.db
       .prepare(
-        `INSERT INTO fix_checks (action_id, org_id, ticket_id, run_id, before_state, state, detail, created_at, next_look_at, give_up_at, settled_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO fix_checks (action_id, org_id, ticket_id, run_id, before_state, state, detail, created_at, next_look_at, give_up_at, settled_at, reported_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.action.id, input.action.org_id, input.ticketId, input.action.run_id, json(input.before ?? null), state, input.detail ?? "", ts, input.nextLookAt, input.giveUpAt, state === "pending" ? null : ts);
+      .run(input.action.id, input.action.org_id, input.ticketId, input.action.run_id, json(input.before ?? null), state, input.detail ?? "", ts, input.nextLookAt, input.giveUpAt, state === "pending" ? null : ts, state === "pending" ? null : ts);
   }
 
   dueFixChecks(at: string): FixCheck[] {
@@ -1625,6 +1625,27 @@ export class Store {
   /** Oldest first. */
   listFixChecks(filter: { ticketId: string } | { runId: string }): FixCheck[] {
     return "ticketId" in filter ? this.fixChecks("f.ticket_id = ? ORDER BY f.created_at, f.rowid", filter.ticketId) : this.fixChecks("f.run_id = ? ORDER BY f.created_at, f.rowid", filter.runId);
+  }
+
+  /** Tickets with an outcome that no live run has seen and nobody was brought in for. */
+  ticketsWithUnreportedFixes(): string[] {
+    const rows = this.db.prepare("SELECT DISTINCT ticket_id FROM fix_checks WHERE ticket_id IS NOT NULL AND state != 'pending' AND reported_at IS NULL").all() as Row[];
+    return rows.map((r) => r.ticket_id as string);
+  }
+
+  markFixesReported(ticketId: string): void {
+    this.db.prepare("UPDATE fix_checks SET reported_at = ? WHERE ticket_id = ? AND state != 'pending' AND reported_at IS NULL").run(now(), ticketId);
+  }
+
+  /** Changes that failed on this ticket since it was last handed to a person. */
+  failedFixes(ticketId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM fix_checks WHERE ticket_id = ? AND state = 'failed'
+         AND settled_at > COALESCE((SELECT MAX(created_at) FROM ticket_events WHERE ticket_id = ? AND kind = 'escalation'), '')`,
+      )
+      .get(ticketId, ticketId) as Row;
+    return Number(row.n);
   }
 
   postponeFixCheck(actionId: string, nextLookAt: string, detail: string): void {

@@ -350,6 +350,8 @@ export interface FixCheck {
   next_look_at: string | null;
   give_up_at: string;
   settled_at: string | null;
+  /** When a live run saw the outcome or a person was brought in; null while nobody has acted on it. */
+  reported_at: string | null;
 }
 
 export interface KbArticle {

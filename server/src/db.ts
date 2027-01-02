@@ -411,7 +411,8 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      next_look_at TEXT,
      give_up_at TEXT NOT NULL,
-     settled_at TEXT
+     settled_at TEXT,
+     reported_at TEXT
    );
    CREATE INDEX IF NOT EXISTS idx_fix_checks_due ON fix_checks(state, next_look_at);
    CREATE INDEX IF NOT EXISTS idx_fix_checks_ticket ON fix_checks(ticket_id);`,
