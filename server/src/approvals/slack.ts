@@ -115,7 +115,7 @@ export function approvalBlocks(card: ApprovalCard): Json[] {
 }
 
 const fallbackText = (card: ApprovalCard) =>
-  `${decidedLine(card.action) ? "Approval decided" : "Approval needed"} for ${card.orgName}: ${card.action.description}`;
+  `${decidedLine(card.action) ? "Approval decided" : "Approval needed"} for ${esc(card.orgName)}: ${fit(card.action.description, 400)}`;
 
 /**
  * Approval cards in the MSP's own Slack workspace, through the same Slack app clients use (installed once more
@@ -193,7 +193,7 @@ export class SlackApprovals implements ApprovalChannel {
 
   async postReminder(ref: Record<string, string>, text: string): Promise<void> {
     if (!ref.channel || !ref.ts) return;
-    await this.call("chat.postMessage", { channel: ref.channel, thread_ts: ref.ts, text, unfurl_links: false });
+    await this.call("chat.postMessage", { channel: ref.channel, thread_ts: ref.ts, text: esc(text), unfurl_links: false });
   }
 
   async postEscalation(notice: EscalationNotice, org: Org): Promise<Record<string, string> | null> {
@@ -207,7 +207,7 @@ export class SlackApprovals implements ApprovalChannel {
     const text = `:rotating_light: *Escalated to a technician* · ${esc(notice.orgName)}\n${notice.url ? `<${notice.url}|${title}>` : title} · ${fit(notice.ticket.requester, 100)}${care}${who}\n>${fit(notice.reason, 600).replace(/\n/g, "\n>")}`;
     const data = await this.call("chat.postMessage", {
       channel,
-      text: `Escalated: ${notice.orgName} #${notice.ticket.number} ${notice.ticket.title}`,
+      text: `Escalated: ${esc(notice.orgName)} #${notice.ticket.number} ${fit(notice.ticket.title, 120)}`,
       blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
       unfurl_links: false,
     });

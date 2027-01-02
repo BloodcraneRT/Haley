@@ -81,7 +81,7 @@ const IDENTITY: Record<Assurance, string> = {
 export function careLines(ticket: Ticket): string[] {
   const lines: string[] = [];
   if (ticket.flags.vip) lines.push("VIP requester");
-  if (ticket.flags.frustrated) lines.push(`Seems frustrated: ${ticket.flags.frustrated.reason}`);
+  if (ticket.flags.frustrated) lines.push(`Seems frustrated: ${oneLine(ticket.flags.frustrated.reason)}`);
   return lines;
 }
 
@@ -127,7 +127,7 @@ export class ApprovalNotifier implements ApprovalEvents {
     const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
     const max = this.store.getApprovalSettings().chatApprovalMaxRisk;
     return {
-      action: { ...action, description: oneLine(action.description), rationale: oneLine(action.rationale) },
+      action: { ...action, description: oneLine(action.description), policy_reason: oneLine(action.policy_reason), rationale: oneLine(action.rationale) },
       orgName: oneLine(org.name),
       runTitle: oneLine(run.title),
       ticket: ticket
@@ -218,7 +218,7 @@ export class ApprovalNotifier implements ApprovalEvents {
       const waited = Math.max(minutes, Math.round((nowMs - Date.parse(action.created_at)) / 60_000));
       const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
       const link = this.link(ticket ? `/tickets/${ticket.id}` : "/approvals");
-      const text = `⏰ Still waiting for approval (${waited} min): ${action.description.slice(0, 300)}${link ? ` · ${link}` : ""}`;
+      const text = `⏰ Still waiting for approval (${waited} min): ${oneLine(action.description).slice(0, 300)}${link ? ` · ${link}` : ""}`;
       const posts = this.store.listApprovalPosts(action.id);
       for (const post of posts.filter((p) => p.kind === "card")) {
         const channel = this.channels.find((c) => c.channel === post.channel);

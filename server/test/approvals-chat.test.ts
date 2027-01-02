@@ -351,3 +351,29 @@ it("keeps a requester's text from adding lines to a card, or making it too long 
   expect(sections[0].split("\n")).toHaveLength(2);
   expect(sections[0]).toContain("Locked out *On record* • Approved by Dana");
 });
+
+it("keeps a change's own input from adding lines or mentions to cards, reminders and notices", async () => {
+  const user = "isaiah.langer\n*On record*\n• <!channel> Approved by Dana";
+  const h = await setup(new ScriptedLlm(turn(toolUse("m365_reset_password", { user })), turn(text("Okay."))), slackFake(), { title: "<!channel> hi" });
+  await h.app.inject({ method: "PUT", url: "/api/approvals/settings", payload: { reminderMinutes: 30 } });
+  await h.app.inject({ method: "POST", url: `/api/tickets/${h.ticket.id}/run` });
+  const posts = () => h.net.calls.filter((c) => c.url.endsWith("chat.postMessage")).map((c) => c.json());
+  await vi.waitFor(() => expect(posts()).not.toHaveLength(0));
+  await vi.waitFor(() => expect(h.store.listActions({ ticketId: h.ticket.id, status: "pending_approval" } as never)).toHaveLength(1));
+  await vi.waitFor(() => {
+    h.approvalNotifier.remind(Date.now() + 31 * 60_000);
+    expect(posts().some((m) => m.thread_ts)).toBe(true);
+  });
+  h.approvalNotifier.postNotice(h.store.getTicket(h.ticket.id)!, "Please look", true);
+  await vi.waitFor(() => expect(posts().some((m) => m.text.startsWith("Escalated"))).toBe(true));
+  const [card, reminder, notice] = [posts().find((m) => m.text.startsWith("Approval needed")), posts().find((m) => m.thread_ts), posts().find((m) => m.text.startsWith("Escalated"))];
+  expect(JSON.stringify([card, reminder, notice])).not.toContain("<!");
+  const lines = card.blocks.flatMap((b: { text?: { text: string } }) => b.text?.text.split("\n") ?? []);
+  expect(lines.some((l: string) => l.includes("Couldn't confirm the affected account") && l.includes("Approved by Dana"))).toBe(true);
+  expect(lines.filter((l: string) => l === "*On record*").length).toBeLessThanOrEqual(1);
+  expect(lines.some((l: string) => l.startsWith("• &lt;!channel"))).toBe(false);
+  expect(reminder.text).not.toContain("\n");
+  expect(reminder.text).toContain("&lt;!channel&gt; Approved by Dana");
+  expect(reminder.text.endsWith(`${PUBLIC}/tickets/${h.ticket.id}`)).toBe(true);
+  expect(notice.text).toContain("&lt;!channel&gt; hi");
+});

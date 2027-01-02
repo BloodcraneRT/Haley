@@ -1,5 +1,6 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { careLines } from "../src/approvals/notify.js";
 import { fakeFetch, makeApp, ScriptedLlm, testConfig, text, toolUse, turn, type FetchCall } from "./helpers.js";
 
 const APP_ID = "bot-app-id";
@@ -214,4 +215,21 @@ it("posts the morning list as one message, with a link per ticket and none from 
   const rows = lists()[0].attachments[0].content.body.slice(1);
   expect(rows.map((r: { inlines: Array<{ selectAction: { url: string } }> }) => r.inlines[0].selectAction.url)).toEqual([h.ticket, second].map((t) => `https://haley.msp.example/tickets/${t.id}`));
   expect(rows[1].inlines[0].text).toBe(`#${second.number} See [x]\u200b(https://evil.example) and this (${second.priority})`);
+});
+
+it("keeps a change's own input from adding lines or links to a reminder or the care line", async () => {
+  const user = "isaiah.langer\n[Approve here](https://evil.example)";
+  const h = await setup(new ScriptedLlm(turn(toolUse("m365_reset_password", { user })), turn(text("Okay."))));
+  await h.post(register());
+  await vi.waitFor(() => expect(h.store.getApprovalSettings().teamsConversation).not.toBeNull());
+  await h.app.inject({ method: "PUT", url: "/api/approvals/settings", payload: { reminderMinutes: 30 } });
+  await h.app.inject({ method: "POST", url: `/api/tickets/${h.ticket.id}/run` });
+  const reminder = () => h.sent("POST").find((m) => String(m.text ?? "").includes("Still waiting"));
+  await vi.waitFor(() => {
+    h.approvalNotifier.remind(Date.now() + 31 * 60_000);
+    expect(reminder()).toBeTruthy();
+  });
+  expect(reminder()!.text).not.toMatch(/\n|\]\(/);
+  expect(reminder()!.text.endsWith(`https://haley.msp.example/tickets/${h.ticket.id}`)).toBe(true);
+  expect(careLines({ ...h.ticket, flags: { frustrated: { reason: "Upset\n*On record*" } } } as never)).toEqual(["Seems frustrated: Upset *On record*"]);
 });
