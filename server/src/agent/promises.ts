@@ -1,6 +1,7 @@
 import { textOf, toolCallsOf, type ChatMessage } from "../ai/types.js";
 import { heldByPerson, type Store } from "../store.js";
-import { effectiveAssurance } from "../types.js";
+import { readsLikeAway } from "../channels/email.js";
+import { effectiveAssurance, type TicketEvent } from "../types.js";
 
 export const sentences = (text: string) => text.replace(/[\u2018\u2019]/g, "'").split(/(?<=[.!?])\s+|\n+/);
 /** A condition anywhere before the match, or a "not" in the same clause, means the text isn't saying it happened. */
@@ -75,8 +76,10 @@ export function replyOwed(store: Store, runId: string, ticketId: string): string
   // Someone nobody has verified, on a ticket a person now looks at: what they're told is that person's call.
   if (ticket.status === "escalated" && effectiveAssurance(ticket) === "none") return null;
   const events = store.listTicketEvents(ticketId);
-  const wrote = events.findLastIndex((e) => e.kind === "comment" && e.meta.fromRequester === true);
-  if (events.slice(wrote + 1).some((e) => e.kind === "reply" && !e.meta.auto)) return null;
+  const wrote = events.findLastIndex((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && !e.meta.automatic && !readsLikeAway(e.body));
+  // A technician may also have answered in the PSA, or the requester just confirmed that it's fixed.
+  const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
+  if (events.slice(wrote + 1).some(answered)) return null;
   const refused = store.listActions({ runId }).some((a) => a.tool === "reply_to_requester" && ["rejected", "changes_requested"].includes(a.status));
   return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${
     refused ? "A technician turned your reply down, so don't send it again: leave out what they objected to, and if that's all there was, say kindly that you can't share or do this." : "Tell them in a short reply where their request stands, and set the ticket's status to match."

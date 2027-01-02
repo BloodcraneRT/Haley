@@ -932,7 +932,7 @@ export class AgentService {
     const privateRead = tool.risk === "read" && tool.private;
     // The model may have followed it, so a person looks at whatever comes of this ticket.
     const ticket = run.ticket_id ? this.store.getTicket(run.ticket_id) : null;
-    const planted = ticket && plantedText(ticket, this.store.listTicketEvents(ticket.id)) ? "This ticket contains text that tries to instruct Haley, so a technician checks every change on it." : null;
+    const planted = ticket && plantedText(ticket, this.store.listTicketEvents(ticket.id)) ? "This ticket contains text that may be trying to instruct Haley, so a technician checks every change on it." : null;
     if (privateRead) decision = decidePrivateRead(targetCheckFailure ?? planted, targets, requester);
     if (changesCustomer) {
       const rules = org.settings.policyRules ?? [];

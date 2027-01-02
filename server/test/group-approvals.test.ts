@@ -302,3 +302,20 @@ it("asks a second time when her first answer only looked something up or tried t
   expect([g.asked, g.llm.requests.length]).toEqual([[["one"]], 3]);
   await g.app.close();
 });
+
+it("doesn't lose or repeat a waiting change when the server restarts during the second question", async () => {
+  const h = await setup(turn(toolUse("one", {})), turn(toolUse("look", {})), () => new Promise<never>(() => {}));
+  const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+  await new Promise((r) => setTimeout(r, 30));
+  expect([h.asked, h.llm.requests.length]).toEqual([[], 3]);
+  void h.agent.stop(0);
+  const next = h.service();
+  next.recoverInterrupted();
+  await next.settled(run.id);
+  expect([h.asked, h.waiting().length]).toEqual([[["one"]], 1]);
+  h.llm.push(turn(text("Done.")));
+  await next.decideAction(h.waiting()[0].id, true, "Dana");
+  await next.settled(run.id);
+  expect([h.ran, h.store.getRun(run.id)!.status]).toEqual([["look", "one"], "completed"]);
+  await h.app.close();
+});

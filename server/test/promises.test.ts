@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promisesToWatch, saysHandedOver } from "../src/agent/promises.js";
+import { promisesToWatch, replyOwed, saysHandedOver } from "../src/agent/promises.js";
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const reply = (message: string) => toolUse("reply_to_requester", { message });
@@ -128,6 +128,26 @@ describe("when a run ends and the requester has heard nothing", () => {
     expect((await h.again()).status).toBe("completed");
     expect(llm.requests).toHaveLength(6);
     await h.app.close();
+  });
+
+  it("counts a technician's answer in the PSA and a confirmed fix, and skips what wasn't written to her", async () => {
+    const said = { channel: "chat", fromRequester: true };
+    const cases: Array<[string, Array<[string, Record<string, unknown>]>, boolean]> = [
+      ["their new message", [["And now?", said]], true],
+      ["a technician's public reply", [["And now?", said], ["Fixed it.", { channel: "connectwise", fromTechnician: true, internal: false }]], false],
+      ["a technician's internal note", [["And now?", said], ["Odd one.", { channel: "connectwise", fromTechnician: true, internal: true }]], true],
+      ["someone she can't trust", [["And now?", { ...said, untrustedContinuation: true }]], false],
+      ["an automatic reply", [["Away until Monday.", { ...said, automatic: true }]], false],
+      ["an away message without headers", [["Hi Haley,\nThank you for your email. I am currently out of the office until Monday.", said]], false],
+      ["a confirmed fix", [["Works, thanks!", said], ["Confirmed", { resolutionConfirmed: true }]], false],
+    ];
+    for (const [name, events, owed] of cases) {
+      const h = await ticketOn(end());
+      h.store.addTicketEvent(h.ticket.id, "reply", "haley", "A rule moves them.");
+      for (const [body, meta] of events) h.store.addTicketEvent(h.ticket.id, meta.resolutionConfirmed ? "action" : "comment", "Sam", body, meta);
+      expect([name, replyOwed(h.store, "run", h.ticket.id) !== null]).toEqual([name, owed]);
+      await h.app.close();
+    }
   });
 
   it("isn't reminded when nobody waits, or a person decides what to say", async () => {

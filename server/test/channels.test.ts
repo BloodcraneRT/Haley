@@ -1,7 +1,7 @@
 import { createHmac, createSign, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { sign } from "../src/channels/chat.js";
-import { stripQuotedReply, ticketNumberFromSubject, verifyEmailSender } from "../src/channels/email.js";
+import { isAutomaticEmail, stripQuotedReply, ticketNumberFromSubject, verifyEmailSender } from "../src/channels/email.js";
 import { verifySlackSignature } from "../src/channels/slack.js";
 import type { ChannelConfig } from "../src/config.js";
 import { fakeFetch, makeApp, ScriptedLlm, testConfig, text, toolUse, turn, type FetchCall, firstUserText, lastToolResults } from "./helpers.js";
@@ -215,6 +215,29 @@ describe("email", () => {
     expect(store.listTicketEvents(ticketId).some((e) => e.kind === "comment" && e.body === "Any update?")).toBe(true);
     expect(store.getTicket(ticketId)!.needs_followup).toBe(true);
   });
+
+  it("keeps an out-of-office reply on its ticket, and doesn't answer it", async () => {
+    const llm = new ScriptedLlm(turn(toolUse("reply_to_requester", { message: "Which printer?" }), toolUse("update_ticket", { status: "waiting_on_customer" })), turn(text("Asked.")));
+    const sent: unknown[] = [];
+    const { app, store, agent } = await makeApp(llm, { channels: channels({ emailHookSecret: "hook", smtpUrl: "", smtpFrom: "IT <it@msp.example>" }) }, undefined, { sendMail: async (m) => void sent.push(m) });
+    store.createOrg({ name: "Acme", domain: "acme.example" });
+    const post = async (payload: object) => (await app.inject({ method: "POST", url: "/hooks/email?key=hook", payload: { from: "sam@acme.example", dmarc: "pass", text: "Printer?", ...payload } })).json();
+    const first = await post({ subject: "Printer" });
+    await agent.settled(first.runId);
+    const before = sent.length;
+    const re = `[#${first.ticketNumber}] Printer`;
+    for (const away of [{ subject: `Automatic reply: ${re}` }, { subject: `Re: ${re}`, autoSubmitted: "auto-replied" }, { subject: `Out of Office: ${re}`, dmarc: "fail" }]) {
+      expect(await post({ text: "I'm away until Monday.", ...away })).toMatchObject({ ticketId: first.ticketId, created: false, runId: null });
+    }
+    expect([sent.length, store.getTicket(first.ticketId)!.status, llm.requests.length]).toEqual([before, "waiting_on_customer", 2]);
+    llm.push(turn(text("OK.")));
+    expect((await post({ subject: `Re: ${re}`, autoSubmitted: "no", precedence: "list", text: "The one upstairs." })).runId).toBeTruthy();
+  });
+
+  it.each([
+    ["Automatic reply: [#1004] Printer", "", true], ["Automatische Antwort: [#1004]", "", true], ["Printer", "auto-generated", true],
+    ["Re: Out of office for Lynne", "", false], ["Re: [#1004] Automatic reply isn't on", "no", false], ["Printer", "", false],
+  ])("automatic email: %s %s", (subject, autoSubmitted, automatic) => expect(isAutomaticEmail({ subject, autoSubmitted })).toBe(automatic));
 });
 
 describe("Microsoft Teams", () => {

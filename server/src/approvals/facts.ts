@@ -51,7 +51,7 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
   if (!action.targets || targets.length < named.length) warn(`Haley couldn't confirm whose account this ${action.risk === "read" ? "reads" : "changes"}. Check it before you approve.`);
 
   const planted = ticket && plantedText(ticket, store.listTicketEvents(ticket.id));
-  if (planted) warn(`This ticket contains text that tries to instruct Haley: “${planted}” Approve this only if the requester really needs it.`);
+  if (planted) warn(`This ticket contains text that may be trying to instruct Haley: “${planted}” Approve this only if the requester really needs it.`);
   const adminGroup = /"(.+)" grants admin rights/.exec(action.policy_reason)?.[1];
   if (adminGroup && ticket && `${ticket.title}\n${ticket.description}`.toLowerCase().includes(adminGroup.toLowerCase())) warn(`${adminGroup} gives admin rights, and the ticket's own text names it. Check with someone you trust at the client that it's really wanted.`);
 

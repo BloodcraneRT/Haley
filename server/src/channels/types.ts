@@ -46,6 +46,8 @@ export interface InboundMessage {
   ticketNumber?: number;
   /** Routing info stored on a new ticket so replies can find their way back. */
   ref: Record<string, string>;
+  /** Sent by a mailbox rather than a person, such as an out-of-office reply. Recorded, but nobody answers it. */
+  automatic?: boolean;
   /** Files that came with the message (screenshots, PDFs, ...), already downloaded by the channel. */
   attachments?: IncomingFile[];
 }

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { ChannelConfig } from "../config.js";
 import { verifyChatSignature } from "../channels/chat.js";
-import { conversationRoot, stripQuotedReply, ticketNumberFromSubject, verifyEmailSender } from "../channels/email.js";
+import { conversationRoot, isAutomaticEmail, stripQuotedReply, ticketNumberFromSubject, verifyEmailSender } from "../channels/email.js";
 import type { ChannelHub } from "../channels/hub.js";
 import { verifySlackSignature, type SlackChannel } from "../channels/slack.js";
 import type { TeamsChannel } from "../channels/teams.js";
@@ -55,6 +55,8 @@ const emailSchema = z.object({
   dmarc: z.string().optional(),
   dkim: z.string().optional(),
   spf: z.string().optional(),
+  autoSubmitted: z.string().optional(),
+  precedence: z.string().optional(),
   attachments: attachmentInput,
 });
 
@@ -130,6 +132,7 @@ export function registerHooks(app: FastifyInstance, deps: HookDeps) {
       },
       subject: mail.subject.replace(/^(re|fw|fwd):\s*/i, "").replace(/\[(?:haley\s*)?#\d+\]\s*/i, ""),
       text: stripQuotedReply(mail.text),
+      automatic: isAutomaticEmail(mail),
       ticketNumber: ticketNumberFromSubject(mail.subject),
       thread: root ? { key: "messageId", value: root } : null,
       ref: mail.messageId ? { messageId: mail.messageId } : {},
