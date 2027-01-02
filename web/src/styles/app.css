@@ -6176,3 +6176,21 @@ a.psa-source-chip:hover {
   padding: 0;
   list-style: none;
 }
+
+.approval-message {
+  margin: 0;
+}
+
+.approval-message figcaption {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.approval-message blockquote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}

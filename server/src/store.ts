@@ -98,6 +98,33 @@ export interface TicketFilter {
 /** Earlier copies kept per article. */
 const MAX_ARTICLE_VERSIONS = 20;
 
+/** A question Haley emailed to one of the client's approvers. */
+export interface Confirmation {
+  id: string;
+  org_id: string;
+  ticket_id: string;
+  run_id: string;
+  approver: string;
+  question: string;
+  answer: "yes" | "no" | null;
+  answered_at: string | null;
+  state: "open" | "answered" | "expired";
+  created_at: string;
+}
+
+const toConfirmation = (row: Row): Confirmation => ({
+  id: String(row.id),
+  org_id: String(row.org_id),
+  ticket_id: String(row.ticket_id),
+  run_id: String(row.run_id),
+  approver: String(row.approver),
+  question: String(row.question),
+  answer: row.answer === "yes" || row.answer === "no" ? row.answer : null,
+  answered_at: row.answered_at ? String(row.answered_at) : null,
+  state: row.answer ? "answered" : row.expired_at || String(row.expires_at) <= now() ? "expired" : "open",
+  created_at: String(row.created_at),
+});
+
 export class Store {
   constructor(
     readonly db: Db,
@@ -629,6 +656,49 @@ export class Store {
         .prepare("UPDATE secret_links SET viewed_at = ? WHERE token_hash = ? AND viewed_at IS NULL AND expires_at > ?")
         .run(now(), hashToken(token), now()).changes > 0
     );
+  }
+
+  /** Only the link holds the token: the database keeps a hash. */
+  createConfirmation(input: { orgId: string; ticketId: string; runId: string; approver: string; question: string; ttlMs: number }): { confirmation: Confirmation; token: string } {
+    const token = randomBytes(32).toString("base64url");
+    const id = newId("conf");
+    this.db
+      .prepare("INSERT INTO confirmations (id, token_hash, org_id, ticket_id, run_id, approver, question, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, hashToken(token), input.orgId, input.ticketId, input.runId, input.approver, input.question, new Date(Date.now() + input.ttlMs).toISOString(), now());
+    return { confirmation: this.listConfirmations(input.ticketId).find((c) => c.id === id)!, token };
+  }
+
+  /** For a question that couldn't be sent. */
+  deleteConfirmation(id: string): void {
+    this.db.prepare("DELETE FROM confirmations WHERE id = ?").run(id);
+  }
+
+  listConfirmations(ticketId: string): Confirmation[] {
+    return (this.db.prepare("SELECT * FROM confirmations WHERE ticket_id = ? ORDER BY created_at, rowid").all(ticketId) as Row[]).map(toConfirmation);
+  }
+
+  getConfirmationByToken(token: string): Confirmation | null {
+    const row = this.db.prepare("SELECT * FROM confirmations WHERE token_hash = ?").get(hashToken(token)) as Row | undefined;
+    return row ? toConfirmation(row) : null;
+  }
+
+  countConfirmationsSince(orgId: string, approver: string, since: string): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM confirmations WHERE org_id = ? AND approver = ? AND created_at > ?").get(orgId, approver, since) as { n: number }).n;
+  }
+
+  /** The first answer counts; null if it was already answered or ran out. */
+  answerConfirmation(token: string, answer: "yes" | "no"): Confirmation | null {
+    const changed = this.db
+      .prepare("UPDATE confirmations SET answer = ?, answered_at = ? WHERE token_hash = ? AND answer IS NULL AND expired_at IS NULL AND expires_at > ?")
+      .run(answer, now(), hashToken(token), now()).changes;
+    return changed ? this.getConfirmationByToken(token) : null;
+  }
+
+  /** Marks the questions that ran out unanswered, and returns them once. */
+  expireConfirmations(at: string): Confirmation[] {
+    const rows = this.db.prepare("SELECT * FROM confirmations WHERE answer IS NULL AND expired_at IS NULL AND expires_at <= ?").all(at) as Row[];
+    for (const row of rows) this.db.prepare("UPDATE confirmations SET expired_at = ? WHERE id = ?").run(at, String(row.id));
+    return rows.map(toConfirmation);
   }
 
   markSlaEscalated(id: string): void {
@@ -1566,6 +1636,13 @@ export class Store {
       .prepare("SELECT MIN(a.created_at) AS at FROM actions a JOIN runs r ON r.id = a.run_id WHERE r.ticket_id = ? AND a.private = 1 AND a.status IN ('executed', 'failed')")
       .get(ticketId) as Row;
     return (row.at as string) ?? null;
+  }
+
+  listPrivateLookups(ticketId: string): Action[] {
+    const rows = this.db
+      .prepare("SELECT a.* FROM actions a JOIN runs r ON r.id = a.run_id WHERE r.ticket_id = ? AND a.private = 1 AND a.status IN ('executed', 'failed')")
+      .all(ticketId) as Row[];
+    return rows.map((row) => this.toAction(row));
   }
 
   getAction(id: string): Action | null {

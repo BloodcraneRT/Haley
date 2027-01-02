@@ -126,6 +126,7 @@ export function ApprovalCard({
     return (
       <div className={`approval-inline ${leaving ? "leaving" : ""}`} aria-label={`Approval: ${action.description}`} role="group">
         <Facts facts={action.facts} />
+        <Message text={action.message} />
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
         {controls}
       </div>
@@ -140,7 +141,7 @@ export function ApprovalCard({
       <div className="approval-head">
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="row row-wrap" style={{ gap: 8 }}>
-            <RiskPill risk={action.risk} />
+            <RiskPill risk={action.risk} message={Boolean(action.message)} />
             <h3 className="approval-title">{action.description}</h3>
           </div>
           <div className="approval-context">
@@ -176,6 +177,7 @@ export function ApprovalCard({
 
       <div className="approval-body">
         <Facts facts={action.facts} />
+        <Message text={action.message} />
         {action.policy_reason?.trim() && <PolicyReason reason={action.policy_reason} />}
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
         <Rationale text={action.rationale} />
@@ -194,6 +196,17 @@ export function ApprovalCard({
 
       {controls}
     </article>
+  );
+}
+
+/** What would be sent, in full and as plain text: this is what's being approved. */
+export function Message({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <figure className="approval-message">
+      <figcaption>Message to send</figcaption>
+      <blockquote className="pre-wrap">{text}</blockquote>
+    </figure>
   );
 }
 

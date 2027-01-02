@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineTool, type HaleyTool, type Verifier } from "../connectors/types.js";
 import type { ReplyDelivery } from "../channels/types.js";
+import { askApprover } from "../confirmations.js";
 import { MAX_FAILED_FIXES } from "../fixChecks.js";
 import type { Store } from "../store.js";
 import type { FixCheck, Run } from "../types.js";
@@ -278,6 +279,22 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
           detail: delivery.detail,
           note: "The requester hasn't seen this and can't answer it. A technician has to tell them, so don't send it again or wait for a reply. Leave the ticket in_progress, and say in your summary what to tell or ask the requester.",
         };
+      },
+    }),
+    defineTool({
+      name: "ask_approver",
+      description:
+        "Email one of this client's authorized approvers a yes or no question, when a request needs their OK or the requester says they gave it. You get the ticket back when they answer, and a technician takes over if they don't within a day. Their yes is recorded for the technician; it doesn't approve a change. Name the person, the exact change and for how long. Leave out anything they don't need to know.",
+      input: z.object({
+        approver: z.email().describe("Their address, exactly as listed under authorized approvers"),
+        question: z.string().trim().min(10).max(500).describe("One plain question that yes or no answers"),
+      }),
+      risk: "internal",
+      describe: (i) => `Ask ${i.approver}: ${i.question.slice(0, 80)}`,
+      run: async ({ approver, question }) => {
+        if (!delivery_) throw new Error("Not asked: no email is configured to reach them.");
+        await askApprover(store, delivery_, { ticket: store.getTicket(ticketId)!, runId: run.id, approver, question });
+        return { ok: true, note: "Asked. Don't make the change or wait for the answer in this pass: leave the ticket in_progress and finish. You'll get it back when they answer." };
       },
     }),
     defineTool({

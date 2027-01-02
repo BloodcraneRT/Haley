@@ -462,6 +462,22 @@ const MIGRATIONS: string[] = [
    UPDATE actions SET handed_over_at = COALESCE(executed_at, created_at) WHERE secrets_sealed IS NOT NULL;
    ALTER TABLE tickets ADD COLUMN untold_since TEXT;
    ALTER TABLE actions ADD COLUMN targets TEXT;`,
+  // 28: questions Haley emailed to a client's approvers, and their answers
+  `CREATE TABLE confirmations (
+     id TEXT PRIMARY KEY,
+     token_hash TEXT NOT NULL UNIQUE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+     run_id TEXT NOT NULL,
+     approver TEXT NOT NULL,
+     question TEXT NOT NULL,
+     answer TEXT,
+     answered_at TEXT,
+     expires_at TEXT NOT NULL,
+     expired_at TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_confirmations_ticket ON confirmations(ticket_id);`,
 ];
 
 /** `upTo`: stop at this version, as an older Haley would (tests of upgrades). */

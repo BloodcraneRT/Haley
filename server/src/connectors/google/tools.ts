@@ -6,6 +6,12 @@ import type { GoogleApi } from "./api.js";
 const email = z.string().email().describe("The user's primary email address");
 
 export function googleTools(api: GoogleApi): HaleyTool[] {
+  /** An address that isn't a group's main one may be its alias, so it counts as unknown rather than as another group. */
+  const groupNames = async (email: string) => {
+    const group = (await api.listGroups()).find((g) => g.email.toLowerCase() === email.toLowerCase());
+    if (!group) throw new ConnectorError(`No group with the main address ${email}.`);
+    return [group.email, group.name];
+  };
   const accountOf = async (input: { email?: string; userEmail?: string }) => [(await api.getUser((input.email ?? input.userEmail)!)).primaryEmail.toLowerCase()];
   return [
     defineTool({
@@ -71,6 +77,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       }),
       risk: "write",
       resolveTargets: accountOf,
+      groupNames: async ({ groupEmail }) => groupNames(groupEmail),
       grantsAccess: true,
       describe: (i) => `Add ${i.userEmail} to ${i.groupEmail} as ${i.role}`,
       run: async ({ groupEmail, userEmail, role }) => {
@@ -89,6 +96,7 @@ export function googleTools(api: GoogleApi): HaleyTool[] {
       input: z.object({ groupEmail: z.string().email(), userEmail: z.string().email() }),
       risk: "write",
       resolveTargets: accountOf,
+      groupNames: async ({ groupEmail }) => groupNames(groupEmail),
       describe: (i) => `Remove ${i.userEmail} from ${i.groupEmail}`,
       run: async ({ groupEmail, userEmail }) => {
         await api.removeGroupMember(groupEmail, userEmail);

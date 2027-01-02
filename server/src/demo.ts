@@ -50,6 +50,9 @@ export function seedDemo(store: Store): { orgIds: string[] } {
     autonomy: "supervised",
     notes:
       "Main contact: Grady Archie (IT Coordinator). Finance data is sensitive: any change to Finance group membership must be approved by Lynne Robbins. Office hours 8-5 ET.",
+    settings: {
+      policyRules: [{ id: "rule_finance", name: "Finance group needs Lynne", enabled: true, tools: [], risks: [], targets: [], departments: [], requesters: [], groups: ["finance"], effect: "approve", approvers: [], confirmBy: ["lynne.robbins@contoso.example"], minAssurance: "directory" }],
+    },
   });
   store.createIntegration({ orgId: contoso.id, provider: "m365", label: "Contoso Microsoft 365", mode: "sandbox", config: { domain: "contoso.example" } });
 

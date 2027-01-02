@@ -103,9 +103,13 @@ export interface PolicyRule {
   departments: string[];
   /** Who asked, same patterns as targets. */
   requesters: string[];
+  /** Groups the change adds someone to or removes them from, by name or address. */
+  groups?: string[];
   effect: PolicyEffect;
   /** For "approve": technicians (by the name they sign in with) who may approve. Empty means any technician. */
   approvers: string[];
+  /** For "approve": people at the client, one of whom must say yes first. */
+  confirmBy?: string[];
   /** For "allow": the requester identity needed before the rule lets a change run on its own. */
   minAssurance: Exclude<Assurance, "none">;
 }
@@ -284,6 +288,8 @@ export interface Action {
   started_at?: string | null;
   /** What the record says about a change that waits for approval, whatever Haley's explanation claims. */
   facts?: ApprovalFact[];
+  /** The full words it would send to someone, when it sends any. */
+  message?: string | null;
   created_at: string;
   /** What became of a change that finishes later (a script, a restart); null for everything else. */
   check?: { state: FixState; detail: string; output: string; settled_at: string | null } | null;
@@ -1136,6 +1142,8 @@ export interface TicketDetail {
   runs: Run[];
   actions: Action[];
   handover?: TicketHandover;
+  /** What Haley asked the client's approvers, oldest first. */
+  questions?: Array<{ approver: string; state: string; answer: "yes" | "no" | null; askedAt: string }>;
 }
 
 export interface RunDetail {

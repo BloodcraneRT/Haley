@@ -162,7 +162,7 @@ export function ScheduleRow({ schedule: s, onChanged }: { schedule: Schedule | S
         <div className="meta">
           {s.enabled && s.next_run_at ? (
             <span title={absoluteTime(s.next_run_at)}>
-              Next <RelativeTime iso={s.next_run_at} /> · {absoluteTime(s.next_run_at)}
+              Runs <RelativeTime iso={s.next_run_at} /> · {absoluteTime(s.next_run_at)}
             </span>
           ) : s.enabled ? (
             <span>No upcoming run</span>

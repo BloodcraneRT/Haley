@@ -1,3 +1,4 @@
+import { expireConfirmations } from "./confirmations.js";
 import type { FixChecks } from "./fixChecks.js";
 import type { AgentService } from "./agent/runner.js";
 import type { PsaSync } from "./psa/sync.js";
@@ -66,6 +67,7 @@ export class Scheduler {
     try {
       for (const schedule of this.store.dueSchedules(new Date(nowMs).toISOString())) this.fire(schedule, nowMs, result);
       this.sweepSla(nowMs, result);
+      result.escalated.push(...expireConfirmations(this.store, nowMs));
       this.reminders?.remind(nowMs);
       this.closeUnconfirmed(nowMs, result);
       // Attachment retention (a cheap delete; 0 keeps them forever).

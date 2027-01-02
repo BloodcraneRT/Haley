@@ -35,6 +35,7 @@ import { IncidentDetector } from "./incidents.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { assist } from "./copilot.js";
 import { registerStatusPage } from "./routes/statusPage.js";
+import { registerConfirmPage } from "./routes/confirmPage.js";
 import { ViewerPrivacy } from "./viewerPrivacy.js";
 import { requesterSnapshot } from "./snapshot.js";
 import { runCost, usageCsv, usageReport } from "./usage.js";
@@ -66,6 +67,7 @@ import { SlackApprovals } from "./approvals/slack.js";
 import { TeamsApprovals } from "./approvals/teams.js";
 import { Debouncer, registerSyncroWebhook } from "./routes/syncroWebhook.js";
 import { InsightService, insightsCsv, type InsightResult } from "./insights.js";
+import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
 import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
@@ -296,6 +298,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   store.onTicketCreated((ticket) => void incidents.onTicketCreated(ticket));
   registerIncidentRoutes(app, { store, hub, detector: incidents, actor });
   registerStatusPage(app, { store, hub });
+  registerConfirmPage(app, { store, hub });
   const syncroWebhook = registerSyncroWebhook(app, { store, psa, alerts: alertTickets, publicUrl: ch.publicUrl, actor, log: (err) => app.log.error(err) });
   app.addHook("onClose", async () => syncroWebhook.stop());
   registerMemoryRoutes(app, store, actor);
@@ -460,6 +463,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     }
     if (before.settings.paused !== org.settings.paused) {
       store.audit({ orgId: org.id, actor: who, action: org.settings.paused ? "org.haley_paused" : "org.haley_resumed", target: org.id });
+      if (!org.settings.paused) hub.continueWaiting(org.id);
     }
     const fields = Object.keys(patch).filter((k) => k !== "autonomy");
     if (fields.length) {
@@ -710,7 +714,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const shownActions = (actions: Action[], hidden: ViewerPrivacy | null) =>
     actions.map((a) => ({
       ...(hidden ? hidden.action(a) : a),
-      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a) } : {}),
+      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a), message: outgoingMessage(a.tool, a.input) } : {}),
     }));
 
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });
@@ -782,6 +786,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
         replySince: ticket.untold_since,
         credentials: store.listUndeliveredSecrets(ticket.id).map((a) => ({ actionId: a.id, description: (hidden ? hidden.action(a) : a).description })),
       },
+      // Without the question, which viewers may not be allowed to read.
+      questions: store.listConfirmations(ticket.id).map((c) => ({ approver: c.approver, state: c.state, answer: c.answer, askedAt: c.created_at })),
       attachments: store.listAttachments(ticket.id),
     };
   });
@@ -1692,7 +1698,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith("/api/")) return reply.status(404).send({ error: "Not found" });
+      if (req.url.startsWith("/api/") || !["GET", "HEAD"].includes(req.method)) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");
     });
   }

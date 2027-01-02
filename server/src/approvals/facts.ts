@@ -34,7 +34,7 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
   // The accounts the system resolved, since a model may name one by id. An id that wasn't resolved doesn't say whose it is.
   const named = action.targets ?? targetsOf(action.input);
   const targets = named.filter((t) => t.includes("@"));
-  if (!action.targets || targets.length < named.length) warn("Haley couldn't confirm whose account this changes. Check it before you approve.");
+  if (!action.targets || targets.length < named.length) warn(`Haley couldn't confirm whose account this ${action.risk === "read" ? "reads" : "changes"}. Check it before you approve.`);
 
   if (ticket && ticket.channel !== "monitoring") {
     const who = ticket.requester_name || ticket.requester_email || "the requester";
@@ -46,12 +46,18 @@ export function approvalFacts(store: Store, action: Action): ApprovalFact[] {
     const others = targets.filter((t) => t !== self);
     if (others.length) {
       const authorized = Boolean(self) && org.settings.authorizedRequesters.some((a) => a.toLowerCase() === self);
-      const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This changes ${others.join(", ")}, not the requester's own account.`;
+      const text = action.tool.endsWith("_create_user") ? `This creates an account for ${others.join(", ")}.` : `This ${action.risk === "read" ? "reads from" : "changes"} ${others.join(", ")}, not the requester's own account.`;
       if (authorized) facts.push({ level: "info", text: `${text} They're on this client's list of approvers.` });
       else warn(`${text} The requester isn't on this client's list of approvers.`);
     }
     const words = [ticket.title, ticket.description, action.rationale.replace(OWN_APPROVAL, "")].join("\n");
-    if (SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
+    const asked = store.listConfirmations(ticket.id);
+    for (const c of asked) {
+      if (c.answer === "yes") facts.push({ level: "info", text: `${c.approver} answered yes, from a link sent to their email, to: "${c.question}" Check that it covers this change.` });
+      else if (c.answer === "no") warn(`${c.approver} answered no to: "${c.question}"`);
+      else warn(`${c.approver} ${c.state === "open" ? "hasn't answered yet" : "never answered"}: "${c.question}"`);
+    }
+    if (!asked.some((c) => c.answer === "yes") && SECOND_HAND.test(words)) warn("Someone's approval is mentioned, but there's no confirmation from that person on record. Check with them.");
   }
   const guarded = targets.filter((t) => org.settings.protectedAccounts.some((p) => p.toLowerCase() === t));
   if (guarded.length) warn(`${guarded.join(", ")} is a protected account.`);

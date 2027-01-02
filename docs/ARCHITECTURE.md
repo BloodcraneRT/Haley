@@ -181,6 +181,7 @@ Syncro implements all three.
 - **`routes/incidents.ts`:** message-all, resolve-all and dismiss.
 - **`copilot.ts`:** makes one tool-less model call, and `model_usage` rows can now have no run (migration 12, `purpose = 'assist'`).
 - **`routes/statusPage.ts`:** serves `/t/<ticket>.<expiry>.<hmac>` as a server-rendered page with a strict CSP. The forms post url-encoded bodies to a scoped parser.
+- **`routes/confirmPage.ts`:** serves `/c/<token>`, where a client's approver answers Haley's yes or no question. Only the buttons record an answer. `confirmations.ts` has the limits and hands unanswered questions to a technician.
 
 ## Attachments
 
@@ -272,6 +273,7 @@ Connectors that call an MSP-configured host or tenant (NinjaOne, SyncroMSP RMM, 
 | `schedules` | Recurring tasks and Haley's one-off ticket follow-ups. |
 | `model_profiles` | AI models: provider, model, base URL, encrypted key, options, fallback, default flag. |
 | `verification_attempts`, `secret_links` | Step-up verification history (drives fatigue limits) and view-once credential links (hashed tokens). |
+| `confirmations` | Questions emailed to a client's approvers (hashed tokens), their answers and when they ran out. |
 | `psa_connections`, `ticket_links` | PSA credentials (encrypted), customer→client map, sync cursor and options; ticket ↔ PSA ticket links with seen comments and attachments, mirrored events, Haley's time entries and the last PSA owner. |
 | `assist_drafts`, `rule_suggestions` | Copilot reply drafts (30 days, to see how they were edited) and policy rules Haley suggested from technicians' feedback. |
 | `technicians`, `approval_posts` | The MSP's technicians with their Slack and Teams ids; approval cards and escalation notices posted to chat, so they can be updated. |

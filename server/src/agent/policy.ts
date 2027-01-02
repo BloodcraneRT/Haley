@@ -21,6 +21,7 @@ export type DecisionCode =
   | "unknown_target"
   | "self_service_limit"
   | "rule"
+  | "unconfirmed"
   | "rail";
 
 export interface Decision {
@@ -176,8 +177,10 @@ export interface RuleContext {
   tool: string;
   risk: Risk;
   targets: string[];
-  /** Directory departments of the targets, lowercase; only looked up when a rule needs them. */
-  departments: string[];
+  /** Directory departments of the targets, lowercase; only looked up when a rule needs them. Null when unknown. */
+  departments: string[] | null;
+  /** Every name for the group the call changes, lowercase; empty when it changes none, null when it couldn't be looked up. */
+  groups?: string[] | null;
   requester: Requester;
 }
 
@@ -188,7 +191,15 @@ export function ruleMatches(rule: PolicyRule, ctx: RuleContext): boolean {
   if (rule.targets.length && !(ctx.targets.length && ctx.targets.every((t) => rule.targets.some((p) => accountMatches(p, t))))) return false;
   if (rule.departments.length) {
     const wanted = rule.departments.map((d) => d.trim().toLowerCase());
-    if (!(ctx.departments.length && ctx.departments.every((d) => wanted.includes(d)))) return false;
+    if (ctx.departments === null) {
+      if (rule.effect === "allow") return false;
+    } else if (!(ctx.departments.length && ctx.departments.every((d) => wanted.includes(d)))) return false;
+  }
+  if (rule.groups?.length) {
+    // A group that couldn't be looked up may be this one: it's held to the rule, but never let through by it.
+    if (ctx.groups === null) {
+      if (rule.effect === "allow") return false;
+    } else if (!ctx.groups?.some((g) => rule.groups!.some((p) => toolMatches(p, g)))) return false;
   }
   if (rule.requesters.length) {
     const email = ctx.requester.email;
@@ -226,6 +237,40 @@ export function applyRules(base: Decision, rules: PolicyRule[], ctx: RuleContext
   if (base.outcome !== "approve" || !base.code || !WAIVABLE.includes(base.code)) return base;
   if (ASSURANCE_RANK[ctx.requester.assurance] < ASSURANCE_RANK[rule.minAssurance]) return base;
   return { outcome: "run", code: "rule", reason: `Allowed by ${label}.`, rule };
+}
+
+/** What the client's people answered on this ticket, newest last. */
+export type Answers = Array<{ approver: string; answer: "yes" | "no" | null }>;
+
+/**
+ * Rules that name who at the client must agree. Every matching one counts, whatever its place in the list, so a
+ * broader rule above it can't skip it. Until one of those people says yes the call is blocked; after that it still
+ * waits for a technician, because the yes may have been about something else.
+ */
+export function applyConfirmations(decision: Decision, rules: PolicyRule[], ctx: RuleContext, answers: Answers): Decision {
+  let result = decision;
+  // A department nobody could look up may be the one the rule means.
+  const known = ctx.departments?.length ? ctx : { ...ctx, departments: null };
+  for (const rule of rules) {
+    if (rule.effect !== "approve" || !rule.confirmBy?.length || result.outcome === "block" || !ruleMatches(rule, known)) continue;
+    const people = rule.confirmBy.map((p) => p.toLowerCase());
+    const latest = new Map(answers.filter((a) => a.answer && people.includes(a.approver)).map((a) => [a.approver, a.answer]));
+    const names = people.join(" or ");
+    const refused = [...latest].find(([, answer]) => answer === "no");
+    if (refused) return { outcome: "block", code: "unconfirmed", reason: `${refused[0]} said no, and client rule "${rule.name}" needs their yes.` };
+    const askedThemselves = Boolean(ctx.requester.email) && people.includes(ctx.requester.email!.toLowerCase()) && ctx.requester.assurance !== "none";
+    const byTechnician = ctx.requester.assurance === "technician";
+    if (!latest.size && !askedThemselves && !byTechnician) {
+      return { outcome: "block", code: "unconfirmed", reason: `${names} must say yes first, under client rule "${rule.name}".` };
+    }
+    const label = result.reason.includes(`client rule "${rule.name}"`) ? "" : ` (client rule "${rule.name}")`;
+    const why = latest.size || askedThemselves ? `Check that what ${names} agreed to covers this change${label}.` : `${names} must agree to this, and nothing on record says so${label}.`;
+    // This rule's technicians decide, unless another rule narrows them further.
+    const both = rule.approvers.filter((a) => a && result.approvers?.some((b) => b.toLowerCase() === a.toLowerCase()));
+    const approvers = !rule.approvers.length ? result.approvers : both.length ? both : rule.approvers;
+    result = { ...result, approvers, outcome: "approve", code: result.outcome === "approve" ? result.code : "rule", reason: result.outcome === "approve" && result.reason ? `${why} ${result.reason}` : why };
+  }
+  return result;
 }
 
 /**

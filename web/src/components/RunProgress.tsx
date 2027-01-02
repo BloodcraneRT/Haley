@@ -27,7 +27,7 @@ export function RunProgress({ run, actions }: { run: Run; actions: Action[] }) {
   const working = last?.status === "approved" && Boolean(last.started_at);
   return (
     <span className="run-progress">
-      {!last ? "Reading the ticket." : working ? `Now: ${stepLabel(last)}.` : `Thinking. Last step: ${stepLabel(last)}.`}{" "}
+      {!last ? (now - since < 15_000 ? "Reading the ticket." : "Working out where to start. This can take a minute or two.") : working ? `Now: ${stepLabel(last)}.` : `Thinking. Last step: ${stepLabel(last)}.`}{" "}
       <span aria-hidden="true" className="muted">
         {steps.length > 0 && `${steps.length} step${steps.length === 1 ? "" : "s"} · `}
         {clock(now - since)}

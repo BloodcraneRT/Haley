@@ -36,6 +36,17 @@ describe("ticket page", () => {
     expect(node.textContent).toContain("Outlook won't open");
   });
 
+  it.each([
+    [[{ approver: "lynne@fabrikam.example", state: "open", answer: null }], "Waiting for lynne@fabrikam.example to answer"],
+    [[{ approver: "lynne@fabrikam.example", state: "answered", answer: "no" }], "lynne@fabrikam.example said no"],
+  ])("says who Haley is waiting for, or who said no", async (questions, words) => {
+    const at = new Date().toISOString();
+    const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "Access", description: "", requester_name: "Ann", requester_email: "ann@fabrikam.example", status: "in_progress", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };
+    vi.spyOn(api, "ticket").mockResolvedValue({ ticket, events: [], runs: [], actions: [], schedules: [], questions: questions.map((q) => ({ ...q, askedAt: at })) } as unknown as TicketDetail);
+    const { node } = await renderView(() => <MemoryRouter initialEntries={["/tickets/t1"]}><Routes><Route path="/tickets/:id" element={<TicketDetailPage />} /></Routes></MemoryRouter>);
+    expect(node.textContent).toContain(words);
+  });
+
   it("doesn't show a change as done while its outcome is unknown", async () => {
     const at = "2026-10-01T00:00:00Z";
     const ticket = { id: "t1", number: 1001, org_id: "o1", org_name: "Fabrikam", title: "Teams crashes", description: "", requester_name: "Ann", requester_email: "", status: "open", priority: "normal", category: "", assignee: "haley", channel: "portal", channel_ref: {}, assurance: "none", flags: {}, sla: null, created_at: at, updated_at: at };
@@ -122,6 +133,28 @@ describe("ticket page", () => {
     await press(node, "Approve all 2");
     expect(approve.mock.calls.map((c) => c[0])).toEqual(["Sales", "Finance"]);
     expect(node.textContent).toContain("Only Lee can decide this.");
+  });
+
+  it("shows a message in full without opening anything", async () => {
+    const words = `${"We had a look. ".repeat(10)}Last line.`;
+    const actions = [{ ...change("vpn", []), tool: "reply_to_requester", message: words }, change("crm", [])];
+    const { node } = await renderView(() => <MemoryRouter><ApprovalGroup actions={actions as never} onDecided={() => {}} /></MemoryRouter>);
+    expect(node.querySelector(".approval-message blockquote")!.textContent).toBe(words);
+    expect(node.querySelector(".approval-message")!.closest("details")).toBeNull();
+  });
+
+  it("approves only the changes this technician may decide", async () => {
+    const node = await show({ actions: [{ ...change("Sales", []), approvers: ["Riley"] }, { ...change("Finance", []), approvers: ["jordan"] }, change("VPN", [])] });
+    const approve = vi.spyOn(api, "approve").mockResolvedValue({} as never);
+    await press(node, "Approve 2 of 3");
+    expect(approve.mock.calls.map((c) => c[0])).toEqual(["Finance", "VPN"]);
+  });
+
+  it("folds Haley's note into the line above when her summary follows it", async () => {
+    const mine = (id: string, meta: object) => ({ id, kind: "agent_note", author: "haley", body: id, meta: { runId: "r1", ...meta }, created_at: at });
+    const node = await show({ events: [mine("finding", {}), { id: "s", kind: "status_change", author: "haley", body: "", meta: { to: "resolved" }, created_at: at }, mine("early", {}), mine("sum", { summary: true })] });
+    // "finding" isn't straight before the summary, so it stays.
+    expect([...node.querySelectorAll(".timeline > li")].map((li) => li.querySelector(".tl-fold") ? "fold" : "card")).toEqual(["card", "fold", "card"]);
   });
 
   it("lets a technician take related changes one by one", async () => {

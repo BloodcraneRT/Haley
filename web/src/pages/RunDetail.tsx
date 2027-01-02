@@ -383,7 +383,7 @@ export function ToolCall({
         </Disclosure>
         {result && (
           <Disclosure summary={refused ? "Why" : result.isError ? <span style={{ color: "var(--tone-red-fg)" }}>Error</span> : "Result"} defaultOpen={result.isError}>
-            <CodeBlock value={result.content} error={result.isError && !refused} />
+            <CodeBlock value={refused ? result.content.replace(/^Error: /, "") : result.content} error={result.isError && !refused} />
           </Disclosure>
         )}
         {action?.check?.output && (

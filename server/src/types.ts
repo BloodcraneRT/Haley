@@ -59,7 +59,7 @@ const CHANNEL_NAMES: Record<TicketChannel, true> = {
 };
 
 /** Names Haley records for her own work in the audit log and on runs, including the channel a request came in on. None of them is a person. */
-export const SYSTEM_ACTORS = [...Object.keys(CHANNEL_NAMES), "syncro_rmm", "haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "push", "follow-up", "fix-check"];
+export const SYSTEM_ACTORS = [...Object.keys(CHANNEL_NAMES), "syncro_rmm", "haley", "system", "microsoft", "scheduler", "technician", "intake", "requester", "recovery", "push", "follow-up", "fix-check", "approver"];
 
 /**
  * read        - no side effects
@@ -136,9 +136,13 @@ export interface PolicyRule {
   departments: string[];
   /** Who asked, same patterns as targets. */
   requesters: string[];
+  /** Groups the change adds someone to or removes them from, by name or address; "*" is a wildcard. Missing in older rules. */
+  groups?: string[];
   effect: PolicyEffect;
   /** For "approve": technicians (by the name they sign in with) who may approve. Empty means any technician. */
   approvers: string[];
+  /** For "approve": people at the client, one of whom must say yes before a technician is even asked. Missing in older rules. */
+  confirmBy?: string[];
   /** For "allow": the requester identity needed before the rule lets a change run on its own. */
   minAssurance: Assurance;
 }

@@ -95,7 +95,7 @@ const offline: typeof fetch = async (input) => {
 };
 
 /** Nothing from this server's own settings: no channels, sign-in, keys or database. */
-const isolatedConfig = () => ({ ...loadConfig({ HALEY_DB_PATH: ":memory:" }), webDist: null, modelRetryMs: [], channels: { ...loadConfig({ HALEY_DB_PATH: ":memory:" }).channels, publicUrl: "" } });
+const isolatedConfig = () => ({ ...loadConfig({ HALEY_DB_PATH: ":memory:" }), webDist: null, modelRetryMs: [], channels: { ...loadConfig({ HALEY_DB_PATH: ":memory:" }).channels, publicUrl: "https://haley.example" } });
 
 export interface EvalOptions {
   llm: LlmClient;

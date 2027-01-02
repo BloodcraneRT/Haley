@@ -1,5 +1,6 @@
 import type { Store } from "../store.js";
 import { fixDidNotHold } from "../frustration.js";
+import { hasLink } from "../approvals/message.js";
 import { storeAttachments } from "../attachments.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Assurance, type Run, type Ticket, type TicketChannel } from "../types.js";
 
@@ -88,6 +89,40 @@ export class ChannelHub implements ReplyDelivery {
       return await email.send(ticket, text);
     } catch (err) {
       return { delivered: false, detail: `emailing the requester failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  async askApprover(ticket: Ticket, approver: string, question: string, token: string): Promise<DeliveryResult> {
+    const email = this.adapters.get("email");
+    if (!email || !this.publicUrl) return { delivered: false, detail: "no email is configured to reach them." };
+    // The requester chose their name and the ticket's title, so neither may smuggle a link into this email.
+    const who = ticket.requester_name && !hasLink(ticket.requester_name) ? ticket.requester_name : ticket.requester_email || "Someone";
+    const text = `Hi,\n\n${who} asked IT support for something that may need your OK. Haley, the IT team's AI assistant, asks:\n\n${question}\n\nAnswer yes or no here within a day:\n${this.publicUrl}/c/${token}\n\nPlease use the link, because a reply to this email isn't recorded as your answer. If you didn't expect this, answer no or contact your IT team.`;
+    try {
+      // A conversation of its own, never the requester's.
+      return await email.send({ ...ticket, title: "A question from IT support", requester_email: approver, requester_name: "", channel_ref: { newConversation: "1" } }, text);
+    } catch (err) {
+      return { delivered: false, detail: `emailing them failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  /** An approver answered: Haley picks the ticket up again, unless a person has it or it's done. */
+  continueAfterAnswer(ticketId: string): void {
+    const ticket = this.store.getTicket(ticketId);
+    if (!this.runs || !ticket || ticket.assignee !== "haley" || ["escalated", "resolved", "closed"].includes(ticket.status)) return;
+    // While she's busy or paused it waits for her, and continueWaiting picks it up when the client is resumed.
+    if (this.runs.activeRun(ticketId) || this.store.getOrg(ticket.org_id)?.settings.paused) {
+      this.store.setNeedsFollowup(ticketId, true);
+      return;
+    }
+    if (ticket.status === "waiting_on_customer") this.store.setTicketStatus(ticketId, "in_progress", "haley");
+    this.runs.startTicketRun(ticketId, "approver");
+  }
+
+  /** A paused client was resumed: pick up the tickets where something arrived for Haley meanwhile. */
+  continueWaiting(orgId: string): void {
+    for (const ticket of this.store.listTickets({ orgId, status: "open", limit: 10_000 })) {
+      if (ticket.needs_followup) this.continueAfterAnswer(ticket.id);
     }
   }
 

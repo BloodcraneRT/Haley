@@ -70,7 +70,7 @@ import { usePoll } from "../hooks/usePoll";
 import { useApp } from "../lib/app-context";
 import { CopyButton } from "../components/CopyButton";
 import { useNow } from "../hooks/useNow";
-import { runStarter,
+import { relativeTime, runStarter,
   absoluteTime,
   ASSURANCE_META,
   CADENCE_META,
@@ -247,12 +247,13 @@ export function TicketDetailPage() {
           {hasHandover(detail.data.handover) && (
             <HandoverBox handover={detail.data.handover} requester={ticket.requester_name || ticket.requester_email} onChanged={() => void detail.reload()} />
           )}
+          {!["resolved", "closed"].includes(ticket.status) && <QuestionBanner questions={detail.data.questions ?? []} />}
           {latest && <RunBanner run={latest} actions={actions} pendingCount={pending.length} onRunLive={() => void runHaley("live")} starting={starting === "live"} />}
           {ticket.needs_followup && (
             <div className="banner banner-info" role="status">
               <MessageCircle className="icon" aria-hidden="true" />
               <span>
-                <strong>New message from the requester.</strong> It arrived while Haley was busy; she'll take another pass when the current run ends.
+                <strong>Something new for Haley.</strong> A message or answer arrived while she was busy or paused. She'll take another pass when she can.
               </span>
             </div>
           )}
@@ -379,6 +380,31 @@ export function TicketDetailPage() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Who Haley is waiting for, or who said no. Otherwise the ticket just looks idle. */
+function QuestionBanner({ questions }: { questions: NonNullable<TicketDetail["questions"]> }) {
+  const open = questions.filter((q) => q.state === "open");
+  if (open.length) {
+    return (
+      <div className="banner banner-info" role="status">
+        <Hourglass className="icon" aria-hidden="true" />
+        <span>
+          <strong>Waiting for {open.map((q) => q.approver).join(" and ")} to answer.</strong> Haley asked {relativeTime(open[0].askedAt)}. She continues when they answer, and a technician gets the ticket if nobody does within a day.
+        </span>
+      </div>
+    );
+  }
+  const last = questions.at(-1);
+  if (last?.answer !== "no") return null;
+  return (
+    <div className="banner banner-warn" role="status">
+      <CircleX className="icon" aria-hidden="true" />
+      <span>
+        <strong>{last.approver} said no.</strong> Check that the requester knows, and close the ticket if nothing else is needed.
+      </span>
+    </div>
   );
 }
 
@@ -637,9 +663,13 @@ const isUpdate = (e: TicketEvent) => e.kind === "status_change" || e.kind === "f
 /** Puts bookkeeping that follows on from itself into one group, so the work stands out. */
 function foldUpdates(events: TicketEvent[]): TicketEvent[][] {
   const groups: TicketEvent[][] = [];
+  // Haley's own note straight before her summary says much the same, so it folds with what's around it.
+  const work = events.filter((e) => !isUpdate(e));
+  const repeated = new Set(work.filter((e, i) => e.kind === "agent_note" && e.author === "haley" && !e.meta.summary && !e.meta.error && !e.meta.sandbox && work[i + 1]?.meta.summary && work[i + 1].meta.runId === e.meta.runId).map((e) => e.id));
+  const small = (e: TicketEvent) => isUpdate(e) || repeated.has(e.id);
   for (const e of events) {
     const last = groups.at(-1);
-    if (last && isUpdate(e) && isUpdate(last[0])) last.push(e);
+    if (last && small(e) && small(last[0])) last.push(e);
     else groups.push([e]);
   }
   return groups;
@@ -727,8 +757,9 @@ function TimelineItem({ event: e, action, attachments = [] }: { event: TicketEve
     const failed = e.body.startsWith("Failed:");
     // "Done" only means the change was sent: a green tick waits for the outcome.
     const outcome = !decision && !failed ? action?.check?.state : undefined;
-    const tone = decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
-    const Icon = decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
+    const saidNo = e.meta.answer === "no";
+    const tone = saidNo || decision === "rejected" || decision === "changes_requested" || outcome === "pending" || outcome === "unclear" ? "neutral" : failed || outcome === "failed" ? "red" : decision === "approved" ? "amber" : "green";
+    const Icon = saidNo || decision === "rejected" ? X : decision === "changes_requested" ? Undo2 : failed ? CircleX : decision === "approved" ? ShieldCheck : Check;
     const hasSecrets = Boolean(e.meta.hasSecrets) || Boolean(action?.has_secrets);
     return (
       <li className="tl-item">
@@ -1204,7 +1235,7 @@ function FollowUps({ schedules }: { schedules: Schedule[] }) {
             <span className="meta">
               {s.enabled && s.next_run_at ? (
                 <>
-                  Next <RelativeTime iso={s.next_run_at} />
+                  Runs <RelativeTime iso={s.next_run_at} />
                 </>
               ) : s.last_run_id ? (
                 <>
