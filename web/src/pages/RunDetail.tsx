@@ -223,7 +223,7 @@ export function RunDetailPage() {
 }
 
 function Transcript({ detail, onDecided }: { detail: RunDetail; onDecided: () => void }) {
-  const { run, transcript, actions } = detail;
+  const { run, transcript, transcriptHidden, actions } = detail;
   const results = new Map<string, ToolResult>();
   const calls = new Set<string>();
   for (const s of transcript) {
@@ -233,6 +233,15 @@ function Transcript({ detail, onDecided }: { detail: RunDetail; onDecided: () =>
   const actionsByUse = new Map(actions.map((a) => [a.tool_use_id, a]));
   const active = isRunActive(run.status);
 
+  if (transcriptHidden) {
+    return (
+      <div className="card">
+        <EmptyState title="A technician can see this run" compact>
+          It may include someone's private details, such as their inbox rules.
+        </EmptyState>
+      </div>
+    );
+  }
   if (transcript.length === 0) {
     return (
       <div className="card">

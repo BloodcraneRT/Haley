@@ -215,7 +215,8 @@ export function Layout() {
         <main id="main" className="content" tabIndex={-1}>
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<Loading label="Loading page…" />}>
-              <Outlet />
+              {/* Viewers get some answers with details hidden, so crossing that line drops what the page holds and reads it again. */}
+              <Outlet key={role === "viewer" ? "viewer" : "staff"} />
             </Suspense>
           </ErrorBoundary>
         </main>

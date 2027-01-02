@@ -1,8 +1,12 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { declaredRoutes, orgPatchNeedsAdmin, type Role } from "../src/auth/access.js";
 import { loadConfig } from "../src/config.js";
-import { fakeFetch, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
+import { MAX_ONCE_TRIES } from "../src/scheduler.js";
+import { seedDemo } from "../src/demo.js";
+import type { TicketEvent } from "../src/types.js";
+import { HIDDEN } from "../src/viewerPrivacy.js";
+import { fakeFetch, lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const TENANT = "11111111-2222-3333-4444-555555555555";
 const OTHER_TENANT = "99999999-2222-3333-4444-555555555555";
@@ -149,6 +153,103 @@ describe("Microsoft sign-in", () => {
       const { headers } = await t.member("admin");
       await t.app.inject({ method: "POST", url: "/api/orgs", headers: { ...headers, "x-haley-user": "Dana" }, payload: { name: "Acme" } });
       expect(t.store.listAudit().find((a) => a.action === "org.created")?.actor).toBe("Jordan");
+    } finally { await t.app.close(); }
+  });
+
+  it("hides private details, and what Haley wrote about them, from viewers only", async () => {
+    const t = await setup();
+    try {
+      const { technician, headers } = await t.member("viewer");
+      const org = t.store.createOrg({ name: "Acme" });
+      const ticket = t.store.createTicket({ orgId: org.id, title: "Mail is missing", requesterEmail: "sam@acme.example" });
+      const other = t.store.createTicket({ orgId: org.id, title: "Mail is missing", requesterEmail: "sam@acme.example" });
+      const act = (ticketId: string, tool: string, over: object = {}) => {
+        const run = t.store.createRun({ orgId: org.id, ticketId, kind: "ticket", title: "Mail", instruction: "", createdBy: "email" });
+        const action = t.store.createAction({ runId: run.id, orgId: org.id, toolUseId: "u", tool, input: { q: "SECRET" }, risk: "read", description: "SECRET", rationale: "SECRET", status: "approved", ...over });
+        t.store.finishAction(action.id, { status: "executed", result: { found: "SECRET" } });
+        t.store.saveRunProgress(run.id, { status: "completed", summary: "SECRET", messages: [{ role: "assistant", parts: [{ type: "text", text: "SECRET" }] }] });
+        return run.id;
+      };
+      t.store.addTicketEvent(ticket.id, "agent_note", "haley", "Looking into it");
+      await new Promise((r) => setTimeout(r, 5));
+      const looked = act(ticket.id, "m365_list_inbox_rules", { private: true });
+      const later = act(ticket.id, "m365_get_user");
+      t.store.addTicketEvent(ticket.id, "agent_note", "haley", "SECRET");
+      t.store.addTicketEvent(ticket.id, "comment", "Jordan", "Thanks");
+      const pending = t.store.createAction({ runId: later, orgId: org.id, toolUseId: "p", tool: "m365_disable_inbox_rule", input: {}, risk: "write", description: "SECRET", rationale: "SECRET", status: "pending_approval" });
+      const read = async (url: string) => (await t.app.inject({ url, headers })).body;
+      const urls = [`/api/tickets/${ticket.id}`, `/api/runs/${looked}`, `/api/runs/${later}`, "/api/runs", "/api/approvals", `/api/tickets/${other.id}/similar`];
+      for (const url of urls) expect([url, (await read(url)).includes("SECRET")]).toEqual([url, false]);
+      expect(await read(`/api/tickets/${ticket.id}`)).toMatch(/Looking into it.*Thanks/);
+      expect(await read("/api/approvals")).toContain(pending.id);
+
+      // Work that looked up nothing private is still open to viewers, and technicians see everything.
+      expect(await read(`/api/runs/${act(other.id, "m365_get_user")}`)).toContain("SECRET");
+      t.store.updateTechnician(technician.id, { role: "technician" });
+      for (const url of urls) expect([url, (await read(url)).includes("SECRET")]).toEqual([url, true]);
+    } finally { await t.app.close(); }
+  });
+
+  it("keeps an inbox rule's name from viewers wherever a real run repeats it", async () => {
+    const MEGAN = "megan.bowen@contoso.example";
+    const SECRET = "Newsletters";
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    const llm = new ScriptedLlm(
+      turn(toolUse("m365_list_inbox_rules", { user: MEGAN })),
+      (request) => {
+        const ruleId = JSON.parse(lastToolResults(request)[0].content).rules[0].id;
+        return { content: [text(`Turning off ${SECRET}`), toolUse("m365_disable_inbox_rule", { user: MEGAN, ruleId, ruleName: SECRET })] };
+      },
+      turn(
+        toolUse("update_ticket", { title: `Rule ${SECRET}`, category: `Rule ${SECRET}`, priority: "high" }),
+        toolUse("update_ticket", { category: "email" }),
+        toolUse("schedule_follow_up", { runAt: at, instruction: `Check that ${SECRET} is still off` }),
+      ),
+      turn(text(`${SECRET} is off`)),
+      turn(text(`${SECRET} is still off`)),
+    );
+    const t = await setup({ llm });
+    try {
+      const { technician, headers } = await t.member("viewer");
+      seedDemo(t.store);
+      const org = t.store.listOrgs().find((o) => o.name === "Contoso Ltd")!;
+      const ticket = t.store.createTicket({ orgId: org.id, title: "Mail is missing", requesterName: "Megan Bowen", requesterEmail: MEGAN, assurance: "directory" });
+      const run = t.agent.startTicketRun(ticket.id, "email");
+      await t.agent.settled(run.id);
+      const read = async (url: string) => (await t.app.inject({ url, headers })).body;
+      const urls = [`/api/tickets/${ticket.id}`, `/api/runs/${run.id}`, "/api/runs", "/api/schedules", "/api/approvals", "/api/tickets", `/api/tickets/${ticket.id}/requester`];
+      const leaks = async () => {
+        const found = [];
+        for (const url of urls) if ((await read(url)).includes(SECRET)) found.push(url);
+        return found;
+      };
+      const [waiting] = t.store.listActions({ status: "pending_approval" });
+      expect(waiting.description).toContain(SECRET);
+      expect(await leaks()).toEqual([]);
+
+      await t.agent.decideAction(waiting.id, true, "Dana", `Yes, ${SECRET} can go`);
+      await t.agent.settled(run.id);
+      expect(t.store.listSchedules({ ticketId: ticket.id })).toHaveLength(1);
+      expect(t.store.getAction(waiting.id)!.status).toBe("executed");
+      // Everyone sees the title and category, so neither takes her words; the rest of the update still goes through.
+      expect(t.store.getTicket(ticket.id)).toMatchObject({ title: "Mail is missing", category: "email", priority: "high" });
+      const events = (await t.app.inject({ url: `/api/tickets/${ticket.id}`, headers })).json().events as TicketEvent[];
+      expect(events.find((e) => e.meta.decision === "approved")).toMatchObject({ author: "Dana", body: HIDDEN });
+      expect(events.some((e) => e.kind === "status_change" && e.meta.to === "awaiting_approval")).toBe(true);
+
+      // When the follow-up can't start, the scheduler repeats it on the ticket; when it runs, its run does.
+      const start = vi.spyOn(t.agent, "startTicketRun").mockImplementation(() => { throw new Error("The AI model isn't set up."); });
+      for (let n = 1; n <= MAX_ONCE_TRIES + 1; n++) await t.scheduler.tick(Date.parse(at) + n * 3_600_000);
+      start.mockRestore();
+      expect(t.store.listTicketEvents(ticket.id).find((e) => e.meta.scheduleGaveUp)?.body).toContain(SECRET);
+      const again = t.agent.startTicketRun(ticket.id, "schedule:haley", "live", `Check that ${SECRET} is still off`);
+      await t.agent.settled(again.id);
+      urls.push(`/api/runs/${again.id}`);
+      expect(t.store.getRun(again.id)!).toMatchObject({ status: "completed", instruction: expect.stringContaining(SECRET) });
+      expect(await leaks()).toEqual([]);
+
+      t.store.updateTechnician(technician.id, { role: "technician" });
+      expect(await leaks()).toEqual(expect.arrayContaining([urls[0], urls[1], "/api/runs", "/api/schedules", `/api/runs/${again.id}`]));
     } finally { await t.app.close(); }
   });
 

@@ -1,9 +1,11 @@
 import { act } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, FORBIDDEN_EVENT, type Action, type Health, type Me, type Role } from "../src/api";
 import { Allow, Locked, RolePage } from "../src/components/Access";
 import { ApprovalCard } from "../src/components/ApprovalCard";
+import { Layout } from "../src/components/Layout";
+import { usePoll } from "../src/hooks/usePoll";
 import { AppProvider, useApp } from "../src/lib/app-context";
 import { renderView } from "./renderHook";
 
@@ -57,5 +59,32 @@ describe("what each role sees", () => {
     await act(async () => void window.dispatchEvent(new Event(FORBIDDEN_EVENT)));
     expect(buttons(node)).not.toContain("Approve");
     expect(node.querySelector("#who")!.textContent).toBe("Dana Reyes viewer");
+  });
+
+  it("reads an open page again when someone becomes a viewer, and drops what it held", async () => {
+    const read = vi.spyOn(api, "me").mockResolvedValue(me("admin"));
+    let answer = "The rule forwards to collector@mail.example";
+    const load = vi.fn(async () => answer);
+    function Page() {
+      return <p id="page">{usePoll(load, [], null).data}</p>;
+    }
+    const { node } = await renderView(() => (
+      <AppProvider health={health} me={me("admin")} onSignOut={() => {}}>
+        <MemoryRouter>
+          <Routes><Route element={<Layout />}><Route index element={<Page />} /></Route></Routes>
+        </MemoryRouter>
+      </AppProvider>
+    ));
+    const become = async (role: Role) => {
+      read.mockResolvedValue(me(role));
+      await act(async () => void window.dispatchEvent(new Event(FORBIDDEN_EVENT)));
+    };
+    expect(node.querySelector("#page")!.textContent).toBe(answer);
+    // Still allowed to see it, so the page (and anything typed on it) is left alone.
+    await become("technician");
+    expect(load).toHaveBeenCalledTimes(1);
+    answer = "Hidden";
+    await become("viewer");
+    expect(node.querySelector("#page")!.textContent).toBe("Hidden");
   });
 });

@@ -47,7 +47,11 @@ async function withTimeout<T>(work: Promise<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-const wait = (ms: number) => (ms >= 2 * 3_600_000 ? `${Math.round(ms / 3_600_000)} hours` : `${Math.round(ms / 60_000)} minutes`);
+/** Rounded first, so a limit that's a millisecond short of two hours doesn't read "120 minutes". */
+const wait = (ms: number) => {
+  const minutes = Math.round(ms / 60_000);
+  return minutes >= 120 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`;
+};
 
 /**
  * Looks up one outcome and stores it. Returns the settled check only to the caller that settled it, so two

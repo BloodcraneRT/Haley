@@ -7,6 +7,7 @@ Without this setup, everyone shares `HALEY_API_TOKEN` and types their own name, 
 | | Viewer | Technician | Admin |
 |---|---|---|---|
 | Read tickets, runs, reports and articles | ✓ | ✓ | ✓ |
+| See private details Haley looked up, such as a person's inbox rules, and what she wrote about them | | ✓ | ✓ |
 | Work tickets, approve changes, reveal credentials, edit articles and client notes, pause Haley | | ✓ | ✓ |
 | Resume Haley, change autonomy and policy, connect systems, manage technicians and keys, read the audit log and billing, use the simulator | | | ✓ |
 

@@ -1,4 +1,4 @@
-import { orgPatchNeedsAdmin, requireDeclaredAccess, SIMULATOR_SANDBOX_ONLY } from "./auth/access.js";
+import { hasRole, orgPatchNeedsAdmin, requireDeclaredAccess, SIMULATOR_SANDBOX_ONLY } from "./auth/access.js";
 import { actor, registerAuth } from "./auth/plugin.js";
 import { registerIntakeKeyRoutes } from "./routes/intakeKeys.js";
 import { randomUUID } from "node:crypto";
@@ -35,6 +35,7 @@ import { IncidentDetector } from "./incidents.js";
 import { registerIncidentRoutes } from "./routes/incidents.js";
 import { assist } from "./copilot.js";
 import { registerStatusPage } from "./routes/statusPage.js";
+import { ViewerPrivacy } from "./viewerPrivacy.js";
 import { requesterSnapshot } from "./snapshot.js";
 import { runCost, usageCsv, usageReport } from "./usage.js";
 import { probePsa } from "./psa/probe.js";
@@ -698,10 +699,17 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     return { ...result, draftId };
   });
 
+  /** Set when the caller may not see private details, such as a person's inbox rules. */
+  const viewerPrivacy = (req: FastifyRequest) => {
+    const p = req.principal;
+    return p && "role" in p && hasRole(p.role, "technician") ? null : new ViewerPrivacy(store);
+  };
+
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */
   app.get<{ Params: { id: string } }>("/api/tickets/:id/similar", async (req) => {
     const ticket = store.getTicket(req.params.id);
     if (!ticket) throw notFound("Ticket");
+    const hidden = viewerPrivacy(req);
     const candidates = store.listTickets({ orgId: ticket.org_id, limit: 2000 });
     const tickets = rankSimilar(ticket, candidates, 0.34, 6).map(({ ticket: t, score, shared }) => {
       const run = store.listRuns({ ticketId: t.id }).find((r) => r.status === "completed" && r.mode === "live" && r.summary.trim());
@@ -714,7 +722,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
         resolved_at: t.resolved_at,
         score: Math.round(score * 100) / 100,
         matched: shared.slice(0, 6),
-        resolution: run ? run.summary.trim().slice(0, 400) : null,
+        resolution: run && !hidden?.hides(run.id) ? run.summary.trim().slice(0, 400) : null,
       };
     });
     const query = tokens(`${ticket.title} ${ticket.description}`, 8).join(" ");
@@ -745,17 +753,20 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const ticket = store.getTicket(req.params.id);
     if (!ticket) throw notFound("Ticket");
     const runs = store.listRuns({ ticketId: ticket.id });
+    const hidden = viewerPrivacy(req);
+    const actions = runs.flatMap((r) => store.listActions({ runId: r.id }));
+    const events = store.listTicketEvents(ticket.id);
     const org = store.getOrg(ticket.org_id);
     return {
       ticket: { ...withSla(ticket, org), org_name: org?.name ?? "" },
-      schedules: store.listSchedules({ ticketId: ticket.id }),
+      schedules: hidden ? hidden.schedules(store.listSchedules({ ticketId: ticket.id })) : store.listSchedules({ ticketId: ticket.id }),
       psaLinks: store.listTicketLinks({ ticketId: ticket.id }).map((l) => {
         const connection = store.getPsaConnection(l.connection_id);
         return { connectionId: l.connection_id, name: connection?.name ?? "PSA", kind: connection?.kind ?? null, externalId: l.external_id, externalNumber: l.external_number };
       }),
-      events: store.listTicketEvents(ticket.id),
-      runs,
-      actions: runs.flatMap((r) => store.listActions({ runId: r.id })),
+      events: hidden ? hidden.events(ticket.id, events) : events,
+      runs: hidden ? runs.map((r) => hidden.run(r)) : runs,
+      actions: hidden ? actions.map((a) => hidden.action(a)) : actions,
       attachments: store.listAttachments(ticket.id),
     };
   });
@@ -935,7 +946,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.get("/api/runs", async (req) => {
     const q = query(z.object({ orgId: z.string().optional(), kind: z.enum(["ticket", "task"]).optional() }), req);
     const orgs = new Map(store.listOrgs().map((o) => [o.id, o.name]));
-    return store.listRuns(q).map((r) => ({ ...r, org_name: orgs.get(r.org_id) ?? "" }));
+    const hidden = viewerPrivacy(req);
+    return store.listRuns(q).map((r) => ({ ...(hidden ? hidden.run(r) : r), org_name: orgs.get(r.org_id) ?? "" }));
   });
 
   app.post("/api/runs", async (req) => {
@@ -957,17 +969,19 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     const run = store.getRun(req.params.id);
     if (!run) throw notFound("Run");
     const actions = store.listActions({ runId: run.id });
+    const hidden = viewerPrivacy(req);
     const usage = store.runModelUsage(run.id);
     return {
-      run: { ...run, org_name: store.getOrg(run.org_id)?.name ?? "" },
+      run: { ...(hidden ? hidden.run(run) : run), org_name: store.getOrg(run.org_id)?.name ?? "" },
       usage: {
         modelCalls: usage.reduce((n, u) => n + u.calls, 0),
         inputTokens: usage.reduce((n, u) => n + u.input_tokens, 0),
         outputTokens: usage.reduce((n, u) => n + u.output_tokens, 0),
         ...runCost(store, run.id),
       },
-      actions,
-      transcript: buildTranscript(store.getRunMessages<ChatMessage>(run.id), actions),
+      actions: hidden ? actions.map((a) => hidden.action(a)) : actions,
+      transcript: hidden?.hides(run.id) ? [] : buildTranscript(store.getRunMessages<ChatMessage>(run.id), actions),
+      transcriptHidden: Boolean(hidden?.hides(run.id)),
     };
   });
 
@@ -1243,7 +1257,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   app.get("/api/schedules", async (req) => {
     const q = query(z.object({ orgId: z.string().optional() }), req);
     const orgs = new Map(store.listOrgs().map((o) => [o.id, o.name]));
-    return store.listSchedules(q).map((s) => {
+    const schedules = store.listSchedules(q);
+    return (viewerPrivacy(req)?.schedules(schedules) ?? schedules).map((s) => {
       const ticket = s.ticket_id ? store.getTicket(s.ticket_id) : null;
       return { ...s, org_name: orgs.get(s.org_id) ?? "", ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null };
     });
@@ -1476,13 +1491,14 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   // ---------------------------------------------------------- approvals
 
-  app.get("/api/approvals", async () => {
+  app.get("/api/approvals", async (req) => {
+    const hidden = viewerPrivacy(req);
     const orgs = new Map(store.listOrgs().map((o) => [o.id, o.name]));
     return store.listActions({ status: "pending_approval" }).map((a) => {
       const run = store.getRun(a.run_id)!;
       const ticket = run.ticket_id ? store.getTicket(run.ticket_id) : null;
       return {
-        ...a,
+        ...(hidden ? hidden.action(a) : a),
         org_name: orgs.get(a.org_id) ?? "",
         run_title: run.title,
         ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null,

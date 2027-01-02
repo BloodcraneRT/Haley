@@ -1,6 +1,7 @@
 import { CircleCheck, MessageSquareShare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { RISK_META } from "../lib/format";
 import { api, type Risk } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { ChatApprovalsModal, chatApprovalsSummary } from "../components/ChatApprovals";
@@ -25,7 +26,9 @@ export function ApprovalsPage() {
     return [...m].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [items]);
   const visible = items.filter((a) => (!orgId || a.org_id === orgId) && (!risk || a.risk === risk));
-  const destructive = items.filter((a) => a.risk === "destructive").length;
+  const countOf = (r: Risk) => items.filter((a) => a.risk === r).length;
+  // Only lookups of private details wait for approval, so that filter appears when there is one.
+  const risks: Array<"" | Risk> = ["", ...(countOf("read") || risk === "read" ? (["read"] as const) : []), "write", "destructive"];
 
   // Keep the nav badge in sync with what this page shows.
   const count = items.length;
@@ -35,7 +38,7 @@ export function ApprovalsPage() {
     <>
       <PageHeader
         title="Approvals"
-        subtitle="Changes Haley wants to make to customer systems that need a technician's sign-off. Haley continues the run as soon as every pending action in it is decided."
+        subtitle="Changes Haley wants to make to customer systems, and private details she wants to look up, that need a technician's sign-off. Haley continues the run as soon as every pending action in it is decided."
         actions={
           <button className="btn" onClick={() => setChatOpen(true)} title={chatApprovalsSummary(chat.data)}>
             <MessageSquareShare className="icon-sm" aria-hidden="true" /> Slack &amp; Teams
@@ -54,9 +57,9 @@ export function ApprovalsPage() {
           </label>
           <OrgSelect id="appr-org" orgs={orgs} value={orgId} onChange={setOrgId} allLabel="All clients" />
           <div className="segmented" role="group" aria-label="Risk">
-            {(["", "write", "destructive"] as const).map((r) => (
+            {risks.map((r) => (
               <button key={r || "all"} aria-pressed={risk === r} onClick={() => setRisk(r)}>
-                {r === "" ? `All ${items.length}` : r === "write" ? `Write ${items.length - destructive}` : `Destructive ${destructive}`}
+                {r === "" ? `All ${items.length}` : `${RISK_META[r].label} ${countOf(r)}`}
               </button>
             ))}
           </div>
