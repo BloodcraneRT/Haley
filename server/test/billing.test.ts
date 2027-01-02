@@ -71,6 +71,8 @@ describe("AI usage and cost", () => {
     for (const who of ["Jordan", "Priya", "Jordan"]) {
       await app.inject({ method: "POST", url: `/api/orgs/${org.id}/memories`, headers: { "x-haley-user": who }, payload: { content: `Note from ${who} ${Math.random()}` } });
     }
+    // The period ends at the request, so work from the same millisecond isn't in it yet.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     const usage = (await app.inject({ method: "GET", url: "/api/usage" })).json();
     expect(usage.technicians.names).toEqual(expect.arrayContaining(["Jordan", "Priya"]));
     expect(usage.technicians.names).not.toContain("haley");

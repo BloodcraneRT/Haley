@@ -535,6 +535,7 @@ Server auth: service account with domain-wide delegation (Admin console > Securi
 
 ### 6c. Google Admin SDK Directory API - members.delete
 Source: https://developers.google.com/workspace/admin/directory/reference/rest/v1/members/delete (read 2027-01-02)
+- A group in `groups.list` also carries `aliases` and `nonEditableAliases`, which Haley matches so a rule or an end date holds whichever address is used (not tried live).
 - `groupKey` takes the group's email address, alias or unique id. `memberKey` takes the member's primary email address, alias or unique id.
 - Haley removes temporary access by unique ids, because an address can move to someone else. **Not tried live.** Check on a test domain: add with an end date, rename the user, and see that the removal still works.
 
@@ -673,7 +674,10 @@ Endpoints used (all confirmed in the OpenAPI spec):
 | `POST /v2/device/{id}/script/run` | body `{type: "SCRIPT"\|"ACTION", id (int), uid (built-in action), parameters (string), runAs (string)}`; response `default` (no body assumed) |
 | `POST /v2/device/{id}/reboot/{mode}` | `mode` enum `NORMAL`\|`FORCED`, body `{reason}`; Haley only sends `NORMAL` |
 
+Alert tickets (added 2027-01-02) read the same `GET /v2/alerts` every two minutes. Fields used: `uid` ("activity series UID"), `createTime`, `sourceConfigUid` (the condition, for spotting repeats), `sourceType`, `subject`, `message`, `severity`, `priority` and `psaTicketId` (already ticketed, so skipped). The list holds active alerts only.
+
 **UNVERIFIED**:
+- That an alert which clears and fires again gets a new `uid` and `createTime`, and that `psaTicketId` is set by the time an alert is first read. `uid`, `createTime`, `sourceConfigUid` and `psaTicketId` come from a [copy of the 2.0.9 draft spec](https://gist.github.com/homotechsual/e32d9c815c62b41501dc7d049fbd06f5), not from a live tenant.
 - Device filter for alerts: Haley sends `df=org = {id}` (third-party examples only; the official PDF is font-encoded). Haley also filters alerts client-side to the org's device ids, so a misread filter can only return fewer alerts, never another client's.
 - `runAs` values: the spec only says "Credential role/identifier". Haley offers `system` (default) and `loggedonuser`; confirm against `GET /v2/device/{id}/scripting/options` → `credentials.roles`.
 - Timestamps are treated as epoch seconds (fractional); values ≥ 1e12 are treated as milliseconds.

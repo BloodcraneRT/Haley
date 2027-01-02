@@ -66,6 +66,7 @@ Phases 1 to 4 are built and merged. Still to check against real systems:
 
 - Run **Check fields** on each connected PSA. Autotask and Dynamics closed tickets, and PSA owners, time entries and attachments, were built from vendor docs and not yet verified live.
 - Connect SentinelOne for one test client.
+- Turn on alert tickets for one test client in NinjaOne, and check that an alert opens one ticket.
 - Sign in once against a real Microsoft tenant.
 - List, turn off and delete a test inbox rule on a Microsoft 365 test tenant.
 - Run one harmless script or device sync on Intune and NinjaOne, and check that its outcome appears on the run.

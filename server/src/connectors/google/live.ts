@@ -156,7 +156,7 @@ export class LiveGoogleApi implements GoogleApi {
   async listGroups(userEmail?: string): Promise<GwsGroup[]> {
     const scope = userEmail ? `userKey=${encodeURIComponent(userEmail)}` : "customer=my_customer";
     const groups = await this.pages<Json>(`/groups?${scope}&maxResults=200`, "groups");
-    return groups.map((g) => ({ id: g.id, email: g.email, name: g.name, directMembersCount: Number(g.directMembersCount ?? 0) }));
+    return groups.map((g) => ({ id: g.id, email: g.email, name: g.name, aliases: [...(g.aliases ?? []), ...(g.nonEditableAliases ?? [])], directMembersCount: Number(g.directMembersCount ?? 0) }));
   }
 
   async addGroupMember(groupEmail: string, userEmail: string, role: "MEMBER" | "MANAGER" | "OWNER") {

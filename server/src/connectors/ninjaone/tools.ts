@@ -4,7 +4,7 @@ import { ConnectorError, defineTool, type FixOutcome, type FixVerify, type Haley
 import type { NinjaDevice, NinjaOneApi } from "./api.js";
 
 /** NinjaOne timestamps are epoch seconds (with fractions); a few fields use milliseconds. */
-function iso(ts: number | undefined | null): string | null {
+export function iso(ts: number | undefined | null): string | null {
   if (!ts) return null;
   return new Date(ts < 1e12 ? ts * 1000 : ts).toISOString();
 }
@@ -206,8 +206,7 @@ export function ninjaOneTools(api: NinjaOneApi, orgId: number): HaleyTool[] {
         const devices = await api.organizationDevices(orgId);
         const names = new Map(devices.map((d) => [d.id, d.systemName || d.displayName || String(d.id)]));
         const only = ref ? (await resolveDevice(ref)).id : null;
-        const alerts =
-          (await api.request<Array<Record<string, unknown> & { deviceId?: number; createTime?: number }>>("GET", "/v2/alerts", { df: `org = ${orgId}` })) ?? [];
+        const alerts = await api.alerts(orgId);
         // The device filter scopes the request; this keeps the result to the client's devices even if it were ignored.
         return alerts
           .filter((a) => typeof a.deviceId === "number" && names.has(a.deviceId) && (only === null || a.deviceId === only))

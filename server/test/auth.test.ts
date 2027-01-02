@@ -182,6 +182,10 @@ describe("Microsoft sign-in", () => {
       for (const url of urls) expect([url, (await read(url)).includes("SECRET")]).toEqual([url, false]);
       expect(await read(`/api/tickets/${ticket.id}`)).toMatch(/Looking into it.*Thanks/);
       expect(await read("/api/approvals")).toContain(pending.id);
+      const held = t.store.createAction({ runId: later, orgId: org.id, toolUseId: "m", tool: "reply_to_requester", input: { message: "SECRET" }, risk: "internal", description: "SECRET", rationale: "", status: "pending_approval" });
+      const shown = JSON.parse(await read(`/api/runs/${later}`)).actions as Array<{ id: string; message?: string | null }>;
+      expect(shown.find((a) => a.id === held.id)).toMatchObject({ description: "Message to someone at the client", message: HIDDEN });
+      expect(shown.find((a) => a.id === pending.id)).toMatchObject({ description: "m365_disable_inbox_rule", message: null });
 
       // Work that looked up nothing private is still open to viewers, and technicians see everything.
       expect(await read(`/api/runs/${act(other.id, "m365_get_user")}`)).toContain("SECRET");

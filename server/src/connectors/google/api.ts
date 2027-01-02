@@ -20,6 +20,8 @@ export interface GwsGroup {
   id: string;
   email: string;
   name: string;
+  /** Its other addresses, which Google takes wherever it takes the main one. */
+  aliases?: string[];
   directMembersCount: number;
 }
 

@@ -1161,6 +1161,8 @@ export interface AccessGrant {
   ends_at: string;
   approved_by: string | null;
   last_error: string | null;
+  /** Who has to decide on more time, when a client rule says so and it isn't this person. */
+  more_time_from: string[];
   ended_at: string | null;
   ended_by: string | null;
   end_reason: "removed" | "already_gone" | "kept" | "replaced" | null;

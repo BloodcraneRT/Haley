@@ -25,7 +25,7 @@ export interface AlertItem {
 
 /** A monitoring or security product whose alerts become tickets Haley works. */
 export interface AlertSource {
-  /** The integration provider id, e.g. "syncro_rmm", "sentinelone". */
+  /** The integration provider id, e.g. "syncro_rmm", "sentinelone", "ninjaone". */
   provider: string;
   /** Shown as the ticket's requester and in notes, e.g. "Syncro RMM". */
   label: string;
@@ -131,7 +131,8 @@ export class AlertTickets {
         const key = source.dedupeKey(alert);
         const open = this.store.findOpenAlertTicket(org.id, key);
         if (open) {
-          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again (#${alert.id}) at ${alert.createdAt}.`, { alertId: alert.id });
+          // With its title, since the same check can be about something else on the device this time, such as another disk.
+          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again (#${alert.id}) at ${alert.createdAt}: ${clip(source.describe(alert).title, 300)}`, { alertId: alert.id });
           result.updated.push(open.id);
           seen.add(alert.id);
         } else {

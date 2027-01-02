@@ -28,6 +28,7 @@ import { TeamsChannel } from "./channels/teams.js";
 import { clientReport } from "./report.js";
 import { psaConnectorsFor } from "./psa/tools.js";
 import { AlertTickets } from "./monitoring/alerts.js";
+import { ninjaOneAlertSource } from "./monitoring/ninjaOneAlerts.js";
 import { sentinelOneAlertSource } from "./monitoring/sentinelOneAlerts.js";
 import { syncroAlertSource } from "./monitoring/syncroAlerts.js";
 import { rankSimilar, tokens } from "./similar.js";
@@ -36,7 +37,7 @@ import { registerIncidentRoutes } from "./routes/incidents.js";
 import { assist } from "./copilot.js";
 import { registerStatusPage } from "./routes/statusPage.js";
 import { registerConfirmPage } from "./routes/confirmPage.js";
-import { ViewerPrivacy } from "./viewerPrivacy.js";
+import { HIDDEN, ViewerPrivacy } from "./viewerPrivacy.js";
 import { requesterSnapshot } from "./snapshot.js";
 import { runCost, usageCsv, usageReport } from "./usage.js";
 import { probePsa } from "./psa/probe.js";
@@ -244,7 +245,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   const approvalNotifier = new ApprovalNotifier(store, teamsApprovals ? [slackApprovals, teamsApprovals] : [slackApprovals], ch.publicUrl);
   agent.attachApprovalEvents(approvalNotifier);
   store.onTicketStatusChanged((ticket, from, who) => approvalNotifier.escalated(ticket, from, who));
-  const alertTickets = new AlertTickets(store, agent, [syncroAlertSource(fetchImpl), sentinelOneAlertSource(fetchImpl)]);
+  const alertTickets = new AlertTickets(store, agent, [syncroAlertSource(fetchImpl), sentinelOneAlertSource(fetchImpl), ninjaOneAlertSource(fetchImpl)]);
   const accessGrants = new AccessGrants(store, agent, connectorsFor);
   const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor), accessGrants);
 
@@ -503,7 +504,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     if (!org) throw notFound("Organization");
     const input = body(
       z.object({
-        provider: z.enum(["m365", "google", "slack", "sms_code", "duo", "okta", "ninjaone", "syncro_rmm", "itglue", "hudu", "rest"]),
+        provider: z.enum(["m365", "google", "slack", "sms_code", "duo", "okta", "ninjaone", "syncro_rmm", "sentinelone", "itglue", "hudu", "rest"]),
         mode: z.enum(["live", "sandbox"]).default("live"),
         label: z.string().trim().optional(),
         config: z.record(z.string(), z.string()).default({}),
@@ -715,10 +716,12 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
 
   /** Changes as this person may see them. The ones waiting for approval come with what the record says about them. */
   const shownActions = (actions: Action[], hidden: ViewerPrivacy | null) =>
-    actions.map((a) => ({
-      ...(hidden ? hidden.action(a) : a),
-      ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a), message: outgoingMessage(a.tool, a.input) } : {}),
-    }));
+    actions.map((a) => {
+      if (a.status !== "pending_approval") return hidden ? hidden.action(a) : a;
+      const message = outgoingMessage(a.tool, a.input);
+      if (hidden?.hides(a.run_id)) return { ...hidden.action(a), message: message === null ? null : HIDDEN };
+      return { ...(hidden ? hidden.action(a) : a), facts: approvalFacts(store, a), message };
+    });
 
   registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });

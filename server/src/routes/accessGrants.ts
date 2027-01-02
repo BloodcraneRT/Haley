@@ -29,10 +29,14 @@ export function registerAccessGrants(app: FastifyInstance, { store, grants, acto
     if (grant.state !== "active" && grant.state !== "check") throw fail(409, "This access has already ended.");
     return grant;
   };
-  /** Giving more time is giving access, so the people a client rule named for the grant decide that too. */
-  const mayGiveMore = (req: FastifyRequest, grant: AccessGrant) => {
+  /** Giving more time is giving access, so the people a client rule named for the grant decide that too. Empty when this person may. */
+  const moreTimeFrom = (req: FastifyRequest, grant: AccessGrant): string[] => {
     const approvers = store.getAction(grant.action_id)?.approvers ?? [];
-    if (approvers.length && !approvers.some((a) => a.toLowerCase() === actor(req).toLowerCase())) {
+    return approvers.some((a) => a.toLowerCase() === actor(req).toLowerCase()) ? [] : approvers;
+  };
+  const mayGiveMore = (req: FastifyRequest, grant: AccessGrant) => {
+    const approvers = moreTimeFrom(req, grant);
+    if (approvers.length) {
       throw fail(403, `Only ${approvers.join(", ")} can give this access more time (client policy).`);
     }
   };
@@ -48,7 +52,7 @@ export function registerAccessGrants(app: FastifyInstance, { store, grants, acto
     return store.listAccessGrants(q).map((grant) => {
       const { ids: _ids, names: _names, integration_id: _integration, ...g } = hidden ? hidden.accessGrant(grant) : grant;
       const ticket = g.ticket_id ? store.getTicket(g.ticket_id) : null;
-      return { ...g, state: g.state === "ending" ? "active" : g.state, org_name: orgs.get(g.org_id)?.name ?? "", paused: Boolean(orgs.get(g.org_id)?.settings.paused), ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null };
+      return { ...g, state: g.state === "ending" ? "active" : g.state, org_name: orgs.get(g.org_id)?.name ?? "", more_time_from: moreTimeFrom(req, grant), paused: Boolean(orgs.get(g.org_id)?.settings.paused), ticket: ticket ? { id: ticket.id, number: ticket.number, title: ticket.title } : null };
     });
   });
 
