@@ -72,6 +72,7 @@ import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
 import { AccessGrants } from "./accessGrants.js";
 import { registerAccessGrants } from "./routes/accessGrants.js";
+import { registerReviews } from "./routes/reviews.js";
 import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
@@ -738,6 +739,13 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
     });
 
   registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
+  registerReviews(app, {
+    store,
+    actor,
+    toolsFor: (orgId) => new Map(connectorsFor(orgId).flatMap((c) => c.tools.map((t) => [t.name, t]))),
+    learn: (ticketId, who) => lessons.reviewed(ticketId, who),
+    fail: (status, message) => new HttpError(status, message),
+  });
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });
 
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */
@@ -1520,6 +1528,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       sentimentModelCheck: z.boolean(),
       autoAssignOnEscalation: z.enum(["off", "suggested"]),
       attachmentRetentionDays: z.number().int().min(0).max(3650),
+      reviewPercent: z.number().int().min(0).max(100),
     })
     .partial();
 

@@ -59,6 +59,14 @@ export function TeamSettingsCard() {
               <option value="suggested">Assign the suggested technician</option>
             </select>
           </div>
+          <div className="field">
+            <label htmlFor="ts-reviews">Tickets Haley resolved alone</label>
+            <select id="ts-reviews" className="select" value={s.reviewPercent} onChange={(e) => void save("reviewPercent", Number(e.target.value))} disabled={saving !== null}>
+              {[...new Set([0, 5, 10, 25, 50, 100, s.reviewPercent])].sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>{n === 0 ? "Don't check any" : `Have a technician check ${n}%`}</option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
     </section>

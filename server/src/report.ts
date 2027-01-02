@@ -103,6 +103,8 @@ export function clientReport(store: Store, org: Org, options: ReportOptions) {
       byPriority: count(opened, (t) => t.priority),
       topRequesters: count(opened.filter((t) => t.requester_email), (t) => t.requester_email).slice(0, 5),
     },
+    /** A sample of the tickets Haley resolved alone, checked by a technician in this period. */
+    reviews: store.countTicketReviews(org.id, fromIso, toIso),
     sla: {
       responseCompliance: pct(responseSettled.filter((s) => s.response === "met").length, responseSettled.length),
       resolutionCompliance: pct(resolutionSettled.filter((s) => s.resolution === "met").length, resolutionSettled.length),

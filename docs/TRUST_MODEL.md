@@ -76,6 +76,8 @@ An approve rule can also name **people at the client who must agree first**. The
 
 "Allow" never overrides protected accounts, unverified or email-only identity for security-sensitive changes, the hourly and per-person limits, a denied identity verification, or the hard rails below. Rules only apply to changes. Reads run without them, except private reads, which no rule can allow.
 
+The client's page also shows a **track record**: how often each kind of change was approved, turned down, failed or didn't hold in 90 days. On a supervised client, a technician can turn a clean record (at least 10 approvals over 5 runs, nothing turned down or failed, and no bad sampled review) into a suggested allow rule. It's never offered for security-sensitive changes, changes that give access, or anything with a hard rail, and it does nothing until an admin adds it.
+
 ## Hard rails
 
 These are enforced in code for every client, in every mode. No rule or setting can relax them.

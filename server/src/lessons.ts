@@ -88,6 +88,14 @@ export class LessonService implements ApprovalEvents {
     this.inflight.add(p);
   }
 
+  /** A technician checked finished work and found it wrong: look for a lesson, without making them wait. */
+  reviewed(ticketId: string, actor: string): void {
+    const p = this.suggest(ticketId, actor)
+      .catch(() => undefined)
+      .finally(() => this.inflight.delete(p));
+    this.inflight.add(p);
+  }
+
   /** What technicians corrected on this ticket, one line each; empty when there's nothing to learn from. */
   feedback(ticket: Ticket): string[] {
     const lines: string[] = [];
@@ -108,6 +116,9 @@ export class LessonService implements ApprovalEvents {
         const haleySet = events.some((x) => x.kind === "field_change" && x.meta.field === e.meta.field && x.author === "haley" && x.created_at <= e.created_at);
         if (haleySet) lines.push(`${e.author} changed the ${String(e.meta.field)} Haley chose from "${String(e.meta.from)}" to "${String(e.meta.to)}".`);
       }
+    }
+    for (const r of this.store.listTicketReviews({ ticketId: ticket.id })) {
+      if (r.verdict === "not_right") lines.push(`${r.reviewer} checked Haley's finished work and found it wrong (${r.reason}): "${clip(r.note, 500)}"`);
     }
     const resolvedAt = events.find((e) => e.kind === "status_change" && e.author === "haley" && e.meta.to === "resolved")?.created_at;
     if (resolvedAt) {

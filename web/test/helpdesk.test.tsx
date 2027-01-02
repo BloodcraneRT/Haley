@@ -59,12 +59,14 @@ describe("before you close", () => {
 
 describe("team settings", () => {
   it("saves each change straight away", async () => {
-    const settings: HelpdeskSettings = { qaBeforeClose: "warn", qaModelCheck: false, sentimentModelCheck: false, autoAssignOnEscalation: "off" };
+    const settings: HelpdeskSettings = { qaBeforeClose: "warn", qaModelCheck: false, sentimentModelCheck: false, autoAssignOnEscalation: "off", reviewPercent: 5 };
     vi.spyOn(api, "helpdeskSettings").mockResolvedValue(settings);
     const save = vi.spyOn(api, "updateHelpdeskSettings").mockResolvedValue({ ...settings, qaBeforeClose: "require" });
     const { node } = await renderView(() => <TeamSettingsCard />);
     await change(node.querySelector<HTMLSelectElement>("#ts-qa")!, "require");
     expect(save).toHaveBeenCalledWith({ qaBeforeClose: "require" });
+    await change(node.querySelector<HTMLSelectElement>("#ts-reviews")!, "10");
+    expect(save).toHaveBeenCalledWith({ reviewPercent: 10 });
     await act(async () => node.querySelector<HTMLButtonElement>("#ts-sentiment")!.click());
     expect(save).toHaveBeenCalledWith({ sentimentModelCheck: true });
   });
