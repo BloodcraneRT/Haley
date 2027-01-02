@@ -73,17 +73,16 @@ describe("step-up verification", () => {
     expect(page.body).not.toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
     // Sent isn't received: it may expire unopened.
     expect(store.listUndeliveredSecrets(ticket.id).map((a) => a.id)).toEqual([reset.id]);
-    // The summary is true, so technicians aren't told to pass the password on as well, unless the link runs out.
-    const claim = "I sent Lynne the new password by a one-time link.";
+    // Her summary is true, so technicians aren't told to pass the password on as well, unless the link runs out.
     expect(store.getRun(reply.runId)!.summary).toMatch(/hadn't been opened when this was written/);
     expect(store.getRun(reply.runId)!.summary).not.toContain("still has to pass them on");
     const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 24 * 3_600_000);
-    expect(heldSecretNote(store, ticket.id, claim)).toMatch(/still has to pass them on\.$/);
+    expect(heldSecretNote(store, ticket.id)).toMatch(/still has to pass them on\.$/);
     later.mockRestore();
     const revealed = await app.inject({ method: "POST", url: `/s/${token}/reveal` });
     expect(revealed.json().items.map((i: { value: string }) => i.value)).toContain(store.revealActionSecrets(reset.id)!.temporaryPassword);
     expect(store.listUndeliveredSecrets(ticket.id)).toEqual([]);
-    expect(heldSecretNote(store, ticket.id, claim)).toBeNull();
+    expect(heldSecretNote(store, ticket.id)).toBeNull();
     expect((await app.inject({ method: "POST", url: `/s/${token}/reveal` })).statusCode).toBe(410);
     expect(store.listAudit().map((a) => a.action)).toEqual(expect.arrayContaining(["verification.code_sent", "verification.approved", "secret.link_viewed"]));
   });

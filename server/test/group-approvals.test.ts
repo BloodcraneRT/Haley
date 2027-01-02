@@ -339,8 +339,8 @@ it("says with the results that a reply written before the decision was never sen
   }
 });
 
-it("tells technicians that a password is still held when the summary says it was sent", async () => {
-  const summary = "Reset it. The temporary password was emailed to Megan.";
+it("tells technicians that a password is still held, whatever the summary says", async () => {
+  const summary = "Reset it. The temporary password is being delivered securely to Megan, not through me.";
   const llm = new ScriptedLlm(turn(toolUse("m365_reset_password", { user: "isaiah.langer@contoso.example" })), turn(text(summary)));
   const { app, store, agent } = await makeApp(llm);
   await app.inject({ method: "POST", url: "/api/demo" });
@@ -349,6 +349,6 @@ it("tells technicians that a password is still held when the summary says it was
   await agent.settled(run.id);
   for (const a of store.listActions({ runId: run.id, status: "pending_approval" })) await agent.decideAction(a.id, true, "Dana");
   await agent.settled(run.id);
-  expect(store.getRun(run.id)!.summary).toMatch(/emailed to Megan\.\n\n\*\*Haley's server:\*\* the credentials from "[^"]+" haven't reached their owner yet/);
+  expect(store.getRun(run.id)!.summary).toMatch(/not through me\.\n\n\*\*Haley's server:\*\* the credentials from "[^"]+" haven't reached their owner yet/);
   await app.close();
 });
