@@ -12,7 +12,9 @@ export const MAX_ASKS_PER_APPROVER_PER_DAY = 5;
 export async function askApprover(store: Store, hub: Pick<ReplyDelivery, "askApprover">, input: { ticket: Ticket; runId: string; approver: string; question: string }): Promise<Confirmation> {
   const { ticket, runId, question } = input;
   const approver = input.approver.trim().toLowerCase();
-  const listed = store.getOrg(ticket.org_id)?.settings.authorizedRequesters.some((a) => a.toLowerCase() === approver);
+  const settings = store.getOrg(ticket.org_id)?.settings;
+  const named = (settings?.policyRules ?? []).filter((r) => r.enabled && r.effect === "approve").flatMap((r) => r.confirmBy ?? []);
+  const listed = [...(settings?.authorizedRequesters ?? []), ...named].some((a) => a.toLowerCase() === approver);
   if (!listed) throw new Error("Not asked: that person isn't on this client's list of approvers. A technician has to confirm it with them, so say so in your summary.");
   if (approver === ticket.requester_email.toLowerCase()) throw new Error("Not asked: that's the requester, and nobody can confirm their own request here.");
   const asked = store.listConfirmations(ticket.id);

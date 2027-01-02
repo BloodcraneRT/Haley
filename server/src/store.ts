@@ -1638,6 +1638,13 @@ export class Store {
     return (row.at as string) ?? null;
   }
 
+  listPrivateLookups(ticketId: string): Action[] {
+    const rows = this.db
+      .prepare("SELECT a.* FROM actions a JOIN runs r ON r.id = a.run_id WHERE r.ticket_id = ? AND a.private = 1 AND a.status IN ('executed', 'failed')")
+      .all(ticketId) as Row[];
+    return rows.map((row) => this.toAction(row));
+  }
+
   getAction(id: string): Action | null {
     const row = this.db.prepare("SELECT * FROM actions WHERE id = ?").get(id) as Row | undefined;
     return row ? this.toAction(row) : null;

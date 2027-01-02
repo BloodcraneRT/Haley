@@ -637,9 +637,13 @@ const isUpdate = (e: TicketEvent) => e.kind === "status_change" || e.kind === "f
 /** Puts bookkeeping that follows on from itself into one group, so the work stands out. */
 function foldUpdates(events: TicketEvent[]): TicketEvent[][] {
   const groups: TicketEvent[][] = [];
+  // Haley's own note straight before her summary says much the same, so it folds with what's around it.
+  const work = events.filter((e) => !isUpdate(e));
+  const repeated = new Set(work.filter((e, i) => e.kind === "agent_note" && e.author === "haley" && !e.meta.summary && !e.meta.error && !e.meta.sandbox && work[i + 1]?.meta.summary && work[i + 1].meta.runId === e.meta.runId).map((e) => e.id));
+  const small = (e: TicketEvent) => isUpdate(e) || repeated.has(e.id);
   for (const e of events) {
     const last = groups.at(-1);
-    if (last && isUpdate(e) && isUpdate(last[0])) last.push(e);
+    if (last && small(e) && small(last[0])) last.push(e);
     else groups.push([e]);
   }
   return groups;
@@ -1205,7 +1209,7 @@ function FollowUps({ schedules }: { schedules: Schedule[] }) {
             <span className="meta">
               {s.enabled && s.next_run_at ? (
                 <>
-                  Next <RelativeTime iso={s.next_run_at} />
+                  Runs <RelativeTime iso={s.next_run_at} />
                 </>
               ) : s.last_run_id ? (
                 <>

@@ -24,6 +24,83 @@ async function setup(llm: ScriptedLlm, sendMail?: () => Promise<unknown>) {
   return { ...haley, org, ticket, sent, work, link, press, settle, now: () => store.getTicket(ticket.id)! };
 }
 
+describe("a client rule that names who must agree", () => {
+  const ALEX = "alex.wilber@contoso.example";
+  const rule = { id: "r1", name: "Finance needs Lynne", enabled: true, tools: [], risks: [], targets: [], departments: [], requesters: [], groups: ["finance"], effect: "approve" as const, approvers: [], confirmBy: [LYNNE], minAssurance: "directory" as const };
+  const allowAll = { ...rule, id: "r0", name: "Groups are fine", groups: [], effect: "allow" as const, confirmBy: [] };
+  const add = (group = "Finance") => toolUse("m365_add_group_member", { user: ALEX, group });
+  const ruled = async (llm: ScriptedLlm) => {
+    const h = await setup(llm);
+    // A broader rule above it doesn't get around it, and neither does being on the approvers list only by this rule.
+    h.store.updateOrg(h.org.id, { autonomy: "autonomous", settings: { ...h.org.settings, authorizedRequesters: [], policyRules: [allowAll, rule] } });
+    const last = () => h.store.listRuns({ ticketId: h.ticket.id }).flatMap((r) => h.store.listActions({ runId: r.id })).find((a) => a.tool === "m365_add_group_member")!;
+    return { ...h, last };
+  };
+
+  it("blocks the change until they say yes, and then still waits for a technician", async () => {
+    const llm = new ScriptedLlm(turn(add(), ask()), turn(text("Waiting for Lynne.")), turn(add()));
+    const h = await ruled(llm);
+    await h.work();
+    expect(lastToolResults(llm.requests[1])[0]).toMatchObject({ is_error: true, content: expect.stringContaining("call ask_approver") });
+    expect(h.last()).toMatchObject({ status: "blocked" });
+    await h.press("yes");
+    await h.settle();
+    expect(h.last()).toMatchObject({ status: "pending_approval", policy_reason: expect.stringContaining("covers this change") });
+  });
+
+  it("keeps blocking after a no, also by the group's id or address", async () => {
+    const byName = new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(add("finance@contoso.example")), turn(text("She said no.")));
+    const h = await ruled(byName);
+    await h.work();
+    await h.press("no");
+    await h.settle();
+    expect(h.last()).toMatchObject({ status: "blocked", policy_reason: expect.stringContaining("said no") });
+  });
+
+  it("leaves other groups alone, and holds a group it can't look up", async () => {
+    const llm = new ScriptedLlm(turn(add("VPN Users"), add("Nonsense")), turn(text("Done.")));
+    const h = await ruled(llm);
+    await h.work();
+    const run = h.store.listRuns({ ticketId: h.ticket.id })[0];
+    expect(h.store.listActions({ runId: run.id }).map((a) => a.status)).toEqual(["executed", "blocked"]);
+  });
+
+  it("takes the named person's own verified request as their yes", async () => {
+    const h = await ruled(new ScriptedLlm(turn(add())));
+    const own = h.store.createTicket({ orgId: h.org.id, title: "Alex to Finance", requesterEmail: LYNNE, assurance: "email" });
+    const run = h.agent.startTicketRun(own.id, "email");
+    await h.agent.settled(run.id);
+    expect(h.store.listActions({ runId: run.id })[0]).toMatchObject({ status: "pending_approval" });
+  });
+});
+
+describe("replies after looking into someone else's mailbox", () => {
+  const look = (user: string) => toolUse("m365_list_inbox_rules", { user });
+
+  it("wait for a technician, in later runs too", async () => {
+    const llm = new ScriptedLlm(turn(look("isaiah.langer@contoso.example")), turn(toolUse("reply_to_requester", { message: "He forwards invoices." })), turn(text("Left it.")), turn(toolUse("reply_to_requester", { message: "Still looking." })));
+    const h = await setup(llm);
+    const run = h.agent.startTicketRun(h.ticket.id, "Dana");
+    await h.agent.settled(run.id);
+    const waiting = () => h.store.listActions({ status: "pending_approval" })[0];
+    await h.agent.decideAction(waiting().id, true, "Dana");
+    await h.agent.settled(run.id);
+    expect(waiting()).toMatchObject({ tool: "reply_to_requester", policy_reason: expect.stringContaining("isaiah.langer@contoso.example") });
+    const replies = () => h.store.listTicketEvents(h.ticket.id).filter((e) => e.kind === "reply" && !e.meta.auto);
+    await h.agent.decideAction(waiting().id, false, "Dana");
+    await h.agent.settled(run.id);
+    expect(replies()).toEqual([]);
+    await h.work();
+    expect(waiting()).toMatchObject({ tool: "reply_to_requester" });
+  });
+
+  it("go out as usual when it's the requester's own mailbox", async () => {
+    const h = await setup(new ScriptedLlm(turn(look("megan.bowen@contoso.example")), turn(toolUse("reply_to_requester", { message: "You have no rules." })), turn(text("Done."))));
+    await h.work();
+    expect(h.store.listTicketEvents(h.ticket.id).some((e) => e.kind === "reply" && e.body === "You have no rules.")).toBe(true);
+  });
+});
+
 describe("asking an approver", () => {
   it("emails the approver, records their yes once, and gives Haley the ticket back without approving anything", async () => {
     const llm = new ScriptedLlm(
@@ -58,7 +135,7 @@ describe("asking an approver", () => {
   });
 
   it("warns on the approval after a no", async () => {
-    const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(toolUse("m365_add_group_member", { user: "megan.bowen@contoso.example", group: "Finance" }))));
+    const h = await setup(new ScriptedLlm(turn(ask()), turn(text("Waiting.")), turn(toolUse("m365_add_group_member", { user: "megan.bowen@contoso.example", group: "VPN Users" }))));
     await h.work();
     await h.press("no");
     await h.settle();

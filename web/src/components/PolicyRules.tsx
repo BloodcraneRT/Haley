@@ -61,14 +61,16 @@ const HARD_RAILS = [
 const list = (items: string[], max = 3) => (items.length > max ? `${items.slice(0, max).join(", ")} +${items.length - max}` : items.join(", "));
 
 /** One line describing what a rule matches, e.g. "m365_wipe_device · for *@contoso.com · approvers: Jordan". */
-export function ruleSummary(r: Pick<PolicyRule, "tools" | "risks" | "targets" | "departments" | "requesters" | "effect" | "approvers" | "minAssurance">): string {
+export function ruleSummary(r: Pick<PolicyRule, "tools" | "risks" | "targets" | "departments" | "requesters" | "effect" | "approvers" | "minAssurance" | "groups" | "confirmBy">): string {
   const parts: string[] = [];
   parts.push(r.tools.length ? list(r.tools) : "Any tool");
   if (r.risks.length === 1) parts.push(`${r.risks[0]} only`);
   if (r.targets.length) parts.push(`for ${list(r.targets)}`);
   if (r.departments.length) parts.push(`in ${list(r.departments)}`);
+  if (r.groups?.length) parts.push(`group ${list(r.groups)}`);
   if (r.requesters.length) parts.push(`asked by ${list(r.requesters)}`);
   if (r.effect === "approve") parts.push(r.approvers.length ? `approver${r.approvers.length === 1 ? "" : "s"}: ${list(r.approvers)}` : "any technician approves");
+  if (r.effect === "approve" && r.confirmBy?.length) parts.push(`after a yes from ${list(r.confirmBy)}`);
   if (r.effect === "allow") parts.push(`requester ${ASSURANCE_META[r.minAssurance]?.label.toLowerCase() ?? r.minAssurance} or better`);
   return parts.join(" · ");
 }
@@ -354,8 +356,10 @@ const emptyRule = (): RuleDraft => ({
   targets: [],
   departments: [],
   requesters: [],
+  groups: [],
   effect: "approve",
   approvers: [],
+  confirmBy: [],
   minAssurance: "directory",
 });
 
@@ -423,6 +427,7 @@ function RuleModal({
         name: draft.name.trim(),
         // Only the fields for the chosen effect are meaningful.
         approvers: draft.effect === "approve" ? draft.approvers : [],
+        confirmBy: draft.effect === "approve" ? draft.confirmBy : [],
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -512,6 +517,17 @@ function RuleModal({
             Teams until they're added on the Technicians page.
           </p>
         )}
+        {draft.effect === "approve" && (
+          <ListEditor
+            id="rule-confirm"
+            label="Someone at the client must agree first"
+            kind="email"
+            values={draft.confirmBy ?? []}
+            onChange={(v) => set("confirmBy", v)}
+            placeholder={`controller@${domain}`}
+            help="Haley emails them a yes or no question, and the change is blocked until one of them says yes. A technician still approves it after that."
+          />
+        )}
         {draft.effect === "allow" && (
           <div className="field">
             <label htmlFor="rule-assurance">Requester identity needed</label>
@@ -586,6 +602,15 @@ function RuleModal({
             onChange={(v) => set("departments", v)}
             placeholder="Finance"
             help="The target's Microsoft 365 department. Separate with commas."
+          />
+          <ListEditor
+            id="rule-groups"
+            label="Groups"
+            kind="text"
+            values={draft.groups ?? []}
+            onChange={(v) => set("groups", v)}
+            placeholder="Finance"
+            help="Adding someone to these groups or removing them, by name or address. Use * as a wildcard."
           />
         </fieldset>
 

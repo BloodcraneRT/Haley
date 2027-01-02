@@ -25,6 +25,8 @@ async function resolveGroup(api: M365Api, group: string): Promise<M365Group> {
   return match;
 }
 
+const groupNames = (g: M365Group) => [g.id, g.displayName, g.mail].filter((n): n is string => Boolean(n));
+
 /** In Graph, distribution lists and mail-enabled security groups are read-only: their members are managed in Exchange. */
 async function resolveEditableGroup(api: M365Api, group: string): Promise<M365Group> {
   const g = await resolveGroup(api, group);
@@ -388,6 +390,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       input: z.object({ user, group: z.string().min(1) }),
       risk: "write",
       resolveTargets: accountOf,
+      groupNames: async ({ group }) => groupNames(await resolveGroup(api, group)),
       grantsAccess: true,
       describe: (i) => `Add ${i.user} to group "${i.group}"`,
       guard: async ({ group }) => {
@@ -414,6 +417,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
       input: z.object({ user, group: z.string().min(1) }),
       risk: "write",
       resolveTargets: accountOf,
+      groupNames: async ({ group }) => groupNames(await resolveGroup(api, group)),
       describe: (i) => `Remove ${i.user} from group "${i.group}"`,
       run: async ({ user, group }) => {
         const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);

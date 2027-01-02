@@ -103,9 +103,13 @@ export interface PolicyRule {
   departments: string[];
   /** Who asked, same patterns as targets. */
   requesters: string[];
+  /** Groups the change adds someone to or removes them from, by name or address. */
+  groups?: string[];
   effect: PolicyEffect;
   /** For "approve": technicians (by the name they sign in with) who may approve. Empty means any technician. */
   approvers: string[];
+  /** For "approve": people at the client, one of whom must say yes first. */
+  confirmBy?: string[];
   /** For "allow": the requester identity needed before the rule lets a change run on its own. */
   minAssurance: Exclude<Assurance, "none">;
 }

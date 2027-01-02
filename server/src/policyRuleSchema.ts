@@ -12,8 +12,10 @@ export const policyRuleInput = z.object({
   targets: patterns,
   departments: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
   requesters: patterns,
+  groups: patterns,
   effect: z.enum(["allow", "approve", "deny"]),
   approvers: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  confirmBy: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(20).default([]),
   minAssurance: z.enum(["email", "chat", "directory", "mfa", "technician"]).default("directory"),
 });
 

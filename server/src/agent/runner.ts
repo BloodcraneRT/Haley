@@ -10,7 +10,7 @@ import type { ReplyDelivery } from "../channels/types.js";
 import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision, type FixCheck, type Org, type Run, type RunMode } from "../types.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { applyRails, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
+import { applyRails, applyConfirmations, applyRules, decide, decidePrivateRead, targetsOf, type Decision, type Requester } from "./policy.js";
 import { RunQueue, type Priority } from "./runQueue.js";
 import { orgContext, SYSTEM_PROMPT, ticketContext } from "./prompts.js";
 
@@ -188,7 +188,7 @@ export class AgentService {
       throw new ApproverNotAllowedError(`Only ${action.approvers.join(", ")} can decide this (client policy).`);
     }
     if (!this.store.claimPendingAction(actionId, decidedBy, note, kind)) {
-      throw new RunConflictError(`Action ${actionId} is no longer awaiting approval.`);
+      throw new RunConflictError("This was already decided.");
     }
     const status = kind === "approve" ? "approved" : kind === "reject" ? "rejected" : "changes_requested";
     this.store.audit({
@@ -629,7 +629,9 @@ export class AgentService {
         pending.results[call.id] = await this.execute(run, action, tool, parsed.data);
       } else if (decision.outcome === "block") {
         pending.results[call.id] = {
-          content: `Blocked by policy: ${decision.reason} Recommend this step to a technician instead.`,
+          content: decision.code === "unconfirmed"
+            ? `Blocked by policy: ${decision.reason} Don't propose it again before they've said yes. If you haven't asked them, call ask_approver; if that isn't possible, or they said no, leave it to a technician.`
+            : `Blocked by policy: ${decision.reason} Recommend this step to a technician instead.`,
           is_error: true,
         };
         this.store.audit({ orgId: run.org_id, actor: AGENT, action: "action.blocked", target: action.id, detail: { tool: tool.name } });
@@ -703,6 +705,11 @@ export class AgentService {
         targetCheckFailure = `Couldn't check the target's department (${errorMessage(err)}); a technician must review.`;
         return [];
       }) : [];
+    const groups = changesCustomer && tool.groupNames && currentRules.some((r) => r.enabled && r.groups?.length)
+      ? await tool.groupNames(input).then((names) => names.map((n) => n.toLowerCase())).catch((err) => {
+        targetCheckFailure = `Couldn't check which group this changes (${errorMessage(err)}); a technician must review.`;
+        return null;
+      }) : [];
     const org = this.requireOrg(run.org_id);
     this.assertNotPaused(org);
     const requester = this.requesterFor(run, org);
@@ -718,8 +725,16 @@ export class AgentService {
     const privateRead = tool.risk === "read" && tool.private;
     if (privateRead) decision = decidePrivateRead(targetCheckFailure, targets, requester);
     if (changesCustomer) {
-      decision = applyRules(decision, org.settings.policyRules ?? [], { tool: tool.name, risk: tool.risk, targets, departments, requester });
+      const rules = org.settings.policyRules ?? [];
+      const ctx = { tool: tool.name, risk: tool.risk, targets, departments, groups, requester };
+      decision = applyRules(decision, rules, ctx);
       decision = applyRails(decision, tool.rail, targetCheckFailure ?? guardReason, targets, requester);
+      decision = applyConfirmations(decision, rules, ctx, run.ticket_id ? this.store.listConfirmations(run.ticket_id) : []);
+    }
+    // What Haley writes after looking into someone else's private details may repeat them.
+    if ((tool.name === "reply_to_requester" || tool.name === "ask_approver") && run.ticket_id) {
+      const owners = this.othersLookedUp(run.ticket_id, requester);
+      if (owners) decision = { outcome: "approve", code: "rail", reason: `Haley looked up private details of ${owners} on this ticket. Check that this message doesn't share any of them, not even as an example.` };
     }
     if (changesCustomer || privateRead) {
       if (run.ticket_id && this.store.listVerifications({ ticketId: run.ticket_id }).some((verification) => verification.outcome === "denied")) {
@@ -727,6 +742,14 @@ export class AgentService {
       }
     }
     return { ...decision, affects: confirmed ? targets : null };
+  }
+
+  /** Whose private details Haley saw on this ticket, other than the verified requester's own; null if nobody's. */
+  private othersLookedUp(ticketId: string, requester: Requester): string | null {
+    if (requester.assurance === "technician") return null;
+    const own = requester.assurance === "none" ? null : requester.email;
+    const owners = new Set(this.store.listPrivateLookups(ticketId).flatMap((a) => (a.targets?.length ? a.targets : ["someone"])).filter((t) => t !== own));
+    return owners.size ? [...owners].join(", ") : null;
   }
 
   private async execute(run: Run, action: Action, tool: HaleyTool, input: unknown): Promise<ToolResult> {

@@ -40,6 +40,8 @@ export interface HaleyTool<I = any> {
   describe?: (input: I) => string;
   /** Accounts the call affects when the input doesn't name them, e.g. a device's primary user. */
   resolveTargets?: (input: I) => Promise<string[]>;
+  /** For a tool that changes who is in a group: every name that group goes by, so client rules can name it. */
+  groupNames?: (input: I) => Promise<string[]>;
   /**
    * A hard safety rail that no autonomy level or client rule can relax:
    *  technician_only  always waits for a technician's approval (e.g. wiping a device)
@@ -69,6 +71,7 @@ export function defineTool<S extends z.ZodType>(tool: {
   grantsAccess?: boolean;
   describe?: (input: z.infer<S>) => string;
   resolveTargets?: (input: z.infer<S>) => Promise<string[]>;
+  groupNames?: (input: z.infer<S>) => Promise<string[]>;
   rail?: "technician_only" | "self_only";
   private?: boolean;
   guard?: (input: z.infer<S>) => Promise<string | null>;

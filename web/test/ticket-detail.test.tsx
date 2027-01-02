@@ -124,6 +124,20 @@ describe("ticket page", () => {
     expect(node.textContent).toContain("Only Lee can decide this.");
   });
 
+  it("approves only the changes this technician may decide", async () => {
+    const node = await show({ actions: [{ ...change("Sales", []), approvers: ["Riley"] }, { ...change("Finance", []), approvers: ["jordan"] }, change("VPN", [])] });
+    const approve = vi.spyOn(api, "approve").mockResolvedValue({} as never);
+    await press(node, "Approve 2 of 3");
+    expect(approve.mock.calls.map((c) => c[0])).toEqual(["Finance", "VPN"]);
+  });
+
+  it("folds Haley's note into the line above when her summary follows it", async () => {
+    const mine = (id: string, meta: object) => ({ id, kind: "agent_note", author: "haley", body: id, meta: { runId: "r1", ...meta }, created_at: at });
+    const node = await show({ events: [mine("finding", {}), { id: "s", kind: "status_change", author: "haley", body: "", meta: { to: "resolved" }, created_at: at }, mine("early", {}), mine("sum", { summary: true })] });
+    // "finding" isn't straight before the summary, so it stays.
+    expect([...node.querySelectorAll(".timeline > li")].map((li) => li.querySelector(".tl-fold") ? "fold" : "card")).toEqual(["card", "fold", "card"]);
+  });
+
   it("lets a technician take related changes one by one", async () => {
     const node = await show({ actions: [change("Sales", []), change("Finance", [])] });
     await press(node, "Decide one by one");

@@ -46,6 +46,9 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
   const sameWords = actions.every((a) => a.rationale === first.rationale);
   const ctx = "org_name" in first ? first : null;
   const n = actions.length;
+  // A client rule may leave some to other people. Those stay on the list when the rest are approved.
+  const allowed = actions.filter((a) => !a.approvers?.length || a.approvers.some((name) => name.toLowerCase() === user.trim().toLowerCase()));
+  const mine = allowed.length ? allowed : actions;
 
   const decideAll = async (decision: "approve" | "reject") => {
     setBusy(decision);
@@ -54,7 +57,7 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
     const decided: string[] = [];
     const refused: Record<string, string> = {};
     // One at a time, in her order. One that's refused doesn't stop the others, and stays on the list.
-    for (const a of actions) {
+    for (const a of mine) {
       try {
         await (decision === "approve" ? api.approve(a.id, note.trim()) : api.reject(a.id, note.trim()));
         decided.push(a.id);
@@ -67,9 +70,9 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
     setProblems(refused);
     const left = actions.filter((a) => a.id in refused);
     if (left.length) {
-      toast(`${n - left.length} of ${n} ${decision === "approve" ? "approved" : "rejected"}. ${left.map((a) => `${a.description}: ${refused[a.id]}`).join(" ")}`, "error");
+      toast(`${mine.length - left.length} of ${mine.length} ${decision === "approve" ? "approved" : "rejected"}. ${left.map((a) => `${a.description}: ${refused[a.id]}`).join(" ")}`, "error");
     } else {
-      toast(decision === "approve" ? `Approved ${n} changes. Haley will continue.` : `Rejected ${n} changes.`);
+      toast(decision === "approve" ? `Approved ${mine.length} change${mine.length === 1 ? "" : "s"}.${mine.length < n ? "" : " Haley will continue."}` : `Rejected ${mine.length} change${mine.length === 1 ? "" : "s"}.`);
     }
     refreshStats();
     onDecided(decided);
@@ -127,10 +130,10 @@ export function ApprovalGroup({ actions: waiting, hideContext, onDecided }: { ac
         <>
           <div className="approval-actions">
             <button className="btn btn-approve" onClick={() => void decideAll("approve")} disabled={busy !== null}>
-              {busy === "approve" ? <Spinner /> : <Check className="icon-sm" aria-hidden="true" />} Approve all {n}
+              {busy === "approve" ? <Spinner /> : <Check className="icon-sm" aria-hidden="true" />} {mine.length < n ? `Approve ${mine.length} of ${n}` : `Approve all ${n}`}
             </button>
             <button className="btn" onClick={() => void decideAll("reject")} disabled={busy !== null}>
-              {busy === "reject" ? <Spinner /> : <X className="icon-sm" aria-hidden="true" />} Reject all
+              {busy === "reject" ? <Spinner /> : <X className="icon-sm" aria-hidden="true" />} {mine.length < n ? `Reject ${mine.length} of ${n}` : "Reject all"}
             </button>
             <button className="btn" onClick={() => setApart(true)} disabled={busy !== null} title="Approve, reject or ask for changes one at a time">
               <ListChecks className="icon-sm" aria-hidden="true" /> Decide one by one

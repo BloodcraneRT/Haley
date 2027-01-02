@@ -17,12 +17,18 @@ Some requests need the OK of a manager or the client's IT contact. Haley had no 
 ## Rules
 
 - **A yes never approves a change.** Policy and technician approval work as before. The answer only replaces the warning that someone's approval isn't on record.
-- **Only the client's authorized approvers can be asked**, and never the requester about their own request. Haley can't add anyone to that list.
+- **Only the client's authorized approvers, and people a client rule names, can be asked**, and never the requester about their own request. Haley can't add anyone to that list.
 - **The link proves only that someone could read that mailbox.** The card says so: "from a link sent to their email".
 - **Opening the link answers nothing**, because mail scanners open links. The first answer counts. The database keeps only a hash of the link's token.
 - **Limits:** three questions per ticket, and five per approver per client per day. A requester can push Haley to send these, so they can't be used to flood someone.
 - A question that couldn't be sent isn't recorded as asked. Haley is told a technician has to ask.
 - Replies to the email don't count as an answer. They open a new ticket, like any email.
+
+## Rules that name a person
+
+Telling Haley to wait for the named person didn't hold in tests with a real model, so a client rule can enforce it: under "Needs approval", an admin lists who at the client must agree first (`confirmBy`) and, if it's about a group, which one (`groups`). `applyConfirmations` in `agent/policy.ts` checks it. People named in such a rule can be asked even if they aren't on the approvers list.
+
+Client notes that name an approver are still only instructions to the model. Add a rule for the ones that matter.
 
 ## Needs
 

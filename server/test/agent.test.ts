@@ -98,7 +98,7 @@ describe("agent runner", () => {
     expect(result.content).toContain("Wrong user");
     expect(store.getAction(pending.id)!.status).toBe("rejected");
     expect(store.listAudit().map((a) => a.action)).toContain("action.rejected");
-    await expect(agent.decideAction(pending.id, true, "Sam")).rejects.toThrow(/no longer awaiting/);
+    await expect(agent.decideAction(pending.id, true, "Sam")).rejects.toThrow(/already decided/);
   });
 
   it("returns results in call order when one call runs and another waits", async () => {
