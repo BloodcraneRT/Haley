@@ -3,6 +3,7 @@ import { promisesToWatch, replyOwed, saysHandedOver } from "../src/agent/promise
 import { lastToolResults, makeApp, ScriptedLlm, text, toolUse, turn } from "./helpers.js";
 
 const reply = (message: string) => toolUse("reply_to_requester", { message });
+type Mail = Parameters<typeof makeApp>[3];
 const handOff = toolUse("escalate_to_human", { reason: "Hardware", handoffNote: "Liquid in CON-LT-014" });
 
 async function work(llm: ScriptedLlm) {
@@ -103,8 +104,8 @@ it("doesn't take a check that depends on the requester for a promise", () => {
 
 describe("when a run ends and the requester has heard nothing", () => {
   const end = (...steps: ConstructorParameters<typeof ScriptedLlm>) => new ScriptedLlm(turn(text("You have a rule for that, Sam.")), ...steps);
-  async function ticketOn(llm: ScriptedLlm, patch: { channel?: "chat" | "portal" | "monitoring"; assurance?: "directory" | "none"; email?: string } = {}) {
-    const h = await makeApp(llm, { replyReminder: true });
+  async function ticketOn(llm: ScriptedLlm, patch: { channel?: "chat" | "portal" | "monitoring"; assurance?: "directory" | "none"; email?: string; mail?: Mail } = {}) {
+    const h = await makeApp(llm, { replyReminder: true }, undefined, patch.mail);
     const org = h.store.createOrg({ name: "Acme", autonomy: "autonomous" });
     const ticket = h.store.createTicket({
       orgId: org.id, title: "Newsletters", requesterEmail: patch.email ?? "sam@acme.example", channel: patch.channel ?? "chat", assurance: patch.assurance ?? "directory",
@@ -145,9 +146,17 @@ describe("when a run ends and the requester has heard nothing", () => {
       const h = await ticketOn(end());
       h.store.addTicketEvent(h.ticket.id, "reply", "haley", "A rule moves them.");
       for (const [body, meta] of events) h.store.addTicketEvent(h.ticket.id, meta.resolutionConfirmed ? "action" : "comment", "Sam", body, meta);
-      expect([name, replyOwed(h.store, "run", h.ticket.id) !== null]).toEqual([name, owed]);
+      expect([name, replyOwed(h.store, "run", h.ticket.id, () => true) !== null]).toEqual([name, owed]);
       await h.app.close();
     }
+  });
+
+  it("is reminded on a ticket opened in the dashboard if email can reach them", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const llm = end(turn(reply("A rule moves them.")), turn(text("Told Sam about the rule.")));
+    await (await ticketOn(llm, { channel: "portal", mail: { sendMail: async (m) => { sent.push(m); return {}; } } })).again();
+    expect(JSON.stringify(llm.requests[1].messages.at(-1))).toContain("they don't see your summary");
+    expect(sent).toHaveLength(1);
   });
 
   it("isn't reminded when nobody waits, or a person decides what to say", async () => {

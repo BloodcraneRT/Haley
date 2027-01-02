@@ -21,6 +21,8 @@ export interface ChannelAdapter {
 
 /** What the runner needs from the channel layer. */
 export interface ReplyDelivery {
+  /** Whether a reply on this ticket has a way to the requester. */
+  reaches(ticket: Ticket): boolean;
   deliverReply(ticket: Ticket, text: string): Promise<DeliveryResult>;
   /** Sends credentials straight to the verified requester, never through the model. */
   deliverSecret(ticket: Ticket, heading: string, secrets: Record<string, string>, actionId: string): Promise<DeliveryResult>;
