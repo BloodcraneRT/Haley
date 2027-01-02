@@ -11,7 +11,7 @@ const NEGATION = /\b(not|no|nothing|none|never|nobody|cannot|without)\b|n't\b/i;
 /** Whether the text states something as a fact, rather than ruling it out or making it a condition. */
 export function claims(text: string, pattern: RegExp): boolean {
   return sentences(text).some((sentence) =>
-    [...sentence.matchAll(new RegExp(pattern.source, "gi"))].some((m) => {
+    [...sentence.matchAll(new RegExp(pattern.source, [...new Set(`${pattern.flags}gi`)].join("")))].some((m) => {
       const before = sentence.slice(0, m.index);
       return !CONDITION.test(before) && !NEGATION.test(before.split(/[,;:]| but /i).at(-1)!);
     }),
@@ -78,15 +78,61 @@ export function replyOwed(store: Store, runId: string, ticketId: string, reaches
   // Someone nobody has verified, on a ticket a person now looks at: what they're told is that person's call.
   if (ticket.status === "escalated" && effectiveAssurance(ticket) === "none") return null;
   const events = store.listTicketEvents(ticketId);
+  const autoReply = events.some((e) => e.kind === "reply" && e.meta.auto === true);
   const wrote = events.findLastIndex((e) => e.kind === "comment" && e.meta.fromRequester === true && !e.meta.untrustedContinuation && !e.meta.automatic && !readsLikeAway(e.body));
-  // A technician may also have answered in the PSA, or the requester just confirmed that it's fixed.
-  const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
   if (events.slice(wrote + 1).some(answered)) return null;
   const refused = store.listActions({ runId }).some((a) => a.tool === "reply_to_requester" && ["rejected", "changes_requested"].includes(a.status));
-  return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${
+  return `${REMINDER} the requester hasn't had an answer from you, and they don't see your summary. ${autoReply ? "The automatic message they got isn't one. " : ""}${
     refused ? "A technician turned your reply down, so don't send it again: leave out what they objected to, and if that's all there was, say kindly that you can't share or do this." : "Tell them in a short reply where their request stands, and set the ticket's status to match."
   } Don't tell them about anything private or internal. If there's really nothing to tell them, change nothing. Then write your full summary for the technicians again.`;
 }
+
+/** A technician may also have answered in the PSA, or the requester just confirmed that it's fixed. */
+const answered = (e: TicketEvent) => (e.kind === "reply" && !e.meta.auto) || (e.kind === "comment" && e.meta.fromTechnician === true && e.meta.internal === false) || e.meta.resolutionConfirmed === true;
+
+/**
+ * Whether a summary says that Haley told the requester something. Common wording only. Someone else may have done the
+ * telling ("Megan told him to wait", "told by a caller"), so a verb counts only after "I", "and" or nothing at all.
+ */
+export function saysReplied(text: string, requesterName: string): boolean {
+  const names = [requesterName.trim(), requesterName.trim().split(/\s+/)[0]].filter(Boolean).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const named = `(?<![\\p{L}\\p{N}])(?:(?:the )?(?:requester|user|customer)${names.map((n) => `|${n}`).join("")})(?![\\p{L}\\p{N}])`;
+  // "Her" is also in "her manager".
+  const who = `(?:${named}(?!'s)|(?:them|him)(?!\\p{L})|her(?=\\s*(?:[.,;:!)]|$)| (?:that|the|how|it|about|what|when|to|with|he|she|his)\\b))`;
+  const did = "(?:^[^\\p{L}\\p{N}]*|[;:(\u2013\u2014]\\s*|\\b(?:and|then|i|i've|i have) )(?:already |also |now )?";
+  const answer = "(?:reply|response|answer|message|email|update)";
+  const pattern = [
+    `${did}(?:replied|responded|written|wrote)(?: back)? to (?:${who}|${named})`,
+    `${did}(?:told|informed|notified|answered|messaged|emailed) ${who}`,
+    // "Let them know" is also an instruction.
+    `\\b(?:(?:i|i've|i have)(?: already| also)?|already) let ${who} know`,
+    `${did}sent (?:${who} (?:an?|the|my) ${answer}|(?:an?|the|my) ${answer} to (?:${who}|${named}))`,
+    `${named} (?:was|has been|is) (?:already |also |now )?(?:told|informed|notified|answered)\\b(?! by\\b)`,
+    `^[^\\p{L}\\p{N}]*${named} (?:informed|notified)(?=\\s*(?:[.,;!]|$)| (?:of|that)\\b)`,
+    `\\b(?:a|the|my) (?:reply|response|answer) (?:was|has been) (?:already )?sent\\b(?! (?:by|from)\\b| to (?!${who}))`,
+    `\\bi(?:'ve| have)? (?:already )?(?:replied|responded)\\b(?! to\\b)`,
+  ].join("|");
+  // "After the reset, I told them" says it happened.
+  return claims(text.replace(/\b(?:after|before|when|once) [^,.;\n]*, (?=i\b)/gi, ""), new RegExp(pattern, "iu"));
+}
+
+/** Whether a summary says the requester was told something on a ticket where nobody ever answered them. */
+export function claimsUnsentReply(store: Store, ticketId: string, text: string): boolean {
+  const ticket = store.getTicket(ticketId);
+  return ticket !== null && ticket.channel !== "monitoring" && saysReplied(text, ticket.requester_name) && !store.listTicketEvents(ticketId).some(answered);
+}
+
+const CORRECTION = "Check your summary:";
+export const isCorrection = (text: string) => text.startsWith(CORRECTION);
+
+/** After a reminder that was answered with "I already replied". */
+export const unsentReplyNote = (owed: string) =>
+  `${CORRECTION} it says the requester was told, but no reply was ever sent on this ticket. Writing it in a summary or note doesn't send it. ${
+    owed.includes("turned your reply down") ? "A technician turned your reply down, so don't send it again, and don't say it was sent." : "Call reply_to_requester now. If there's nothing to tell them, don't say that you did."
+  } Then write your full summary for the technicians again.`;
+
+/** For the technicians, under a summary that still says so. */
+export const NO_REPLY_SENT = "**Haley's server:** no reply to the requester is on record for this ticket, apart from any automatic message.";
 
 export const isReminder = (text: string) => text.startsWith(REMINDER);
 

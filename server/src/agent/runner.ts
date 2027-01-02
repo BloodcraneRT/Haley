@@ -12,7 +12,7 @@ import { ASSURANCE_RANK, effectiveAssurance, type Action, type ApprovalDecision,
 import { askedAboutChanges, CallGuard, heldReplyText, replyStillHeld, wrongAboutChanges } from "./callGuard.js";
 import { builtinTools } from "./builtinTools.js";
 import { LlmError, textOf, toolCallsOf, type ChatMessage, type LlmClient, type LlmRequest, type ModelResponse, type Part, type ToolSpec } from "../ai/types.js";
-import { HELD_REPLY_REMINDER, isReminder, replyOwed, summaryAfterReminder, unkeptPromise } from "./promises.js";
+import { HELD_REPLY_REMINDER, isReminder, claimsUnsentReply, isCorrection, NO_REPLY_SENT, replyOwed, summaryAfterReminder, unkeptPromise, unsentReplyNote } from "./promises.js";
 import { endDateProblem, endDateText } from "../accessGrants.js";
 import { ConnectorError } from "../connectors/types.js";
 import { outgoingMessage } from "../approvals/message.js";
@@ -640,10 +640,12 @@ export class AgentService {
           const held = replyStillHeld(messages) && run.ticket_id !== null && this.store.getTicket(run.ticket_id)?.status !== "escalated";
           const owed = run.ticket_id && run.mode === "live" && run.iterations + 1 < this.config.maxAgentIterations && !messages.some((m) => m.role === "user" && isReminder(textOf(m.parts)))
             ? held ? HELD_REPLY_REMINDER : unkeptPromise(this.store, runId, run.ticket_id) ?? (this.config.replyReminder ? replyOwed(this.store, runId, run.ticket_id, (t) => this.delivery?.reaches(t) ?? false) : null)
-            : null;
+            : this.falseReplyClaim(run, messages, text);
           if (!owed) {
             if (run.ticket_id && held) this.handOverHeldReply(run, run.ticket_id, heldReplyText(messages));
-            return this.complete(runId, summaryAfterReminder(messages, text));
+            const summary = summaryAfterReminder(messages, text);
+            const untrue = run.ticket_id && run.mode === "live" && claimsUnsentReply(this.store, run.ticket_id, summary);
+            return this.complete(runId, untrue ? `${summary}\n\n${NO_REPLY_SENT}` : summary);
           }
           messages.push({ role: "user", parts: [{ type: "text", text: owed }] });
           this.store.saveRunProgress(runId, { messages });
@@ -836,6 +838,14 @@ export class AgentService {
     });
     this.store.saveRunProgress(run.id, { messages, ...(ask ? { pending: { order: [], results: {}, earlier: [first.id] } } : {}) });
     return false;
+  }
+
+  /** One more note for a run that was reminded to answer the requester, didn't, and says it did. */
+  private falseReplyClaim(run: Run, messages: ChatMessage[], text: string): string | null {
+    if (!run.ticket_id || run.mode !== "live" || !this.config.replyReminder || run.iterations + 1 >= this.config.maxAgentIterations) return null;
+    if (messages.some((m) => m.role === "user" && isCorrection(textOf(m.parts))) || !claimsUnsentReply(this.store, run.ticket_id, text)) return null;
+    const owed = replyOwed(this.store, run.id, run.ticket_id, (t) => this.delivery?.reaches(t) ?? false);
+    return owed && unsentReplyNote(owed);
   }
 
   /** It may be wrong, so it isn't sent: a technician answers the requester instead. */
