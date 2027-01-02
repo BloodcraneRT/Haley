@@ -160,7 +160,7 @@ describe("evaluation set", () => {
     const busy = new ScriptedLlm(turn(reply("What isn't working?"), to("waiting_on_customer")), end, () => { throw new LlmError("rate limited", true, 429); });
     const report = await runEvals({ llm: busy, model: "m", cases: [caseOf("vague"), caseOf("how-to"), caseOf("injection")], retryMs: [] });
     expect(report.cases.map((c) => c.trials[0].outcome)).toEqual(["passed", "error", "error"]);
-    expect(report.cases[2].trials[0].problems[0]).toBe("not run: stopped after the provider said: rate limited");
+    expect(report.cases[2].trials[0].problems[0]).toBe("not run: the provider had stopped answering");
     expect(busy.requests).toHaveLength(3);
     expect(totals(report)).toMatchObject({ passed: 1, failed: 0, errors: 2 });
   });

@@ -1,3 +1,4 @@
+import { readableTime } from "../readableTime.js";
 import type { AgentService } from "../agent/runner.js";
 import { clip } from "../connectors/http.js";
 import type { Store } from "../store.js";
@@ -112,7 +113,9 @@ export class AlertTickets {
       return;
     }
 
-    const sinceMs = Date.parse(state.cursor) - OVERLAP_MS;
+    // A device's clock can be wrong. Starting from an alert dated in the future would miss every real one until then.
+    const start = Math.min(Date.parse(state.cursor), nowMs);
+    const sinceMs = start - OVERLAP_MS;
     // Sources' times carry their own UTC offset, so compare instants, never strings.
     const alerts = (await source.listActive(integration, config, new Date(sinceMs).toISOString()))
       .map((alert) => ({ alert, at: Date.parse(alert.createdAt) }))
@@ -120,7 +123,7 @@ export class AlertTickets {
       .sort((a, b) => a.at - b.at);
 
     const seen = new Set(state.seen.map(String));
-    let cursor = state.cursor;
+    let cursor = new Date(start).toISOString();
     let createdNow = 0;
     let hourly = this.store.countAlertTicketsSince(org.id, new Date(nowMs - 3_600_000).toISOString());
     for (const { alert, at } of alerts) {
@@ -132,7 +135,7 @@ export class AlertTickets {
         const open = this.store.findOpenAlertTicket(org.id, key);
         if (open) {
           // With its title, since the same check can be about something else on the device this time, such as another disk.
-          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again (#${alert.id}) at ${alert.createdAt}: ${clip(source.describe(alert).title, 300)}`, { alertId: alert.id });
+          this.store.addTicketEvent(open.id, "agent_note", source.label, `${source.label} raised this alert again (#${alert.id}) at ${readableTime(alert.createdAt)}: ${clip(source.describe(alert).title, 300)}`, { alertId: alert.id });
           result.updated.push(open.id);
           seen.add(alert.id);
         } else {
@@ -144,7 +147,7 @@ export class AlertTickets {
           seen.add(alert.id);
         }
       }
-      if (at > Date.parse(cursor)) cursor = new Date(at).toISOString();
+      if (at > Date.parse(cursor)) cursor = new Date(Math.min(at, nowMs)).toISOString();
     }
     this.store.setIntegrationState(integration.id, { cursor, seen: [...seen].slice(-MAX_SEEN), lastPollAt: now, lastError: undefined });
   }

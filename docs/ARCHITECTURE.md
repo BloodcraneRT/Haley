@@ -158,7 +158,7 @@ Ticket text comes from end users. The system prompt tells the model to treat it 
 ## Monitoring alerts
 
 `monitoring/alerts.ts` (`AlertTickets`) runs on the scheduler tick for each integration of an alert source with `alertTickets` turned on, at most every two minutes per client. Each source implements `AlertSource` (`listActive`, `dedupeKey`, `describe`): `monitoring/syncroAlerts.ts` (SyncroMSP RMM alerts), `monitoring/ninjaOneAlerts.ts` (NinjaOne alerts) and `monitoring/sentinelOneAlerts.ts` (SentinelOne threats). A new source is only an adapter.
-- **Starting point:** the first check only records a cursor, so existing alerts aren't ticketed.
+- **Starting point:** the first check only records a cursor, so existing alerts aren't ticketed. An admin turns alert tickets on and off on the client's integration (`PATCH /api/integrations/:id`), and turning them on starts afresh.
 - **New alerts:** after that, each new alert for the client opens a ticket on the `monitoring` channel and starts a run.
 - **Skipped alerts:** alerts the product already handled are skipped (Syncro: already ticketed, which the PSA sync imports; NinjaOne: it has a PSA ticket; SentinelOne: already resolved). An alert that fires again while its ticket is open (same device and problem: Syncro's description, NinjaOne's monitoring condition, SentinelOne's file hash) is noted on that ticket instead of opening another.
 - **Limits:** at most 5 tickets per check and 20 per client per hour; the rest wait for later checks.

@@ -1,3 +1,4 @@
+import { readableTime } from "../readableTime.js";
 import { z } from "zod";
 import { defineTool, type HaleyTool, type Verifier } from "../connectors/types.js";
 import type { ReplyDelivery } from "../channels/types.js";
@@ -183,8 +184,6 @@ function knowledgeTools(store: Store, run: Run): HaleyTool[] {
   ];
 }
 
-/** "Mon, Jan 4, 2027, 2:00 PM UTC": models get weekdays wrong, so the server writes them. */
-const readable = (at: number) => `${new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 /** What a technician still has to pass on before the ticket can be done, as part of a sentence. Empty when nothing is. */
 function leftForPerson(store: Store, ticketId: string): string {
@@ -335,11 +334,11 @@ function ticketTools(store: Store, run: Run, ticketId: string, delivery_: ReplyD
           nextRunAt: new Date(at).toISOString(),
           createdBy: AGENT,
         });
-        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${readable(at)}: ${instruction}`, {
+        store.addTicketEvent(ticketId, "agent_note", AGENT, `Scheduled a follow-up for ${readableTime(at)}: ${instruction}`, {
           runId: run.id,
           scheduleId: schedule.id,
         });
-        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at, when: readable(at) };
+        return { ok: true, scheduleId: schedule.id, runAt: schedule.next_run_at, when: readableTime(at) };
       },
     }),
     defineTool({

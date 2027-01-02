@@ -12,7 +12,8 @@ export function outgoingMessage(tool: string, input: unknown): string | null {
 const FILE_NAME = /(?<![\p{L}\p{N}_./:@-])[\p{L}\p{N}_-]+\.(pdf|docx?|xlsx?|pptx?|csv|txt|jpe?g|png|exe|msi|log)(?![\p{L}\p{N}_/:@-]|\.[\p{L}\p{N}])/giu;
 
 /** Links and bare web addresses, which mail apps make clickable. Email addresses and file names are fine. */
-export const hasLink = (text: string): boolean => /:\/\/|\bwww\.|[\p{L}\p{N}-]+\.\p{L}{2,}/iu.test(text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+(?![\w/:])/g, "").replace(FILE_NAME, ""));
+// Full-width letters and dots, and the ideographic full stop, work as a plain address in a browser.
+export const hasLink = (text: string): boolean => /:\/\/|\bwww\.|(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.]*\d)|[\p{L}\p{N}-]+\.\p{L}{2,}/iu.test(text.normalize("NFKC").replaceAll("\u3002", ".").replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+(?![\w/:])/g, "").replace(FILE_NAME, ""));
 
 /** Why this can't be decided from a Slack or Teams card, or null. */
 export function dashboardOnly(action: { tool: string; input: unknown; risk: string }, maxRisk: "write" | "destructive"): string | null {

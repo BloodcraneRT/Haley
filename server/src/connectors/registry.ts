@@ -168,8 +168,8 @@ export const PROVIDERS: ProviderInfo[] = [
         key: "alertTickets",
         label: "Open a ticket for each new alert",
         optional: true,
-        placeholder: "false",
-        help: "\"true\" makes Haley open and work a ticket for each new NinjaOne alert on this client. Alerts NinjaOne already opened a PSA ticket for are left out.",
+        toggle: true,
+        help: "Haley opens and works a ticket for each new NinjaOne alert on this client. Alerts NinjaOne already opened a PSA ticket for are left out.",
       },
     ],
     setupSteps: [
@@ -203,8 +203,8 @@ export const PROVIDERS: ProviderInfo[] = [
         key: "alertTickets",
         label: "Open a ticket for each new alert",
         optional: true,
-        placeholder: "false",
-        help: "\"true\" makes Haley open and work a ticket for each new Syncro alert on this client. Leave it off if Syncro's alert profiles already create tickets.",
+        toggle: true,
+        help: "Haley opens and works a ticket for each new Syncro alert on this client. Leave it off if Syncro's alert profiles already create tickets.",
       },
     ],
     setupSteps: [
@@ -231,8 +231,8 @@ export const PROVIDERS: ProviderInfo[] = [
         key: "alertTickets",
         label: "Open a ticket for each new threat",
         optional: true,
-        placeholder: "false",
-        help: "\"true\" makes Haley open and triage a ticket for each new SentinelOne threat on this client.",
+        toggle: true,
+        help: "Haley opens and triages a ticket for each new SentinelOne threat on this client.",
       },
     ],
     setupSteps: [
@@ -293,7 +293,7 @@ export const PROVIDERS: ProviderInfo[] = [
       { key: "authHeader", label: "Auth header name", optional: true, placeholder: "Authorization" },
       { key: "authValue", label: "Auth header value", secret: true, placeholder: "Bearer …" },
       { key: "allowedPaths", label: "Allowed path prefixes", optional: true, placeholder: "/users,/groups", help: "Comma-separated. Leave empty to allow any path under the base URL." },
-      { key: "allowWrites", label: "Allow writes", optional: true, placeholder: "false", help: "\"true\" gives Haley POST/PUT/PATCH and DELETE tools. Off by default." },
+      { key: "allowWrites", label: "Allow writes", optional: true, toggle: true, help: "Gives Haley POST/PUT/PATCH and DELETE tools. Off by default." },
     ],
     setupSteps: [
       "Create an API key or token in the app, scoped as narrowly as it allows (read-only unless Haley should make changes).",
@@ -560,7 +560,7 @@ export function buildConnector(
       test: async () => {
         const site = await api.site();
         const [agents, threats] = await Promise.all([api.agents({}, 500), api.threats({ unresolvedOnly: true }, 200)]);
-        return `Connected to ${new URL(api.base).hostname}; site "${site.name}" has ${agents.length} devices and ${threats.length} unresolved threat${threats.length === 1 ? "" : "s"}.`;
+        return `Connected to ${new URL(api.base).hostname}; site "${site.name}" has ${agents.length} device${agents.length === 1 ? "" : "s"} and ${threats.length} unresolved threat${threats.length === 1 ? "" : "s"}.`;
       },
     };
   }

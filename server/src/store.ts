@@ -54,6 +54,8 @@ import {
   type HelpdeskSettings,
   type UsagePurpose,
   SYSTEM_ACTORS,
+  ALERT_PROVIDERS,
+  alertTicketsOn,
 } from "./types.js";
 import type { ModelProfile } from "./ai/providers.js";
 import { DEFAULT_PSA_OPTIONS, type PsaConnection, type PsaKind, type PsaOptions, type TicketLink } from "./psa/types.js";
@@ -290,8 +292,30 @@ export class Store {
     return this.db.prepare("DELETE FROM integrations WHERE id = ?").run(id).changes > 0;
   }
 
+  /**
+   * Turns alert tickets on or off without touching the credentials. Turning them on starts from now, so alerts raised
+   * while it was off don't all become tickets. False when nothing changed.
+   */
+  setAlertTickets(id: string, on: boolean): boolean {
+    const config = this.getIntegrationConfig(id);
+    if (alertTicketsOn(config) === on) return false;
+    this.db.prepare("UPDATE integrations SET config_sealed = ? WHERE id = ?").run(seal(this.secretKey, json({ ...config, alertTickets: String(on) })), id);
+    if (on) this.setIntegrationState(id, null);
+    return true;
+  }
+
+  /** Left out when the credentials can't be read, so one bad record doesn't take the whole list down. */
+  private alertTickets(id: string): { alert_tickets?: boolean } {
+    try {
+      return { alert_tickets: alertTicketsOn(this.getIntegrationConfig(id)) };
+    } catch {
+      return {};
+    }
+  }
+
   private toIntegration(row: Row): Integration {
     return {
+      ...(ALERT_PROVIDERS.includes(row.provider as ProviderId) ? this.alertTickets(row.id as string) : {}),
       id: row.id as string,
       org_id: row.org_id as string,
       provider: row.provider as ProviderId,

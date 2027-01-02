@@ -696,7 +696,7 @@ export class AgentService {
       );
       // Chat users would otherwise wait in silence while a technician reviews.
       const ticket = this.store.getTicket(run.ticket_id);
-      if (ticket && this.delivery && !["portal", "api"].includes(ticket.channel)) {
+      if (ticket && this.delivery && !["portal", "api", "monitoring"].includes(ticket.channel)) {
         const text = "This needs a quick sign-off from the IT team before I can finish. I'll pick it back up as soon as it's approved.";
         const delivery = await this.delivery.deliverReply(ticket, text);
         this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });
@@ -1028,7 +1028,7 @@ export class AgentService {
       const ticket = this.store.getTicket(run.ticket_id);
       if (escalate || ticket?.status === "awaiting_approval" || ticket?.status === "in_progress") {
         this.store.updateTicket(run.ticket_id, { status: "escalated", assignee: "unassigned" }, AGENT);
-        if (ticket && this.delivery && ticket.channel !== "portal" && ticket.channel !== "api") {
+        if (ticket && this.delivery && !["portal", "api", "monitoring"].includes(ticket.channel)) {
           const text = "I've passed this to our IT team so a person can take it from here. They'll follow up with you on this ticket.";
           void this.delivery.deliverReply(ticket, text).then((delivery) => {
             this.store.addTicketEvent(ticket.id, "reply", AGENT, text, { auto: true, delivery });

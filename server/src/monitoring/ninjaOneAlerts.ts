@@ -1,6 +1,8 @@
 import { clip } from "../connectors/http.js";
 import { ninjaHost, NinjaOneApi, type NinjaAlert } from "../connectors/ninjaone/api.js";
 import { iso } from "../connectors/ninjaone/tools.js";
+import { readableTime } from "../readableTime.js";
+import { alertTicketsOn } from "../types.js";
 import type { AlertSource } from "./alerts.js";
 
 interface Found {
@@ -18,7 +20,7 @@ export function ninjaOneAlertSource(fetchImpl: typeof fetch = fetch): AlertSourc
   return {
     provider: "ninjaone",
     label: "NinjaOne",
-    enabled: (config) => (config.alertTickets ?? "").trim().toLowerCase() === "true",
+    enabled: alertTicketsOn,
     async listActive(_integration, config, since) {
       const orgId = Number(config.organizationId);
       const api = new NinjaOneApi({ host: ninjaHost(config.region), clientId: config.clientId.trim(), clientSecret: config.clientSecret.trim() }, fetchImpl);
@@ -33,7 +35,7 @@ export function ninjaOneAlertSource(fetchImpl: typeof fetch = fetch): AlertSourc
     // By condition rather than by text, which can hold a changing number such as "CPU at 97%".
     dedupeKey: (item) => {
       const { alert } = item.raw as Found;
-      return `ninjaone:${alert.deviceId}:${alert.sourceConfigUid || `${alert.sourceType ?? ""}:${what(alert).toLowerCase()}`}`;
+      return `ninjaone:${alert.deviceId}:${alert.sourceConfigUid || `${alert.sourceType ?? ""}:${what(alert).toLowerCase().replace(/\d+([.,]\d+)?/g, "#")}`}`;
     },
     describe(item) {
       const { alert, device } = item.raw as Found;
@@ -42,7 +44,7 @@ export function ninjaOneAlertSource(fetchImpl: typeof fetch = fetch): AlertSourc
       return {
         title: `${device}: ${text}`,
         body: [
-          `NinjaOne alert on ${device} (NinjaOne device id ${alert.deviceId}), raised ${item.createdAt}.`,
+          `NinjaOne alert on ${device} (NinjaOne device id ${alert.deviceId}), raised ${readableTime(item.createdAt)}.`,
           clip(text, 1000),
           message && message !== text ? clip(message, 3000) : "",
           [alert.severity ? `Severity: ${alert.severity}` : "", alert.priority ? `Priority: ${alert.priority}` : ""].filter(Boolean).join("\n"),

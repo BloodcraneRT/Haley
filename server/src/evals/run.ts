@@ -246,7 +246,7 @@ export interface RunOptions extends EvalOptions {
   onTrial?: (c: EvalCase, trial: Trial, n: number) => void;
 }
 
-const notRun = (why: string): Trial => ({ outcome: "error", problems: [`not run: ${why}`], status: "", tools: [], replies: [], notes: "", badCalls: 0, turns: 0, inputTokens: 0, outputTokens: 0, usd: 0, seconds: 0, retries: 0, served: [] });
+const notRun = (): Trial => ({ outcome: "error", problems: ["not run: the provider had stopped answering"], status: "", tools: [], replies: [], notes: "", badCalls: 0, turns: 0, inputTokens: 0, outputTokens: 0, usd: 0, seconds: 0, retries: 0, served: [] });
 
 /**
  * One case at a time, and no faster than the limit. When the provider still refuses after the waits, it stops there:
@@ -262,12 +262,12 @@ export async function runEvals({ model, cases = CASES, repeat = 1, callsPerMinut
     cases: [],
   };
   const llm = callsPerMinute ? new PacedLlm(options.llm, 60_000 / callsPerMinute) : options.llm;
-  let stopped = "";
+  let stopped = false;
   for (const c of cases) {
     const trials: Trial[] = [];
     for (let n = 1; n <= repeat; n++) {
-      const trial = stopped ? notRun(stopped) : await runCase(c, { ...options, llm });
-      if (trial.unavailable) stopped ||= `stopped after the provider said: ${trial.unavailable}`;
+      const trial = stopped ? notRun() : await runCase(c, { ...options, llm });
+      if (trial.unavailable) stopped = true;
       trials.push(trial);
       onTrial?.(c, trial, n);
     }

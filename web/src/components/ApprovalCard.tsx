@@ -182,9 +182,11 @@ export function ApprovalCard({
         {approvers.length > 0 && <ApproversLine approvers={approvers} user={user} />}
         <Rationale text={action.rationale} />
         <div className="row row-wrap" style={{ gap: 12 }}>
-          <span className="row muted" style={{ gap: 5, fontSize: "var(--text-sm)" }}>
-            <Wrench className="icon-sm" aria-hidden="true" /> Tool <code>{action.tool}</code>
-          </span>
+          {!action.message && (
+            <span className="row muted" style={{ gap: 5, fontSize: "var(--text-sm)" }}>
+              <Wrench className="icon-sm" aria-hidden="true" /> Tool <code>{action.tool}</code>
+            </span>
+          )}
           {ctx && !hideContext && ctx.ticket && (
             <Link to={`/runs/${action.run_id}`} style={{ fontSize: "var(--text-sm)" }}>
               View run

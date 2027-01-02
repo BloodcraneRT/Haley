@@ -1,5 +1,7 @@
 import { SentinelOneApi, type S1Threat } from "../connectors/sentinelone/api.js";
 import { threatSummary } from "../connectors/sentinelone/tools.js";
+import { readableTime } from "../readableTime.js";
+import { alertTicketsOn } from "../types.js";
 import type { AlertSource } from "./alerts.js";
 
 /**
@@ -10,7 +12,7 @@ export function sentinelOneAlertSource(fetchImpl: typeof fetch = fetch): AlertSo
   return {
     provider: "sentinelone",
     label: "SentinelOne",
-    enabled: (config) => (config.alertTickets ?? "").trim().toLowerCase() === "true",
+    enabled: alertTicketsOn,
     async listActive(_integration, config, since) {
       const api = new SentinelOneApi({ consoleUrl: config.consoleUrl, apiToken: (config.apiToken ?? "").trim() }, (config.siteId ?? "").trim(), fetchImpl);
       return (await api.threats({ since }, 200)).map((t) => ({
@@ -29,7 +31,7 @@ export function sentinelOneAlertSource(fetchImpl: typeof fetch = fetch): AlertSo
       const s = threatSummary(item.raw as S1Threat);
       const device = s.device || "a device";
       const lines = [
-        `SentinelOne threat #${s.id} on ${device}, detected ${s.detected ?? "recently"}.`,
+        `SentinelOne threat #${s.id} on ${device}, detected ${s.detected ? readableTime(s.detected) : "recently"}.`,
         [
           s.name ? `Threat: ${s.name}` : "",
           s.classification ? `Classification: ${s.classification}` : "",
