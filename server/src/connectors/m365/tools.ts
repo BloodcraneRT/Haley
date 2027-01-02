@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { untilText } from "../../accessGrants.js";
 import { generateTempPassword } from "../../crypto.js";
 import { ConnectorError, defineTool, SensitiveResult, type FixOutcome, type FixVerify, type HaleyTool } from "../types.js";
 import { inboxRuleTools } from "./inboxRules.js";
@@ -14,6 +15,8 @@ async function resolveSku(api: M365Api, sku: string): Promise<M365Sku> {
   }
   return match;
 }
+
+const until = z.iso.datetime({ offset: true }).optional().describe("For temporary access: when it ends, ISO 8601 with timezone, e.g. 2026-10-03T17:00:00Z. The access is then removed automatically. Ask the requester if the end isn't clear; leave it out for permanent access.");
 
 async function resolveGroup(api: M365Api, group: string): Promise<M365Group> {
   const groups = await api.listGroups();
@@ -387,12 +390,20 @@ export function m365Tools(api: M365Api): HaleyTool[] {
     defineTool({
       name: "m365_add_group_member",
       description: "Add a user to a group (by group id, display name or email). Use for Teams, app and shared resource access that a security or Microsoft 365 group controls. Distribution lists and mail-enabled security groups can't be changed here: escalate those.",
-      input: z.object({ user, group: z.string().min(1) }),
+      input: z.object({ user, group: z.string().min(1), until }),
       risk: "write",
       resolveTargets: accountOf,
       groupNames: async ({ group }) => groupNames(await resolveGroup(api, group)),
       grantsAccess: true,
-      describe: (i) => `Add ${i.user} to group "${i.group}"`,
+      describe: (i) => `Add ${i.user} to group "${i.group}"${untilText(i.until)}`,
+      timed: {
+        key: async ({ user, group }) => {
+          const [u, g] = await Promise.all([api.getUser(user), resolveEditableGroup(api, group)]);
+          return { ids: { user: u.id, group: g.id }, account: u.userPrincipalName.toLowerCase(), resource: g.displayName, names: groupNames(g) };
+        },
+        end: (ids) => api.removeGroupMember(ids.group, ids.user),
+        endTool: "m365_remove_group_member",
+      },
       guard: async ({ group }) => {
         const g = await resolveGroup(api, group);
         if (g.roleAssignable || ADMIN_GROUP.test(g.displayName)) {
@@ -406,7 +417,7 @@ export function m365Tools(api: M365Api): HaleyTool[] {
           await api.addGroupMember(g.id, u.id);
         } catch (err) {
           if (!(err instanceof ConnectorError && err.status === 400 && /already exist/i.test(err.message))) throw err;
-          return { ok: true, user: u.userPrincipalName, group: g.displayName, note: "They were already a member, so nothing changed." };
+          return { ok: true, changed: false, user: u.userPrincipalName, group: g.displayName, note: "They were already a member, so nothing changed." };
         }
         return { ok: true, user: u.userPrincipalName, group: g.displayName };
       },

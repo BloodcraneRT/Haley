@@ -533,6 +533,11 @@ Fields:
 - Note: the phone used for Google 2-Step Verification is **not exposed** by the Directory API (**UNVERIFIED** - not stated either way on fetched pages; `recoveryPhone` is the account-recovery phone, which is the closest exposed field). Visibility of `recoveryPhone` under `domain_public` is **UNVERIFIED** -> use `admin_view`.
 Server auth: service account with domain-wide delegation (Admin console > Security > Access and data control > API controls > Manage Domain Wide Delegation > Add new > Client ID + scopes), then JWT-bearer token with `sub` = an admin user having user-read privileges (need for `sub` impersonation standard for Directory API; guide does not state it explicitly -> **UNVERIFIED**).
 
+### 6c. Google Admin SDK Directory API - members.delete
+Source: https://developers.google.com/workspace/admin/directory/reference/rest/v1/members/delete (read 2027-01-02)
+- `groupKey` takes the group's email address, alias or unique id. `memberKey` takes the member's primary email address, alias or unique id.
+- Haley removes temporary access by unique ids, because an address can move to someone else. **Not tried live.** Check on a test domain: add with an end date, rename the user, and see that the removal still works.
+
 ---
 
 ## 7. ConnectWise PSA (Manage) REST API 3.0

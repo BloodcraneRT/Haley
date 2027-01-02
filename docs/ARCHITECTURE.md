@@ -117,6 +117,7 @@ A run with `mode: "plan"` works like a live run with one difference: every tool 
 `scheduler.ts` runs on a 30-second tick. Among other things, it does these:
 - **Recurring task runs** that technicians create (for example, a weekly security review).
 - **One-off follow-ups Haley creates with `schedule_follow_up`.** These run *on the original ticket*, so they carry that requester's authority rather than a technician's. While the client is paused they stay due; if one can't start, it is retried hourly and the ticket says so once. After 24 tries it stops and the ticket is escalated.
+- **Access that ends** (`accessGrants.ts`). A tool that gives access can declare `timed`, which adds an optional end date (`until`). The runner records the grant around the call, and the scheduler takes it back with no model involved. See `docs/specs/TEMPORARY_ACCESS.md`.
 - **Outcome checks.** See below.
 - **SLA escalation.** Tickets past their resolution target are escalated to a technician once.
 
@@ -271,6 +272,7 @@ Connectors that call an MSP-configured host or tenant (NinjaOne, SyncroMSP RMM, 
 | `kb_versions` | Earlier copies of articles, newest 20 each (migration 24). |
 | `kb_drafts` | Articles and changes Haley wrote that wait for review. A separate table, so article search can't return one by mistake. |
 | `schedules` | Recurring tasks and Haley's one-off ticket follow-ups. |
+| `access_grants` | Group access given until a date, and how it ended. |
 | `model_profiles` | AI models: provider, model, base URL, encrypted key, options, fallback, default flag. |
 | `verification_attempts`, `secret_links` | Step-up verification history (drives fatigue limits) and view-once credential links (hashed tokens). |
 | `confirmations` | Questions emailed to a client's approvers (hashed tokens), their answers and when they ran out. |

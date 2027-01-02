@@ -69,6 +69,8 @@ import { Debouncer, registerSyncroWebhook } from "./routes/syncroWebhook.js";
 import { InsightService, insightsCsv, type InsightResult } from "./insights.js";
 import { outgoingMessage } from "./approvals/message.js";
 import { approvalFacts } from "./approvals/facts.js";
+import { AccessGrants } from "./accessGrants.js";
+import { registerAccessGrants } from "./routes/accessGrants.js";
 import { registerHandovers } from "./routes/handovers.js";
 import { registerSecretLinks } from "./routes/secretLinks.js";
 import { nextOccurrence, Scheduler } from "./scheduler.js";
@@ -243,7 +245,8 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
   agent.attachApprovalEvents(approvalNotifier);
   store.onTicketStatusChanged((ticket, from, who) => approvalNotifier.escalated(ticket, from, who));
   const alertTickets = new AlertTickets(store, agent, [syncroAlertSource(fetchImpl), sentinelOneAlertSource(fetchImpl)]);
-  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor));
+  const accessGrants = new AccessGrants(store, agent, connectorsFor);
+  const scheduler = new Scheduler(store, agent, psa, alertTickets, approvalNotifier, new FixChecks(store, agent, connectorsFor), accessGrants);
 
   const withSla = (ticket: Ticket, org: Org | null | undefined) => ({ ...ticket, sla: org ? slaFor(ticket, org.settings.sla) : null });
 
@@ -717,6 +720,7 @@ export async function buildApp({ config, llm, fetchImpl = fetch, mailTransport, 
       ...(a.status === "pending_approval" && !hidden?.hides(a.run_id) ? { facts: approvalFacts(store, a), message: outgoingMessage(a.tool, a.input) } : {}),
     }));
 
+  registerAccessGrants(app, { store, grants: accessGrants, actor, viewerPrivacy, fail: (status, message) => new HttpError(status, message) });
   registerHandovers(app, { store, actor, viewerPrivacy, notFound });
 
   /** Past tickets like this one (with how they were fixed) and matching knowledge base articles. */

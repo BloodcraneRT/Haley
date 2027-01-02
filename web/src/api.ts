@@ -1146,6 +1146,26 @@ export interface TicketDetail {
   questions?: Array<{ approver: string; state: string; answer: "yes" | "no" | null; askedAt: string }>;
 }
 
+/** Access with an end date, which Haley's server takes back. */
+export interface AccessGrant {
+  id: string;
+  org_id: string;
+  org_name: string;
+  /** The client is paused, so nothing is removed until they're resumed. */
+  paused: boolean;
+  ticket: { id: string; number: number; title: string } | null;
+  account: string;
+  resource: string;
+  /** "check": nobody knows whether it was given. */
+  state: "active" | "check" | "ended";
+  ends_at: string;
+  approved_by: string | null;
+  last_error: string | null;
+  ended_at: string | null;
+  ended_by: string | null;
+  end_reason: "removed" | "already_gone" | "kept" | "replaced" | null;
+}
+
 export interface RunDetail {
   run: RunWithOrg;
   /** Model calls, tokens and AI cost (null when any model used has no price). */
@@ -1516,6 +1536,11 @@ export const api = {
 
   approvals: () => get<Approval[]>("/api/approvals"),
   handovers: () => get<HandoverItem[]>("/api/handovers"),
+  accessGrants: (q: { orgId?: string; ticketId?: string } = {}) => get<AccessGrant[]>("/api/access-grants", q),
+  moveAccessGrant: (id: string, endsAt: string) => patch<{ ok: true }>(`/api/access-grants/${enc(id)}`, { endsAt }),
+  keepAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/keep`),
+  confirmAccessGone: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/gone`),
+  removeAccessGrant: (id: string) => post<{ ok: true }>(`/api/access-grants/${enc(id)}/remove`),
   markTold: (ticketId: string) => post<{ ok: true }>(`/api/tickets/${enc(ticketId)}/told`),
   markHandedOver: (actionId: string) => post<{ ok: true }>(`/api/actions/${enc(actionId)}/handed-over`),
   approve: (id: string, note = "") => post<Action>(`/api/actions/${enc(id)}/approve`, { note }),
