@@ -62,9 +62,10 @@ export function registerAuth(app: FastifyInstance, deps: { config: HaleyConfig; 
 
   const sharedToken = (req: FastifyRequest) => Boolean(config.apiToken) && sameText(req.headers.authorization ?? "", `Bearer ${config.apiToken}`);
 
+  // An open dashboard keeps polling. It says when nobody is using it, so those requests don't extend the session.
   const signedIn = (req: FastifyRequest): Principal | null => {
     const token = cookies(req).get(SESSION);
-    const technician = token ? store.technicianForSession(token, IDLE_MS) : null;
+    const technician = token ? store.technicianForSession(token, IDLE_MS, Date.now(), req.headers["x-haley-idle"] !== "1") : null;
     return technician ? { kind: "technician", id: technician.id, name: technician.name, role: technician.role } : null;
   };
 

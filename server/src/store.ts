@@ -1198,7 +1198,7 @@ export class Store {
    * The technician a session belongs to, read fresh each time so a role change or deactivation counts at once.
    * It also ends when their Microsoft account is unlinked or changed.
    */
-  technicianForSession(token: string, idleMs: number, nowMs = Date.now()): Technician | null {
+  technicianForSession(token: string, idleMs: number, nowMs = Date.now(), inUse = true): Technician | null {
     const hash = hashToken(token);
     const row = this.db.prepare("SELECT * FROM sessions WHERE token_hash = ?").get(hash) as Row | undefined;
     if (!row) return null;
@@ -1208,7 +1208,7 @@ export class Store {
       this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash);
       return null;
     }
-    if (nowMs - lastSeen > 60_000) this.db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(new Date(nowMs).toISOString(), hash);
+    if (inUse && nowMs - lastSeen > 60_000) this.db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(new Date(nowMs).toISOString(), hash);
     return technician;
   }
 

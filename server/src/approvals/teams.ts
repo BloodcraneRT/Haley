@@ -99,6 +99,8 @@ export class TeamsApprovals implements ApprovalChannel {
     private readonly teams: TeamsChannel,
     /** HALEY_TEAMS_TENANT_ID: the bot's home tenant, used when no MSP tenant is set. */
     private readonly defaultTenantId: string,
+    /** Off when technicians sign in with Microsoft: the linked id then opens the dashboard, so only an admin sets it. */
+    private readonly linkByEmail = true,
   ) {}
 
   configured(_org: Org): boolean {
@@ -183,13 +185,14 @@ export class TeamsApprovals implements ApprovalChannel {
     return { serviceUrl: to.serviceUrl, conversationId: to.conversationId, activityId: String(res.id ?? "") };
   }
 
-  /** The directory technician who sent this activity, by linked Entra id or by the email Teams reports (then linked). */
+  /** The directory technician who sent this activity, by linked Entra id or, without Microsoft sign-in, by the email Teams reports (then linked). */
   private async technicianFor(activity: Json): Promise<Technician | null> {
     const aad = String(activity.from?.aadObjectId ?? "");
     if (aad) {
       const linked = this.store.findTechnician({ teamsAadId: aad });
       if (linked) return linked;
     }
+    if (!this.linkByEmail) return null;
     const member = await this.teams.member(String(activity.serviceUrl ?? ""), String(activity.conversation?.id ?? ""), String(activity.from?.id ?? ""));
     if (!member?.email) return null;
     const tech = this.store.findTechnician({ email: member.email });
@@ -224,7 +227,9 @@ export class TeamsApprovals implements ApprovalChannel {
       const note = String(action.data?.note ?? "").trim();
       if (!decision || !actionId) return { status: 200, body: message("This card is out of date.") };
       const tech = await this.technicianFor(activity);
-      if (!tech) return { status: 200, body: message("You're not set up as a technician in Haley, so you can't decide approvals here. Ask an admin to add you (with your work email) on the Technicians page.") };
+      if (!tech) {
+        return { status: 200, body: message(`You're not set up as a technician in Haley, so you can't decide approvals here. Ask an admin to add you (with your ${this.linkByEmail ? "work email" : "Microsoft account id"}) on the Technicians page.`) };
+      }
       const current = this.store.getAction(actionId);
       if (!current) return { status: 200, body: message("That approval no longer exists.") };
       if (current.status !== "pending_approval") return { status: 200, body: message(`Already decided${current.decided_by ? ` by ${current.decided_by}` : ""}.`) };

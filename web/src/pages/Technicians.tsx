@@ -16,10 +16,12 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The MSP's technicians. Names are the dashboard sign-in names that client rules use for approvers; Slack and
- * Teams accounts let a technician decide approvals from chat, and are linked by email on their first click.
+ * Teams accounts let a technician decide approvals from chat. Slack is linked by email on their first click; Teams too,
+ * until Microsoft sign-in is on.
  */
 export function TechniciansPage() {
-  const { toast, user, role, recovery } = useApp();
+  const { toast, user, role, recovery, health } = useApp();
+  const microsoft = health.signIn === "microsoft";
   const canEdit = role === undefined || role === "admin";
   const directory = usePoll(() => api.technicians(), []);
   const [editing, setEditing] = useState<Technician | { name: string } | null>(null);
@@ -173,8 +175,10 @@ export function TechniciansPage() {
           </section>
           {canEdit && !recovery && <TeamSettingsCard />}
           <p className="secondary" style={{ margin: 0 }}>
-            Slack and Teams accounts are linked automatically the first time a technician clicks an approval card, by matching the email on their chat account
-            to the one here. Renaming a technician also renames them in client rules that name them as an approver.
+            {microsoft
+              ? "Slack accounts are linked the first time a technician clicks an approval card, by matching the email on their Slack account to the one here. Microsoft accounts, which also approve in Teams, are only linked by an admin."
+              : "Slack and Teams accounts are linked automatically the first time a technician clicks an approval card, by matching the email on their chat account to the one here."}{" "}
+            Renaming a technician also renames them in client rules that name them as an approver.
           </p>
         </div>
       )}
@@ -234,6 +238,7 @@ function TechnicianModal({
   onSave: (input: TechnicianInput) => void;
 }) {
   const existing = target && "id" in target ? target : null;
+  const microsoft = useApp().health.signIn === "microsoft";
   const [draft, setDraft] = useState<{ name: string; email: string; slack: string; teams: string; role: Role }>({ name: "", email: "", slack: "", teams: "", role: "technician" });
   const [hours, setHours] = useState<WorkingHours | null>(null);
   const [refs, setRefs] = useState<Record<string, string>>({});
@@ -303,7 +308,7 @@ function TechnicianModal({
         <div className="field">
           <label htmlFor="tech-email">Work email</label>
           <input id="tech-email" className="input" type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
-          <span className="help">Used to link their Slack and Teams accounts.</span>
+          <span className="help">Used to link their {microsoft ? "Slack account" : "Slack and Teams accounts"}.</span>
         </div>
         <div className="field">
           <label htmlFor="tech-role">Role</label>
@@ -317,7 +322,7 @@ function TechnicianModal({
         <div className="field">
           <label htmlFor="tech-teams">Microsoft account (Entra object id)</label>
           <input id="tech-teams" className="input mono" value={draft.teams} onChange={(e) => setDraft({ ...draft, teams: e.target.value })} placeholder="From their profile in the Entra admin center" />
-          <span className="help">Signs them in to the dashboard and approves from Teams. Also linked on their first click in Teams.</span>
+          <span className="help">Signs them in to the dashboard and approves from Teams.{microsoft ? "" : " Until Microsoft sign-in is on, it's also filled in on their first click in Teams."}</span>
         </div>
         {existing && (
           <>

@@ -19,7 +19,7 @@ function jwt(claims: Record<string, unknown>) {
 const now = () => Math.floor(Date.now() / 1000);
 const claims = () => ({ iss: "https://api.botframework.com", aud: APP_ID, exp: now() + 600, nbf: now() - 10, serviceurl: SERVICE });
 
-async function setup(llm: ScriptedLlm, members: Record<string, { email: string; objectId: string }> = { "29:dana": { email: "dana@msp.example", objectId: DANA_AAD } }) {
+async function setup(llm: ScriptedLlm, members: Record<string, { email: string; objectId: string }> = { "29:dana": { email: "dana@msp.example", objectId: DANA_AAD } }, microsoftSignIn = false) {
   let n = 0;
   const net = fakeFetch([
     [/openidconfiguration/, () => ({ jwks_uri: "https://login.botframework.com/v1/.well-known/keys" })],
@@ -34,13 +34,13 @@ async function setup(llm: ScriptedLlm, members: Record<string, { email: string; 
   const base = testConfig();
   const haley = await makeApp(
     llm,
-    { channels: { ...base.channels, teamsAppId: APP_ID, teamsAppPassword: "pw", teamsTenantId: MSP_TENANT, publicUrl: "https://haley.msp.example" } },
+    { channels: { ...base.channels, teamsAppId: APP_ID, teamsAppPassword: "pw", teamsTenantId: MSP_TENANT, publicUrl: "https://haley.msp.example" }, ...(microsoftSignIn ? { sso: { tenantId: MSP_TENANT, clientId: APP_ID, clientSecret: "s" } } : {}) },
     net.impl,
   );
   const { app, store } = haley;
   const org = store.createOrg({ name: "Contoso", domain: "contoso.example", autonomy: "supervised" });
   store.createIntegration({ orgId: org.id, provider: "m365", label: "Contoso M365", mode: "sandbox", config: {} });
-  await app.inject({ method: "POST", url: "/api/technicians", payload: { name: "Dana Reyes", email: "dana@msp.example" } });
+  store.createTechnician({ name: "Dana Reyes", email: "dana@msp.example" });
   const ticket = store.createTicket({ orgId: org.id, title: "Isaiah locked out", description: "x", requesterName: "Grady Archie", requesterEmail: "grady.archie@contoso.example" });
   const post = (activity: Record<string, unknown>, token = jwt(claims())) =>
     app.inject({ method: "POST", url: "/hooks/teams/messages", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, payload: { channelId: "msteams", serviceUrl: SERVICE, ...activity } });
@@ -86,6 +86,17 @@ describe("approval cards in Teams", () => {
     expect(sent("POST").at(-1)!.text).toContain("I'll post approval cards here");
     expect(store.findTechnician({ teamsAadId: DANA_AAD })?.name).toBe("Dana Reyes");
     expect(store.listTickets().filter((t) => t.channel === "teams")).toHaveLength(0);
+  });
+
+  it("never links a Microsoft account by email once that account signs in to the dashboard", async () => {
+    const { store, post } = await setup(new ScriptedLlm(), undefined, true);
+    await post(register());
+    expect(store.getApprovalSettings().teamsConversation).toBeNull();
+    const [dana] = store.listTechnicians();
+    expect(dana.teams_aad_id).toBeNull();
+    store.updateTechnician(dana.id, { teamsAadId: DANA_AAD });
+    await post(register());
+    expect(store.getApprovalSettings().teamsConversation).toMatchObject({ registeredBy: "Dana Reyes" });
   });
 
   it("posts an adaptive card, and asking for changes from it needs a note and refreshes the card", async () => {
